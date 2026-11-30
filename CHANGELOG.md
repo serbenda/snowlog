@@ -5,6 +5,11 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- **An older index, note or attachment put back in the repository is noticed:** the index carries a sequence that
+  only goes up, and each note and attachment has its file's fingerprint in it. A device refuses an index older than
+  the one it saw, and a file that isn't the version the index expects (R-002).
+
 ### Added
 - **Catalan, French, Portuguese and Spanish**, chosen in Settings (on each device) or taken from the browser: the whole
   interface, the help, and the welcome note of a new vault. As in bsketch.

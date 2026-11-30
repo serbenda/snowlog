@@ -13,6 +13,11 @@ import { WELCOMES } from './welcome.js';
 import { merge3 } from './merge.js';
 
 export const VAULT_FILE = '.snowlog/vault.json';
+// SHA-256 of an encrypted file's text, in hexadecimal (its fingerprint in the index).
+async function fingerprint(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 export const INDEX_FILE = '.snowlog/index.enc';
 // Earlier keys (after rotating), encrypted with the current one: to keep reading the history.
 export const KEYRING_FILE = '.snowlog/keyring.enc';
@@ -76,10 +81,14 @@ const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i
 
 export class Vault {
   // store: optional cache of encrypted files (cache.js) so what did not change is not downloaded again.
-  constructor(repo, dek, { store = null } = {}) {
+  // knownSeq() and onSeq(seq): the highest index sequence this device has seen, and where to keep a new one (see
+  // "Replays" below). Without them (the agent, tests) nothing is compared.
+  constructor(repo, dek, { store = null, knownSeq = null, onSeq = null } = {}) {
     this.repo = repo;
     this.dek = dek;
     this.store = store;
+    this.knownSeq = knownSeq;
+    this.onSeq = onSeq;
     // Offline: saves and new notes wait in `outbox` (encrypted in the cache)
     // until the network is back and sync() is called.
     this.offline = false;
@@ -145,6 +154,7 @@ export class Vault {
       }
     }
     if (!this.index.folders) this.index.folders = [];
+    this.checkSeq();
     // What another device changed is read again from the repository (the version here is no longer the latest).
     for (const id of [...this.cache.keys()]) {
       if (verOf(this.index.notes[id]) !== this.base.get(id)) this.cache.delete(id);
@@ -206,12 +216,40 @@ export class Vault {
       const content = texts.get(notePath(id));
       if (content == null) continue;
       try {
+        await this.checkFile(id, content); // one that doesn't match is left to read(), which says so
         this.remember(id, await C.decryptText(this.dek, content, id));
         if (this.store) await this.store.put(notePath(id), { v: this.versionOf(id), content });
         n += 1;
       } catch { /* read() will fetch it */ }
     }
     return n;
+  }
+
+  // --- Replays: an older index, note or attachment put back in the repository ---
+  // The index carries a sequence number, raised by every write; a device refuses an index with a lower one than it
+  // has seen. Each note and attachment carries, in the index, the SHA-256 of its encrypted file for its current
+  // version (`sha: { rev, h }`): a file that doesn't match is refused. A fingerprint for another version (written by
+  // an app that doesn't know about them) is not compared. Indexes and files from before 2026-11-27 have neither.
+  checkSeq() {
+    const seq = Number.isInteger(this.index.seq) && this.index.seq >= 0 ? this.index.seq : 0;
+    if (this.knownSeq && seq < this.knownSeq()) throw new Error('index_rolled_back');
+    this.onSeq?.(seq);
+  }
+
+  async stamp(changes) {
+    for (const c of changes) {
+      const m = !c.delete && typeof c.content === 'string' && c.path.match(/^[na]\/([^/]+)\.enc$/);
+      const meta = m && (this.index.notes[m[1]] || this.index.files?.[m[1]]);
+      if (meta) meta.sha = { rev: meta.rev, h: await fingerprint(c.content) };
+    }
+    this.index.seq = (Number.isInteger(this.index.seq) ? this.index.seq : 0) + 1;
+  }
+
+  // Throws 'replaced' if the encrypted file isn't the one the index fingerprinted for this version.
+  async checkFile(id, content) {
+    const meta = this.index.notes[id] || this.index.files?.[id];
+    if (!meta?.sha || meta.sha.rev !== meta.rev || content == null) return;
+    if (await fingerprint(content) !== meta.sha.h) throw new Error('replaced');
   }
 
   async indexChange() {
@@ -227,7 +265,9 @@ export class Vault {
       try {
         const fileChanges = await files();
         const result = mutate(this.index);
+        await this.stamp(fileChanges);
         await this.repo.commit([...fileChanges, await this.indexChange()], message);
+        this.onSeq?.(this.index.seq);
         await this.cacheChanges(fileChanges);
         if (this.store) await this.store.put('index', { content: (await this.indexChange()).content });
         return result;
@@ -291,6 +331,17 @@ export class Vault {
     // A note the index lists but whose encrypted file is gone (deleted in the repository) is an error, not an empty
     // note: typing over it would hide that something removed it.
     if (content == null && this.index.notes[id] && !this.outbox.has(id)) throw new Error('missing_note');
+    // A copy that isn't the version the index fingerprinted: from the repository again if it came from the cache;
+    // if the repository's isn't it either, someone put another file there.
+    try {
+      await this.checkFile(id, content);
+    } catch {
+      if (!cached) throw new Error('note_replaced');
+      content = await this.repo.readText(notePath(id));
+      cached = false;
+      try { await this.checkFile(id, content); } catch { throw new Error('note_replaced'); }
+      if (content != null && this.store) await this.store.put(notePath(id), { v: this.versionOf(id), content });
+    }
     let plain;
     try {
       plain = content ? await C.decryptText(this.dek, content, id) : '';
@@ -514,16 +565,20 @@ export class Vault {
     if (library != null) changes.push({ path: LIBRARY_FILE, content: await C.encryptText(dek, library, 'library') });
     const ring = [{ key: oldKey, until: next.rotated }, ...(this.keyringRaw || [])];
     this.index.hasKeyring = true;
+    const before = structuredClone(this.index);
+    await this.stamp(changes);
     changes.push({ path: KEYRING_FILE, content: await C.encryptText(dek, JSON.stringify(ring), 'keyring') });
     changes.push({ path: INDEX_FILE, content: await C.encryptText(dek, JSON.stringify(this.index), 'index') });
     changes.push({ path: VAULT_FILE, content: `${JSON.stringify(next, null, 2)}\n` });
     try {
       await this.repo.commit(changes, 'Snowlog: rotate the key', { blobs: true });
     } catch (e) {
+      this.index = before;
       if (e.status === 409) throw new Error('busy');
       if (isNetworkError(e)) throw new Error('offline');
       throw e;
     }
+    this.onSeq?.(this.index.seq);
     const old = this.dek;
     this.dek = dek;
     this.keyring = [old, ...(this.keyring || [])];
@@ -782,8 +837,17 @@ export class Vault {
 
   async readFile(id) {
     if (this.fileCache.has(id)) return this.fileCache.get(id);
-    const { content: b64 } = await this.readEncrypted(filePath(id), id);
+    let { content: b64, cached } = await this.readEncrypted(filePath(id), id);
     if (b64 == null) throw new Error('missing');
+    try {
+      await this.checkFile(id, b64);
+    } catch {
+      if (!cached) throw new Error('file_replaced');
+      b64 = await this.repo.readText(filePath(id));
+      if (b64 == null) throw new Error('missing');
+      try { await this.checkFile(id, b64); } catch { throw new Error('file_replaced'); }
+      if (this.store) await this.store.put(filePath(id), { v: this.versionOf(id), content: b64 });
+    }
     const bytes = await C.decryptBytes(this.dek, C.fromB64(b64.trim()), id);
     this.fileCache.set(id, bytes);
     this.fileBase.set(id, this.versionOf(id));

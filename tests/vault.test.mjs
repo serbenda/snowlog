@@ -525,3 +525,51 @@ test('a note whose encrypted file was deleted in the repository is an error, not
   await other.loadIndex();
   await assert.rejects(other.read(id), /missing_note/);
 });
+
+test('replays: an older index, or an older note or attachment file, put back in the repository is refused', async () => {
+  // A device that remembers the highest index sequence it has seen.
+  let seen = 0;
+  const memory = { knownSeq: () => seen, onSeq: (n) => { if (n > seen) seen = n; } };
+  const a = new Vault(newRepo(), vault.dek, memory);
+  await a.loadIndex();
+  const id = await a.createNote(`Replay ${Date.now()}`, 'first version');
+  const notePath = [...fake.files().keys()].find((p) => p.includes(id));
+  const oldNote = fake.files().get(notePath);
+  const oldIndex = fake.files().get(INDEX_FILE);
+  await a.saveNote(id, 'second version');
+  const { id: fid } = await a.addFile('', 'replay.png', new Uint8Array([137, 80, 78, 71, 1]));
+  const filePath = [...fake.files().keys()].find((p) => p.includes(fid));
+  const oldFile = fake.files().get(filePath);
+  await a.saveFile(fid, new Uint8Array([137, 80, 78, 71, 2]));
+  assert.ok(seen >= 3, `the sequence went up: ${seen}`);
+
+  // The note's earlier file put back: it decrypts, but it isn't the version the index fingerprinted.
+  fake.externalWrite(notePath, oldNote);
+  const b = new Vault(newRepo(), vault.dek, memory);
+  await b.loadIndex();
+  await assert.rejects(b.read(id), /note_replaced/);
+  // The same for an attachment (a device that reads the repository after the change).
+  fake.externalWrite(filePath, oldFile);
+  const c = new Vault(newRepo(), vault.dek, memory);
+  await c.loadIndex();
+  await assert.rejects(c.readFile(fid), /file_replaced/);
+
+  // The earlier index put back: refused by a device that saw a later one; a device that never did can't tell.
+  fake.externalWrite(INDEX_FILE, oldIndex);
+  await assert.rejects(new Vault(newRepo(), vault.dek, memory).loadIndex(), /index_rolled_back/);
+  await new Vault(newRepo(), vault.dek).loadIndex();
+});
+
+test('fingerprints written by another version (or none) are not compared: older apps keep working', async () => {
+  const a = new Vault(newRepo(), vault.dek);
+  await a.loadIndex();
+  const id = await a.createNote(`Older app ${Date.now()}`, 'text');
+  // As an app that doesn't know about fingerprints would leave it: a new rev, the old fingerprint kept.
+  a.index.notes[id].rev = 'written-by-an-older-app';
+  const b = new Vault(newRepo(), vault.dek);
+  b.index = structuredClone(a.index);
+  assert.equal(await b.read(id), 'text');
+  delete b.index.notes[id].sha;
+  b.cache.clear();
+  assert.equal(await b.read(id), 'text');
+});

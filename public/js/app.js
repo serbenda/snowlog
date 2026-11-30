@@ -156,6 +156,9 @@ function errText(e) {
     name_too_long: 'The name is too long.',
     into_itself: 'You cannot move a folder into itself.',
     bad_secret: 'That is not right. Check it and try again.',
+    index_rolled_back: 'The index of your notes on GitHub (.snowlog/index.enc) is older than the one this device last saw: it may have been put back on purpose. Snowlog will not use it. Check the repository\'s history.',
+    note_replaced: 'This note\'s encrypted file on GitHub is not the version the index expects: it may have been replaced by an older one. Nothing was changed: check the note\'s history or the repository.',
+    file_replaced: 'This attachment\'s encrypted file on GitHub is not the version the index expects: it may have been replaced by an older one. Check the repository\'s history.',
     missing_note: 'This note\'s encrypted file is missing from the repository (it may have been deleted there). Nothing was changed: restore it from the note\'s history or the repository.',
     bad_vault: 'The vault file (.snowlog/vault.json) on GitHub has been changed or is damaged: Snowlog will not use it. Check the repository\'s history.',
     rolled_back: 'The vault file (.snowlog/vault.json) on GitHub is older than the one this device last opened: it may have been put back on purpose. Snowlog will not use it. Check the repository\'s history.',
@@ -755,7 +758,7 @@ async function afterUnlock(fresh, pass = null) {
     Auth.cacheVault(S.vaultFile);
   }
   await Auth.saveCred(S.dek, S.cred);
-  S.vault = new Vault(S.repo, S.dek, { store: noteCache() });
+  S.vault = new Vault(S.repo, S.dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
   await S.vault.loadIndex();
   enterApp();
   if (S.vault.outbox.size && !S.vault.offline) trySync();
@@ -782,7 +785,7 @@ function showRecover(vaultFile, fresh) {
         if (!S.cred) throw new Error('session_expired');
         S.repo = makeRepo();
       }
-      S.vault = new Vault(S.repo, dek, { store: noteCache() });
+      S.vault = new Vault(S.repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       await S.vault.writeVaultFile(updated);
       await keepVaultFile(updated);
       await Auth.saveCred(dek, S.cred);

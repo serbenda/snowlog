@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-11-30 — R-002: an older index, note or attachment put back is noticed
+- **Phase / issue:** — (R-002)
+- **What:** `public/js/vault.js`: the index carries `seq` (raised by `stamp()` on every write, in `apply()` and in the
+  key rotation) and each note and attachment `sha: { rev, h }` (the SHA-256 of its encrypted file for that version);
+  `checkSeq()` refuses an index lower than the device has seen (`knownSeq`/`onSeq` options; the app keeps it in
+  `localStorage` `snowlog.seq`); `read()`, `prefetch()` and `readFile()` refuse a file that doesn't match
+  (`note_replaced`, `file_replaced`), fetching it again first if the mismatch came from the local cache. Messages in
+  the five languages; FORMAT.md, threat model, R-002 → MITIGATED, CHANGELOG; cache `snowlog-v13`.
+- **Why:** the last open security risk: someone with write access to the notes repository could put back an older
+  encrypted note or index unnoticed.
+- **Rejected:** binding the version into each file's AAD (older app versions couldn't read new files); a MAC over
+  the index with its own key (the index is already authenticated by AES-GCM; what was missing was freshness).
+- **Files:** public/js/vault.js, public/js/auth.js, public/js/app.js, public/js/i18n-*.js, public/sw.js,
+  tests/vault.test.mjs, docs/FORMAT.md, docs/THREAT_MODEL.md, docs/RISKS.md, CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `npm test` 195 pass (removing either check fails the new test); `npm run test:e2e` 14 pass.
+- **Pending:** a fixture made by this version, once it is on `main`.
+
 ## 2026-11-27 — mcp-builder skill: `mcp>=1.30.0` (as in project-template)
 - **Phase / issue:** —
 - **What:** `.claude/skills/mcp-builder/scripts/requirements.txt` asks for `mcp>=1.30.0` instead of `mcp>=1.1.0`.
