@@ -53,6 +53,7 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 | Clickjacking | Framing | Snowlog does not start inside an iframe (GitHub Pages cannot send `frame-ancestors`) | Code review (`boot()` in `app.js`) |
 | A passphrase changed or key rotated elsewhere keeps the old one valid here | `vault.json` cached | On unlock the cached `vault.json` is compared with the repository's; rotation makes other devices ask again | `vault.test.mjs`, e2e "rotating the key" |
 | An earlier `vault.json` put back in the repository (after a rotation or a passphrase change) | Repository files | Each key slot carries a seal: the vault's epoch encrypted with that slot's key, raised by every key or passphrase change. The device remembers the highest epoch it has opened and refuses a lower one (or the same one with another key); key changes refuse a `vault.json` that changed since this device opened it (P02, F2) | `crypto.test.mjs` "epochs: …" |
+| An older index, note or attachment put back in the repository (replay) | Repository files | The index carries a sequence raised by every write; a device refuses a lower one than it has seen. Each note and attachment has its encrypted file's SHA-256 in the index for its current version; a file that doesn't match is refused (`note_replaced`, `file_replaced`) | `vault.test.mjs` "replays: …" |
 | A known passphrase or key keeps opening new notes | Key compromise | "Change the encryption key" re-encrypts everything with a new DEK and renews the recovery code | `vault.test.mjs`, e2e |
 | Leaked secrets | Code, history | No secrets in the code; the client secret only as a Worker secret | Gitleaks pre-commit and CI |
 | Vulnerable dependency | Supply chain | No runtime dependencies; actions pinned to a SHA; Dependabot with cooldown | Dependencies job (OSV), Dependabot |
@@ -83,9 +84,9 @@ tags, notices, open dialogs, breadcrumbs, the tab title and the attachments' `bl
 | 8 | No way to make a possibly known key useless | Medium | Fixed: DEK rotation from the app |
 
 ## Out of scope
-- **Replaying old versions:** someone who can write to the repository could put back an older encrypted version of a
-  note or the index. They cannot read it or forge new content. Detecting it needs a signed index with a counter
-  ([R-002](RISKS.md)).
+- **Replaying to a device that never saw the newer index:** a device remembers the highest index sequence it has
+  seen; a brand-new device (or one whose storage was cleared) can't tell an older index from the latest
+  ([R-002](RISKS.md)). The agent (MCP server) doesn't keep one between sessions.
 - **Old versions after a key rotation:** they stay in git history encrypted with the old key; whoever has the old
   passphrase and repository access could read those (not new ones). Removing them means rewriting the repository
   history, outside the app.

@@ -10,6 +10,8 @@ const LS_VAULT = 'snowlog.vault';
 const LS_CRED = 'snowlog.cred';
 // The highest vault epoch this device has opened (see crypto.js → Key slots): a lower one is a rollback.
 const LS_EPOCH = 'snowlog.epoch';
+// The highest index sequence this device has seen (see vault.js → Replays): a lower one is a replay.
+const LS_SEQ = 'snowlog.seq';
 const SS_STATE = 'snowlog.oauthState';
 
 export const oauthAvailable = () => Boolean(CONFIG.githubClientId && CONFIG.authWorker);
@@ -109,6 +111,21 @@ export function rememberEpoch(epoch) {
   } catch { /* storage not available */ }
 }
 
+export function knownSeq() {
+  try {
+    const n = Number(localStorage.getItem(LS_SEQ) || 0);
+    return Number.isInteger(n) && n >= 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function rememberSeq(seq) {
+  try {
+    if (Number.isInteger(seq) && seq > knownSeq()) localStorage.setItem(LS_SEQ, String(seq));
+  } catch { /* storage not available */ }
+}
+
 export async function saveCred(dek, cred) {
   try {
     localStorage.setItem(LS_CRED, await C.encryptText(dek, JSON.stringify(cred), 'cred'));
@@ -129,6 +146,7 @@ export function forgetDevice() {
     localStorage.removeItem(LS_VAULT);
     localStorage.removeItem(LS_CRED);
     localStorage.removeItem(LS_EPOCH);
+    localStorage.removeItem(LS_SEQ);
     localStorage.removeItem('snowlog.last');
   } catch { /* nothing to delete */ }
 }

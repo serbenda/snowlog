@@ -51,10 +51,15 @@ attachment names exist only inside the encrypted index.
 ## The index (`index.enc`, decrypted)
 
 ```json
-{ "v": 1, "notes": { "<id>": { "path", "created", "updated", "rev" } },
-  "files": { "<id>": { "path", "type", "size", "created", "rev" } },
+{ "v": 1, "seq": 42, "notes": { "<id>": { "path", "created", "updated", "rev", "sha": { "rev", "h" } } },
+  "files": { "<id>": { "path", "type", "size", "created", "rev", "sha": { "rev", "h" } } },
   "folders": ["Projects", "Projects/Ideas"], "settings": { … }, "hasLibrary": true, "hasKeyring": true }
 ```
+
+`seq` goes up by one with every write; a device remembers the highest it has seen and refuses an index with a lower
+one (an older index put back in the repository). `sha` is the SHA-256 (`h`, hexadecimal) of the note's or
+attachment's encrypted file for the version `rev`: a file that doesn't match is refused. A `sha` for another `rev`
+(left by an app that doesn't know about it) is not compared. Indexes and files made before 2026-11-27 have neither.
 
 `rev` changes with every save; together with `updated` it tells devices apart when two of them save at the same
 moment. `type` is the attachment's media type, from an allowlist (PNG, JPEG, GIF, WebP, AVIF, BMP, PDF and bsketch drawings; up to 20 MB each): never SVG or HTML.
