@@ -86,7 +86,7 @@ Snowlog is a personal notebook, end-to-end encrypted, that stores the notes in a
 - **No external scripts or styles** (no CDN): everything lives in `public/`. Respect the CSP in `index.html`; if a change needs to relax it, stop and ask the owner.
 - **Never use `innerHTML` with note text** unless it went through `markdown.js`, which escapes before formatting. Links only allow `http(s)`, `mailto` and anchors.
 - The key and the passphrase live only in memory: never in `localStorage`, logs or errors.
-- No secrets in the code: the GitHub App's client secret is only a Worker secret.
+- No secrets in the code: access to GitHub is each person's own token, stored encrypted on their device.
 - Every change to `crypto.js`, `vault.js`, `localvault.js` or `markdown.js` comes with new tests.
 - **Portable build with no network:** its CSP has `connect-src 'none'` and hashes for the script and the style. Never add connections, CDNs or `unsafe-inline`. Every module uses `import { … } from './x.js'` or `import * as X from './x.js'` and `export function|const|class`, which is what the bundler understands.
 - Existing vaults keep working: stored names and files (folders, settings, query words) are data; read them as before or migrate them, with a test.
