@@ -120,10 +120,11 @@ export class Session {
     return workspaceSettings(CONFIG.workspace, this.vault?.getSettings() || {}, this.vault?.index);
   }
 
-  // Every note, decrypted and parsed (for search and for links).
-  async allNotes() {
+  // Every note, decrypted and parsed (for search and for links). `keep(meta)` leaves notes out before they are
+  // decrypted (the assistants' scope by folder).
+  async allNotes(keep = () => true) {
     const v = await this.open();
-    const metas = v.notes();
+    const metas = v.notes().filter(keep);
     await v.prefetch(metas.map((n) => n.id));
     const out = [];
     for (const m of metas) {
@@ -135,7 +136,9 @@ export class Session {
       }
       out.push(p);
     }
-    for (const id of [...this.parsed.keys()]) if (!v.index.notes[id]) this.parsed.delete(id);
+    // Nothing decrypted stays in memory for notes that are gone or left out.
+    const kept = new Set(metas.map((m) => m.id));
+    for (const id of [...this.parsed.keys()]) if (!kept.has(id)) this.parsed.delete(id);
     return out;
   }
 }

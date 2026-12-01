@@ -11,6 +11,7 @@
 | S2 | Day to day | Daily note, templates, queries, calendar, backlinks, editor, search, attachments, conflict merging, history, backups, offline use, settings, palette, Kanban, graph, portable file, desktop builds, agent access, e2e in CI | ✅ |
 | S3 | Release | Independent security review with no open High findings; portable file tested on real Firefox and Safari; the repo on the template's guardrails; no High risks open | ⏳ |
 | S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ⬜ |
+| S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ⏳ |
 | S5 | Company use | A company runs its own copy against its own GitHub (Enterprise Cloud or Server) with its own rules; colleagues share a vault without anyone else reading it; signed installers for managed computers; the documents a security team asks for | ⏳ |
 
 Legend: ⬜ not started · ⏳ in progress · ✅ done
@@ -25,7 +26,7 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 |---|---|---|
 | P01 | [Adopt project-template 1.0.0, everything in English](phases/P01-adopt-project-template.md) | ✅ |
 | P02 | [Independent security review and fixes; tests on real Firefox, Safari, phones, macOS and Windows](phases/P02-security-review.md) | ⏳ |
-| P03 | Agent access, phase 2: edit by section, move, delete, tasks, queries, orphans and a CLI | ⬜ |
+| P03 | Agent access, phase 2: moved to [S6](#s6--a-second-brain) as P19 | ⛔ |
 | P04 | First release (`v1.0.0`) | ⬜ |
 | P05 | [The vault format written down and tested with a vault from each version](phases/P05-vault-format.md) | ✅ |
 | P06 | [Fuzzing and a big vault (5,000 notes)](phases/P06-fuzz-and-performance.md) | ✅ |
@@ -54,3 +55,18 @@ dependencies, nothing in plaintext, strict CSP).
 | P15 | Signed installers for managed computers (MSI, pkg) with silent install; depends on signing ([R-005](RISKS.md)); after P17, only for companies that want them | ⬜ |
 | P18 | An encrypted local folder: the vault's format on disk (OneDrive, a USB stick), for computers with no GitHub at all | ⬜ |
 | P16 | The documents a security team asks for: a security white paper, an SBOM and provenance per release, an accessibility conformance report, how data flows | ⬜ |
+
+## S6 — A second brain
+
+Snowlog as the owner's second brain: notes that link to each other, and an AI assistant that works on them (Claude
+Code, Claude Desktop or any MCP client), through the agent server on the owner's computer. The owner decides what it
+can read. In-app AI (a chat inside Snowlog with the owner's own API key) is not planned: it would need a decision
+of its own, since VISION rules out third parties in the page.
+
+| Phase | What | Status |
+|---|---|---|
+| P20 | [What assistants can read](phases/P20-ai-scope.md): all but some folders, only some folders, or nothing; a note hides itself with `ai: false`; enforced by the agent server | ✅ |
+| P19 | The assistant as the vault's helper: edit by section and properties, move with link rewriting, archive, tick tasks, run queries, orphans and unresolved links, recent changes; a note of instructions for assistants; ready-made prompts (process the inbox, weekly review, distill a note, connect ideas) | ⬜ |
+| P21 | See and undo what an assistant changed: its commits marked as its own, a list in the app with "undo" | ⬜ |
+| P22 | Related notes and suggested links, computed in the browser with no AI and no network (works in the portable file too) | ⬜ |
+| P23 | Quick capture: an inbox, a capture shortcut, share to Snowlog from the phone | ⬜ |

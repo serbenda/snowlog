@@ -11,6 +11,9 @@ and versions follow [SemVer](https://semver.org/).
   the one it saw, and a file that isn't the version the index expects (R-002).
 
 ### Added
+- **What AI assistants can read** (Settings → Assistants): every note except some folders, only some folders, or
+  nothing; a note with `ai: false` in its properties is never shown. The agent server enforces it in every tool and
+  no tool can change it ([AGENT_ACCESS.md](docs/AGENT_ACCESS.md)).
 - **The portable file for GitHub** (`snowlog-portable-github.html`): for computers where nothing can be installed.
   The same single file, opened from disk, opens the encrypted vault on GitHub with a personal token; it connects
   only to the GitHub API. The offline portable file doesn't change ([PORTABLE.md](docs/PORTABLE.md)).
@@ -26,6 +29,8 @@ and versions follow [SemVer](https://semver.org/).
   code, offline, links and tasks, backups) and every keyboard shortcut.
 
 ### Fixed
+- Locking right after saving the settings no longer shows the previous settings when unlocking: the lock waits for
+  every write in flight.
 - Accessibility (axe-core on the unlocked app): the calendar is a labelled group of day buttons instead of an
   incomplete ARIA grid; the switcher and palette lists have a name; dialogs keep the form's own role; faint text meets
   4.5:1 contrast; the app has a level-one heading.

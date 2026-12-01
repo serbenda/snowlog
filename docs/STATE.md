@@ -44,7 +44,7 @@ Last updated: 2026-11-26
 
 ## Open risks
 - R-001 no independent review of the encryption yet (High impact), R-002 replayed old versions, R-003 no PKCE,
-  R-004 untested browsers and devices, R-005 unsigned executables, R-007 the MCP client sees the decrypted vault.
+  R-004 untested browsers and devices, R-005 unsigned executables, R-007 the MCP client sees what the owner shares (mitigated, P20).
   Details in [RISKS.md](RISKS.md).
 
 ## How to run it

@@ -258,7 +258,21 @@ export class Vault {
 
   // Applies a change to the index (and files) in a single commit. If another device
   // wrote first, it reloads the index, repeats the change and retries once.
-  async apply(message, mutate, files = async () => []) {
+  apply(message, mutate, files) {
+    this.inflight ??= new Set();
+    const p = this.applyNow(message, mutate, files);
+    this.inflight.add(p);
+    const done = () => this.inflight.delete(p);
+    p.then(done, done);
+    return p;
+  }
+
+  // Resolves when every write already started has finished (successfully or not): before locking.
+  async settle() {
+    while (this.inflight?.size) await Promise.allSettled([...this.inflight]);
+  }
+
+  async applyNow(message, mutate, files = async () => []) {
     if (this.offline) throw new Error('offline');
     for (let attempt = 0; attempt < 2; attempt++) {
       const snapshot = structuredClone(this.index);

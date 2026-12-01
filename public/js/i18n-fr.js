@@ -477,4 +477,12 @@ export const FR = {
   "Open your encrypted notes on GitHub with a personal token. Nothing is installed: this file only connects to GitHub.": "Ouvrez vos notes chiffrées sur GitHub avec un jeton personnel. Rien n’est installé : ce fichier ne se connecte qu’à GitHub.",
   "Create a fine-grained token on GitHub for the notes repository only, with “Contents: read and write”.": "Créez sur GitHub un jeton fine-grained pour le seul dépôt des notes, avec « Contents: read and write ».",
   "Download the portable version for GitHub (for computers where nothing can be installed)": "Télécharger la version portable avec GitHub (pour les ordinateurs où l’on ne peut rien installer)",
+  "Every note, except in the folders below": "Toutes les notes, sauf celles des dossiers ci-dessous",
+  "Only the notes in the folders below": "Seulement les notes des dossiers ci-dessous",
+  "None": "Aucune",
+  "One folder per line": "Un dossier par ligne",
+  "Assistants (AI)": "Assistants (IA)",
+  "What assistants can read": "Ce que les assistants peuvent lire",
+  "Assistants (Claude and others) only reach your notes through Snowlog's agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.": "Les assistants (Claude et d’autres) n’accèdent à vos notes que par le serveur d’agents de Snowlog sur votre ordinateur, et ce qu’ils lisent leur est envoyé. Une note avec « ai: false » dans ses propriétés ne leur est jamais montrée. Ils ne peuvent pas changer ce réglage.",
+  "Write at least one folder that assistants can read, or choose “None”.": "Indiquez au moins un dossier que les assistants peuvent lire, ou choisissez « Aucune ».",
 };

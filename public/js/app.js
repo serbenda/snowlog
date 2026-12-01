@@ -24,6 +24,7 @@ import { emptyScene as emptySketch, parseScene as parseSketch, serializeScene as
 import { toSvgElement as sketchSvg } from './sketch-render.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
 import { merge3 } from './merge.js';
+import { aiScope, AI_MODES } from './aiscope.js';
 import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
@@ -911,7 +912,7 @@ async function lock(message = '') {
     const text = id ? $('editor').value : null;
     const vault = S.vault;
     const done = await Promise.race([
-      saveNow().then(() => true, () => true),
+      saveNow().then(() => vault.settle?.()).then(() => true, () => true),
       new Promise((r) => setTimeout(() => r(false), LOCK_SAVE_WAIT)),
     ]);
     // Not saved in time: the text waits, encrypted, in this device's outbox, and goes up after the next unlock.
@@ -2993,6 +2994,17 @@ async function settingsModal() {
       ...[['auto', 'Automatic (the system\'s)'], ['light', 'Light'], ['dark', 'Dark']]
         .map(([v, l]) => h('option', { value: v, selected: v === theme }, tr(l))));
     themeSel.addEventListener('change', () => applyTheme(themeSel.value));
+    // Assistants (AI): what the agent server on this computer may hand them (aiscope.js).
+    const ai = aiScope(S.vault.getSettings());
+    const aiMode = h('select', { class: 'input', id: 'st-ai-mode', 'aria-describedby': 'st-ai-hint' },
+      ...[['all', 'Every note, except in the folders below'], ['only', 'Only the notes in the folders below'], ['none', 'None']]
+        .map(([v, l]) => h('option', { value: v, selected: v === ai.mode }, tr(l))));
+    const aiFolders = h('textarea', { class: 'input', id: 'st-ai-folders', rows: '3', spellcheck: 'false', placeholder: tr('One folder per line') });
+    aiFolders.value = ai.folders.join('\n');
+    const aiFoldersField = h('div', { class: 'field' }, h('label', { for: 'st-ai-folders' }, tr('Folders')), aiFolders);
+    const syncAi = () => { aiFoldersField.hidden = aiMode.value === 'none'; };
+    aiMode.addEventListener('change', syncAi);
+    syncAi();
     const langSel = h('select', { class: 'input', id: 'st-lang' },
       h('option', { value: 'auto', selected: lang === 'auto' }, tr('Automatic (the browser\'s)')),
       ...LANGS.map((l) => h('option', { value: l, selected: l === lang, lang: l }, LANG_NAMES[l])));
@@ -3005,6 +3017,10 @@ async function settingsModal() {
       h('label', { class: 'check', for: 'st-open' }, openDaily, tr('Open today\'s note on start')),
       h('h3', {}, tr('Folders')), fTpls, fAtt,
       h('h3', {}, tr('Security and backups')), S.local ? null : fLock, fBk,
+      S.local ? null : h('h3', {}, tr('Assistants (AI)')),
+      S.local ? null : h('div', { class: 'field' }, h('label', { for: 'st-ai-mode' }, tr('What assistants can read')), aiMode),
+      S.local ? null : aiFoldersField,
+      S.local ? null : h('p', { class: 'field-hint', id: 'st-ai-hint' }, tr('Assistants (Claude and others) only reach your notes through Snowlog\'s agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.')),
       h('h3', {}, tr('This device')), h('div', { class: 'field' }, h('label', { for: 'st-theme' }, tr('Theme')), themeSel),
       h('div', { class: 'field' }, h('label', { for: 'st-lang' }, tr('Language')), langSel),
       h('p', { class: 'field-hint' }, S.local ? tr('Settings are stored in the folder (.snowlog/settings.json).') : tr('Settings are stored encrypted in your vault and apply on all your devices. The theme and the language are for this device only.')),
@@ -3019,6 +3035,10 @@ async function settingsModal() {
       const bkDays = Math.round(Number(iBk.value));
       if (!S.local && !(lockMin >= 1 && lockMin <= 240)) return showError(err, tr('The lock must be between 1 and 240 minutes.'));
       if (!(bkDays >= 0 && bkDays <= 365)) return showError(err, tr('The reminder must be between 0 and 365 days.'));
+      const aiList = [...new Set(aiFolders.value.split('\n').map(clean).filter(Boolean))];
+      if (aiMode.value === 'only' && !aiList.length) return showError(err, tr('Write at least one folder that assistants can read, or choose “None”.'));
+      const aiSetting = AI_MODES.includes(aiMode.value) && !(aiMode.value === 'all' && !aiList.length)
+        ? { mode: aiMode.value, folders: aiMode.value === 'none' ? [] : aiList } : undefined;
       close({
         theme: themeSel.value,
         lang: langSel.value,
@@ -3031,6 +3051,7 @@ async function settingsModal() {
           openDailyOnStart: openDaily.checked,
           ...(S.local ? {} : { lockAfterMinutes: lockMin }),
           backupReminderDays: bkDays,
+          ...(S.local ? {} : { ai: aiSetting }),
         },
       });
     });
@@ -3044,8 +3065,9 @@ async function settingsModal() {
   if (result.lang !== lang) {
     try { localStorage.setItem('snowlog.lang', result.lang); langChanged = true; } catch { /* no storage */ }
   }
-  // Only what differs from the defaults is stored.
-  const changed = Object.fromEntries(Object.entries(result.settings).filter(([k, v]) => v !== DEFAULTS[k]));
+  // Only what differs from the defaults is stored; what this form doesn't show (bookmarks) is kept.
+  const others = Object.fromEntries(Object.entries(S.vault.getSettings()).filter(([k]) => !(k in result.settings)));
+  const changed = { ...others, ...Object.fromEntries(Object.entries(result.settings).filter(([k, v]) => v !== undefined && v !== DEFAULTS[k])) };
   const before = JSON.stringify(S.vault.getSettings());
   if (JSON.stringify(changed) !== before) {
     try {

@@ -477,4 +477,12 @@ export const CA = {
   "Open your encrypted notes on GitHub with a personal token. Nothing is installed: this file only connects to GitHub.": "Obre les teves notes xifrades a GitHub amb un testimoni personal. No s’instal·la res: aquest fitxer només es connecta a GitHub.",
   "Create a fine-grained token on GitHub for the notes repository only, with “Contents: read and write”.": "Crea a GitHub un testimoni fine-grained només per al repositori de notes, amb «Contents: read and write».",
   "Download the portable version for GitHub (for computers where nothing can be installed)": "Baixa la versió portàtil amb GitHub (per a ordinadors on no es pot instal·lar res)",
+  "Every note, except in the folders below": "Totes les notes, excepte les de les carpetes de sota",
+  "Only the notes in the folders below": "Només les notes de les carpetes de sota",
+  "None": "Cap",
+  "One folder per line": "Una carpeta per línia",
+  "Assistants (AI)": "Assistents (IA)",
+  "What assistants can read": "Què poden llegir els assistents",
+  "Assistants (Claude and others) only reach your notes through Snowlog's agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.": "Els assistents (Claude i altres) només arriben a les teves notes a través del servidor d’agents de Snowlog al teu ordinador, i el que llegeixen se’ls envia. Una nota amb «ai: false» a les seves propietats no se’ls mostra mai. Ells no poden canviar aquest ajust.",
+  "Write at least one folder that assistants can read, or choose “None”.": "Escriu almenys una carpeta que puguin llegir els assistents, o tria «Cap».",
 };

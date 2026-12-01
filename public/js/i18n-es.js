@@ -477,4 +477,12 @@ export const ES = {
   "Open your encrypted notes on GitHub with a personal token. Nothing is installed: this file only connects to GitHub.": "Abre tus notas cifradas en GitHub con un token personal. No se instala nada: este archivo solo se conecta a GitHub.",
   "Create a fine-grained token on GitHub for the notes repository only, with “Contents: read and write”.": "Crea en GitHub un token fine-grained solo para el repositorio de notas, con «Contents: read and write».",
   "Download the portable version for GitHub (for computers where nothing can be installed)": "Descargar la versión portátil con GitHub (para ordenadores donde no se puede instalar nada)",
+  "Every note, except in the folders below": "Todas las notas, salvo las de las carpetas de abajo",
+  "Only the notes in the folders below": "Solo las notas de las carpetas de abajo",
+  "None": "Ninguna",
+  "One folder per line": "Una carpeta por línea",
+  "Assistants (AI)": "Asistentes (IA)",
+  "What assistants can read": "Qué pueden leer los asistentes",
+  "Assistants (Claude and others) only reach your notes through Snowlog's agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.": "Los asistentes (Claude y otros) solo llegan a tus notas a través del servidor de agentes de Snowlog en tu ordenador, y lo que leen se les envía. Una nota con «ai: false» en sus propiedades nunca se les muestra. Ellos no pueden cambiar este ajuste.",
+  "Write at least one folder that assistants can read, or choose “None”.": "Escribe al menos una carpeta que puedan leer los asistentes, o elige «Ninguna».",
 };

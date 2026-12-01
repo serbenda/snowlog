@@ -490,3 +490,47 @@ test('portable file for GitHub: from disk, a personal token opens the encrypted 
     await page.close();
   }
 });
+
+test('settings: what assistants can read is saved, and saving keeps the bookmarks', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  const noteMenu = async () => {
+    await page.eval(`(() => { const r = document.querySelector('.tree-row[data-note]'); const b = r.getBoundingClientRect();
+      r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 5, clientY: b.top + 5 })); })()`);
+    await page.waitFor('[...document.querySelectorAll("button")].some((b) => /bookmarks/.test(b.textContent))');
+  };
+  const menuSays = (text) => page.eval(`[...document.querySelectorAll("button")].some((b) => b.textContent === ${JSON.stringify(text)})`);
+  // A bookmark, from the note's menu in the tree.
+  await noteMenu();
+  await page.click('button', 'Add to bookmarks');
+  await page.waitFor('!!document.querySelector("#bookmark-list .bookmark-row")');
+  const openSettings = async () => {
+    await page.click('.ribbon [data-action=settings]');
+    await page.waitFor('!!document.getElementById("st-ai-mode") && !!document.getElementById("st-ai-folders")');
+  };
+  const setMode = (v) => page.eval(`(() => { const m = document.getElementById('st-ai-mode'); m.value = ${JSON.stringify(v)}; m.dispatchEvent(new Event('change')); })()`);
+  await openSettings();
+  assert.equal(await page.eval('document.getElementById("st-ai-mode").value'), 'all');
+  await setMode('only');
+  await page.click('button', 'Save');
+  await page.waitFor('/at least one folder/.test(document.querySelector("#modal-root .error-text")?.textContent || "")');
+  await page.fill('#st-ai-folders', 'Projects\n/Work/Shared/\nProjects');
+  await page.click('button', 'Save');
+  await page.waitFor('!document.querySelector("#modal-root").childElementCount');
+  // After locking and opening again: the choice is there, and the bookmark too.
+  await page.click('.ribbon [data-action=lock]');
+  await unlock(page);
+  await openSettings();
+  await page.waitFor('document.getElementById("st-ai-mode").value === "only"');
+  assert.equal(await page.eval('document.getElementById("st-ai-folders").value'), 'Projects\nWork/Shared');
+  await setMode('none');
+  assert.equal(await page.eval('document.getElementById("st-ai-folders").closest(".field").hidden'), true);
+  await page.press('Escape');
+  await page.waitFor('!document.querySelector("#modal-root").childElementCount');
+  await noteMenu();
+  assert.equal(await menuSays('Remove from bookmarks'), true, 'saving the settings kept the bookmark');
+  await page.press('Escape');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});

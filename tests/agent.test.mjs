@@ -296,3 +296,64 @@ test('however busy the agent keeps it, the vault locks after the maximum unlocke
   assert.equal(session.unlocked, false);
   assert.equal(session.lockedReason, 'max_time');
 });
+
+test('assistants only see what the owner shares: folders left out, "only these", nothing, and ai: false', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await app.loadIndex();
+  await app.createNote('Private/Diary', 'my secret diary #mood [[Shared/Plan]]');
+  await app.createNote('Work/HR/Salary', 'salary review');
+  await app.createNote('Shared/Plan', 'the plan, linked from [[Private/Diary]] #mood');
+  await app.createNote('Shared/Health', '---\nai: false\n---\nhealth notes #mood');
+  await app.createNote('Shared/Template', 'template text');
+  const share = async (ai) => {
+    await app.loadIndex();
+    await app.saveSettings({ ...app.getSettings(), ai });
+  };
+  const { session } = newSession(agentDir);
+  try {
+    // All except Private and Work/HR; Health hides itself.
+    await share({ mode: 'all', folders: ['Private', 'Work/HR'] });
+    const all = await ops.listNotes(session);
+    const paths = all.notes.map((n) => n.path);
+    assert.ok(paths.includes('Shared/Plan'));
+    for (const hidden of ['Private/Diary', 'Work/HR/Salary', 'Shared/Health']) assert.ok(!paths.includes(hidden), hidden);
+    assert.ok(!all.folders.includes('Private') && !all.folders.includes('Work/HR') && all.folders.includes('Work'));
+    for (const ref of ['Private/Diary', 'Diary', 'Salary', 'Shared/Health', 'Health']) {
+      await assert.rejects(ops.readNote(session, { path: ref }), (e) => e.code === 'not_found', ref);
+    }
+    assert.deepEqual((await ops.search(session, { query: 'secret salary health' })).results, []);
+    assert.equal((await ops.search(session, { query: 'tag:#mood' })).results.length, 1);
+    assert.equal((await ops.listTags(session)).tags.find((t) => t.tag === 'mood').count, 1, 'tags of hidden notes are not counted');
+    assert.deepEqual((await ops.backlinks(session, { path: 'Shared/Plan' })).backlinks, [], 'a hidden note is not a backlink');
+    assert.equal((await ops.links(session, { path: 'Shared/Plan' })).links[0].path, null, 'a link to a hidden note leads nowhere');
+    await assert.rejects(ops.createNote(session, { path: 'Private/New', text: 'x' }), (e) => e.code === 'not_shared');
+    await assert.rejects(ops.createNote(session, { path: 'Shared/Health', text: 'x' }), (e) => e.code === 'not_shared');
+    await assert.rejects(ops.writeNote(session, { path: 'Private/Diary', text: 'overwritten' }), (e) => e.code === 'not_found');
+    await assert.rejects(ops.writeNote(session, { path: 'Private/Diary', text: 'x', create: true }), (e) => e.code === 'not_shared');
+    await assert.rejects(ops.appendNote(session, { path: 'Shared/Health', text: 'x' }), (e) => e.code === 'not_found');
+    await assert.rejects(ops.createNote(session, { path: 'Shared/New', template: 'Private/Diary' }), (e) => e.code === 'not_found');
+    await app.loadIndex();
+    assert.equal(await app.read(app.findByPath('Private/Diary').id), 'my secret diary #mood [[Shared/Plan]]', 'untouched');
+    const st = await ops.status(session);
+    assert.deepEqual(st.access, { mode: 'all' }, 'the names of the hidden folders are not told');
+
+    // Only Shared: the rest disappears, Shared/Health still hides itself; the daily folder isn't shared.
+    await share({ mode: 'only', folders: ['Shared'] });
+    assert.deepEqual((await ops.listNotes(session)).notes.map((n) => n.path).sort(), ['Shared/Plan', 'Shared/Template']);
+    assert.deepEqual((await ops.status(session)).access, { mode: 'only', folders: ['Shared'] });
+    await assert.rejects(ops.dailyNote(session), (e) => e.code === 'not_shared');
+    await assert.rejects(ops.readNote(session, { path: 'Projects/Idea' }), (e) => e.code === 'not_found');
+    assert.equal((await ops.createNote(session, { path: 'Shared/From the assistant', template: 'Template' })).created, true);
+
+    // Nothing: every tool but the status refuses.
+    await share({ mode: 'none', folders: [] });
+    assert.equal((await ops.status(session)).notes, 0);
+    for (const call of [() => ops.listNotes(session), () => ops.search(session, { query: 'plan' }), () => ops.readNote(session, { path: 'Shared/Plan' }), () => ops.dailyNote(session)]) {
+      await assert.rejects(call(), (e) => e.code === 'no_access');
+    }
+  } finally {
+    await share({ mode: 'all', folders: [] });
+    session.lock();
+  }
+});

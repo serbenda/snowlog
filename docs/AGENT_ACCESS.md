@@ -24,6 +24,27 @@ MCP client ──stdio (JSON-RPC)──▶ agent/mcp.js ──▶ Vault (public/
 - **Commit messages**: the same as the app (`Snowlog: new note`, `Snowlog: save note`), with no titles or paths. The
   author is the clone's `git config`.
 
+## What assistants can read
+
+The owner chooses it in Snowlog → Settings → **Assistants (AI)**; it is stored encrypted in the vault's settings
+(`ai`, see [aiscope.js](../public/js/aiscope.js)) and applies on every device:
+
+| Choice | What every tool sees |
+|---|---|
+| Every note, except in some folders (the default, with no folders) | All notes but those folders and their subfolders |
+| Only the notes in some folders | Only those folders and their subfolders |
+| None | Nothing: every tool except `vault_status`, `unlock` and `lock` answers that nothing is shared |
+
+A note with `ai: false` in its properties (also `no`, `off`, `private`, `never`) is never shown, whatever the choice.
+
+The agent server enforces it in every tool (`agent/ops.js` → `shared()`): a note outside the scope is "not found",
+as if it didn't exist; it isn't searched, listed, counted, used as a template, shown as a backlink or as a link
+target; writing or creating in a place outside the scope is refused (`not_shared`). Notes in folders left out are
+not even decrypted. `vault_status` tells the assistant its mode, and the folders only when they are what it can see,
+never the names of the hidden ones. No tool writes the settings, so an assistant can't widen its own access.
+
+What an assistant reads is sent to it (and to its provider): that is the reason for the choice.
+
 ## The passphrase
 
 It never goes through the MCP client. The first tool that needs the key (or `unlock`) opens a macOS dialog with
@@ -35,7 +56,7 @@ tool returns it. After three failed attempts, or if cancelled, the tool returns 
 `SSH_ASKPASS`. It serves other systems and the tests.
 
 **Careful:** what the server returns (decrypted note text) reaches the MCP client. While it is unlocked, whoever
-uses the server can read the whole vault ([R-007](RISKS.md)).
+uses the server can read what the owner shares with assistants ([above](#what-assistants-can-read), [R-007](RISKS.md)).
 
 ## Tools
 

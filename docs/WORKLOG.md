@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — P20: what assistants can read
+- **Phase / issue:** [P20](phases/P20-ai-scope.md), new stage S6 (a second brain)
+- **What:** `public/js/aiscope.js` (`all` / `only` / `none` plus folders, and `ai: false` in a note);
+  `agent/ops.js` → `shared()` used by every tool, `not_shared` for writes outside, `vault_status` → `access`;
+  `agent/session.js` → `allNotes(keep)` doesn't decrypt notes in hidden folders; Settings → Assistants (AI) in
+  `app.js` with five languages; saving the settings keeps keys the form doesn't show; `Vault.apply()` tracks writes in
+  flight and `settle()` lets the lock wait for them; cache `snowlog-v16`.
+- **Why:** the owner wants Snowlog as a second brain with AI, choosing which parts an assistant may read.
+- **Rejected:** enforcing it in the MCP client (the assistant side can't be trusted); a separate key per shared
+  folder (much more cryptography for the same result, since the agent server already holds the key); in-app AI.
+- **Tested:** `tests/aiscope.test.mjs`, a new agent test across the three modes and `ai: false`, an e2e flow for the
+  setting (saved, survives locking, keeps bookmarks); `npm test` 206 pass, e2e 17 pass.
+- **Pending:** P19 (the assistant's new tools), P21–P23.
+- **Files:** public/js/{aiscope,app,vault,i18n-*}.js, public/sw.js, agent/{ops,session}.js, tests/{aiscope,agent}.test.mjs,
+  tests/e2e/flows.e2e.mjs, docs (AGENT_ACCESS, RISKS, STATE, ROADMAP, P20), CHANGELOG.md
+
 ## 2026-12-01 — P17: the portable file for GitHub
 - **Phase / issue:** [P17](phases/P17-portable-github.md), [ADR 0010](decisions/0010-portable-file-for-github.md)
 - **What:** `scripts/build-portable.mjs --github` builds `snowlog-portable-github.html` (`CONFIG.portableGithub`,
