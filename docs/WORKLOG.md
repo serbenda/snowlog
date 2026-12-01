@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — "Català / Valencià"; Galician and Basque planned
+- **Phase / issue:** P24 (planned)
+- **What:** the language list shows Catalan as "Català / Valencià"; a test that a browser in Valencian
+  (`ca-ES-valencia`) gets Catalan; ROADMAP: P24, Galician and Basque after 1.0.0, also in bsketch.
+- **Why:** the owner wants every language of Spain; Valencian is the same language as Catalan, so one dictionary
+  serves both, named for both.
+- **Rejected:** a separate Valencian dictionary (almost 500 nearly identical strings to keep in step); removing
+  Catalan.
+- **Tested:** `tests/i18n.test.mjs`.
+- **Pending:** P24.
+- **Files:** public/js/i18n.js, tests/i18n.test.mjs, docs (ROADMAP, WORKLOG)
+
 ## 2026-12-01 — Device checks D6–D8, and the desktop app's messages
 - **Phase / issue:** P02 (the owner's device checklist)
 - **What:** D6 (the macOS app from CI, provenance verified: opens in Spanish, notes inside the app survive quitting),

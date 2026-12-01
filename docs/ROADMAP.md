@@ -42,6 +42,7 @@ dependencies, nothing in plaintext, strict CSP).
 | P09 | Panes side by side and tabs; open a link in a new pane | ⬜ |
 | P10 | A properties editor for the front matter, and queries shown as sortable tables | ⬜ |
 | P11 | Diagrams from text inside notes (flowcharts and sequences, drawn by the sketch engine, offline) | ⬜ |
+| P24 | Galician and Basque, so every language of Spain is there (Catalan is shown as "Català / Valencià"); after 1.0.0; the same in bsketch | ⬜ |
 | P12 | The phone: a toolbar for Markdown, swipe for the sidebar, share to Snowlog | ⬜ |
 
 ## S5 — Company use

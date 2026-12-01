@@ -18,6 +18,7 @@ test('the language: the chosen one, else the browser\'s, else English', () => {
   assert.equal(pickLang('ca', ['fr-FR']), 'ca');
   assert.equal(pickLang('auto', ['pt-PT', 'en']), 'pt');
   assert.equal(pickLang('auto', ['de-DE']), 'en');
+  assert.equal(pickLang('auto', ['ca-ES-valencia']), 'ca', 'Valencian is served in Catalan ("Català / Valencià")');
   assert.equal(pickLang('xx'), 'en');
   assert.equal(translator('en')('Unlock'), 'Unlock');
   assert.equal(translator('es')('A string nobody translated'), 'A string nobody translated');

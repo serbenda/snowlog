@@ -9,7 +9,7 @@ import { FR } from './i18n-fr.js';
 import { PT } from './i18n-pt.js';
 
 export const LANGS = ['en', 'es', 'ca', 'fr', 'pt'];
-export const LANG_NAMES = { en: 'English', es: 'Español', ca: 'Català', fr: 'Français', pt: 'Português' };
+export const LANG_NAMES = { en: 'English', es: 'Español', ca: 'Català / Valencià', fr: 'Français', pt: 'Português' };
 const DICTS = { en: {}, es: ES, ca: CA, fr: FR, pt: PT };
 
 // The language to use: the one chosen, or the browser's when it is "auto" (English if it isn't one we have).
