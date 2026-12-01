@@ -15,10 +15,10 @@ const inSource = (s) => app.includes(`'${s.replace(/\\/g, '\\\\').replace(/'/g, 
   || html.includes(s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')) || html.includes(s);
 
 test('the language: the chosen one, else the browser\'s, else English', () => {
-  assert.equal(pickLang('ca', ['fr-FR']), 'ca');
+  assert.equal(pickLang('ca', ['fr-FR']), 'fr', 'a language no longer offered (Catalan): the browser\'s');
   assert.equal(pickLang('auto', ['pt-PT', 'en']), 'pt');
   assert.equal(pickLang('auto', ['de-DE']), 'en');
-  assert.equal(pickLang('auto', ['ca-ES-valencia']), 'ca', 'Valencian is served in Catalan ("Català / Valencià")');
+  assert.equal(pickLang('auto', ['ca-ES', 'es']), 'es');
   assert.equal(pickLang('xx'), 'en');
   assert.equal(translator('en')('Unlock'), 'Unlock');
   assert.equal(translator('es')('A string nobody translated'), 'A string nobody translated');

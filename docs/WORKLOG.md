@@ -16,6 +16,19 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Catalan removed; German, Italian, Chinese and Japanese planned
+- **Phase / issue:** P24, P25 (planned)
+- **What:** `i18n-ca.js` deleted; `ca` out of `LANGS`, `LANG_NAMES`, the dictionaries and the welcome notes; the
+  service worker's list; tests (a stored "ca" or a Catalan browser gets the next language) and the e2e language loop;
+  the drawing engine copied again from bsketch 4329523 (its templates without Catalan); ROADMAP: P24 German and
+  Italian, P25 Chinese and Japanese (replacing the Galician and Basque plan); CHANGELOG; cache `snowlog-v21`.
+- **Why:** the owner chose the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese.
+- **Rejected:** keeping Catalan, Galician and Basque (the owner's call; Galician and Basque translations kept aside).
+- **Tested:** `npm test` 207 pass, `npm run test:e2e` 18 pass.
+- **Pending:** P24, P25 after 1.0.0.
+- **Files:** public/js/{i18n,welcome,sketch-*}.js, public/js/i18n-ca.js (deleted), public/css/sketch.css, public/sw.js,
+  tests/{i18n.test.mjs,e2e/flows.e2e.mjs}, CHANGELOG.md, docs (ROADMAP, WORKLOG)
+
 ## 2026-12-01 — "Català / Valencià"; Galician and Basque planned
 - **Phase / issue:** P24 (planned)
 - **What:** the language list shows Catalan as "Català / Valencià"; a test that a browser in Valencian

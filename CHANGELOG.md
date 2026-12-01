@@ -5,6 +5,10 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+- **Catalan** is no longer offered: the languages are English, Spanish, French and Portuguese, with German and
+  Italian, then Chinese and Japanese, planned. A Catalan browser gets its next language.
+
 ### Added
 - **Ready to release:** [SUPPORT.md](SUPPORT.md) (only the latest version gets fixes; every vault keeps opening),
   `scripts/set-version.mjs` (the version everywhere at once) and [RELEASING.md](docs/RELEASING.md); the release carries
@@ -27,14 +31,14 @@ and versions follow [SemVer](https://semver.org/).
   device; switching forgets what the device kept for the previous vault). A company can run its own copy against
   GitHub Enterprise Cloud or Server with `node scripts/configure-site.mjs`, which sets the addresses and the CSP
   together ([SELF_HOSTING.md](docs/SELF_HOSTING.md)).
-- **Catalan, French, Portuguese and Spanish**, chosen in Settings (on each device) or taken from the browser: the whole
+- **French, Portuguese and Spanish**, chosen in Settings (on each device) or taken from the browser: the whole
   interface, the help, and the welcome note of a new vault. As in bsketch.
 - **Help inside the app** (press **?** or "Help" in the command palette): a short guide (encryption, the recovery
   code, offline, links and tasks, backups) and every keyboard shortcut.
 - **The vault format is documented and kept** ([docs/FORMAT.md](docs/FORMAT.md)): every vault made by an earlier version
   opens in later ones, tested with a vault made by each version that changed the vault code.
 - From the same engine: speaker notes per frame (N while presenting) and a timer; elbow arrows that go around the
-  shapes in their way; templates in Catalan, French and Portuguese.
+  shapes in their way; templates in French and Portuguese.
 - **The drawing library** (Shift+L in a drawing): pieces kept to reuse in any drawing, shared between devices. In a
   GitHub vault it is one more encrypted file (`.snowlog/library.enc`, encrypted again when the key is rotated); in a
   folder, a plain `.snowlog/library.bsketchlib`.

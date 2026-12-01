@@ -358,7 +358,7 @@ test('help: "?" or the palette open a short guide and every shortcut; not while 
 });
 
 // The interface in each language: nothing of it is left in English (the notes are the user's, not the interface's).
-for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['ca', 'Desbloqueja'], ['fr', 'Déverrouiller'], ['pt', 'Desbloquear']]) {
+for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['fr', 'Déverrouiller'], ['pt', 'Desbloquear']]) {
   test(`the interface in ${lang}: unlock, the app, the palette, settings and help, with no English left`, { skip, timeout: 180000 }, async () => {
     const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
     const page = await browser.newPage({ intercept: fake.fetch });
@@ -372,7 +372,7 @@ for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['ca', 'Desbloqueja'], 
     await page.eval('document.querySelector(".lock-card form").requestSubmit()');
     await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 60000);
     // Words that only English has (case-sensitive, whole words), in the interface's own text.
-    // (Whole words only: "Cancel·la" is Catalan; "Notes" and "Note" are words in French and Catalan too.)
+    // (Whole words only: "Notes" and "Note" are words in French too.)
     const ENGLISH = /(?<![\p{L}·'])(the|and|with|Search|Settings|Open|Save|Delete|Unlock|Folder|Backup|Help|Today|Close|Cancel|Rename|Graph|reminder|every|Switch|Untitled|Lock|Sign out|Forget|has a note|January|February|March|April|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?![\p{L}·'])/u;
     const scan = () => page.eval(`[...document.querySelectorAll('button, label, h1, h2, h3, caption, th, td, li, p, option, small, [aria-label], [title], [placeholder]')]
       .filter((n) => !n.closest('#editor, #reading, .tree, .switcher-item .switcher-path, .breadcrumb, .bookmarks, #title, datalist, .search-results') && n.offsetParent !== null)
