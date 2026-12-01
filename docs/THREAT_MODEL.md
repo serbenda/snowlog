@@ -5,8 +5,8 @@
 > reviewed in every phase that touches one of those. `security-reviewer` checks each change against it.
 > Keep it short and concrete: a threat without a control is a risk and also goes in [RISKS.md](RISKS.md).
 
-Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an independent review is still due,
-[R-001](RISKS.md))
+Last reviewed: 2026-12-01 (first written on 2026-11-13; independent review done in P02, R-001 mitigated; updated for
+the token-only access, the portable file for GitHub and the assistants' scope)
 
 ## What we protect (assets)
 | Asset | Why it matters | Sensitive? |
@@ -46,7 +46,8 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 | A hostile or ordinary note freezes the reader | Note text, imports | Every line that starts a code fence is taken by the same rule; every turn of the renderer uses up at least one line (P02, F3) | `markdown.test.mjs` "fences … never hang" |
 | A note's file deleted in the repository looks like an empty note | Repository files | A note the index lists without its file is an error (`missing_note`), not empty text (P02, F4) | `vault.test.mjs` |
 | A stalled save keeps the key in memory after the auto-lock | Network | Locking waits at most 15 s for a save in progress; the text then waits encrypted in the outbox (P02, F5) | Code review (`lock()` in `app.js`) |
-| An agent steered by a note it reads (prompt injection) changes notes | MCP server | Tool annotations (`readOnlyHint`, `destructiveHint` on `write_note`) so clients ask before writing; git history to undo; no delete or rename tools; the vault locks 8 hours after unlocking however busy the agent keeps it (P02, F8) | `agent.test.mjs` |
+| An assistant reads notes the owner didn't share | MCP server | Settings → Assistants (all but some folders, only some, none) and `ai: false` in a note, enforced in `agent/ops.js → shared()`; notes in hidden folders aren't decrypted; no tool changes the setting (P20) | `aiscope.test.mjs`, `agent.test.mjs` |
+| An agent steered by a note it reads (prompt injection) changes notes | MCP server | Tool annotations (`readOnlyHint`, `destructiveHint` on `write_note`) so clients ask before writing; every change is a commit the owner can undo from ⋯ → Changes by assistants (P21); no delete tool (moves and archives only); the vault locks 8 hours after unlocking however busy the agent keeps it (P02, F8) | `agent.test.mjs` |
 | Clickjacking | Framing | Snowlog does not start inside an iframe (GitHub Pages cannot send `frame-ancestors`) | Code review (`boot()` in `app.js`) |
 | A passphrase changed or key rotated elsewhere keeps the old one valid here | `vault.json` cached | On unlock the cached `vault.json` is compared with the repository's; rotation makes other devices ask again | `vault.test.mjs`, e2e "rotating the key" |
 | An earlier `vault.json` put back in the repository (after a rotation or a passphrase change) | Repository files | Each key slot carries a seal: the vault's epoch encrypted with that slot's key, raised by every key or passphrase change. The device remembers the highest epoch it has opened and refuses a lower one (or the same one with another key); key changes refuse a `vault.json` that changed since this device opened it (P02, F2) | `crypto.test.mjs` "epochs: …" |
@@ -62,7 +63,6 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 | `localStorage` | `vault.json` (wrapped keys, salts), encrypted GitHub credentials, last note id, encrypted open folders, last backup date, open panels | Only non-sensitive data; folder names and tokens are encrypted |
 | IndexedDB `snowlog-cache` | Notes, attachments, index and pending changes, as in the repository | No: all encrypted with the DEK |
 | Service worker cache | The web app itself (HTML, CSS, JS, icon) | Yes, but no data |
-| `sessionStorage` | The sign-in `state`, while it lasts | Not secret |
 | Memory | DEK, decrypted notes | Wiped on lock |
 
 On lock (by hand or after 10 minutes) the editor, reading view, highlighting, tree, outline, backlinks, search,
@@ -71,7 +71,7 @@ tags, notices, open dialogs, breadcrumbs, the tab title and the attachments' `bl
 ## Findings of the internal review (2026-11-13)
 | # | Finding | Severity | State |
 | --- | --- | --- | --- |
-| 1 | `connect-src` allowed any `*.workers.dev`: an XSS could send data to another Worker | Medium | Fixed: only the configured Worker (tested) |
+| 1 | `connect-src` allowed any `*.workers.dev`: an XSS could send data to another Worker | Medium | Fixed: only the configured Worker (tested); since ADR 0011, only the GitHub API |
 | 2 | No protection against iframes | Medium | Fixed: it does not start inside an iframe |
 | 3 | On lock, the note name stayed in the tab title and breadcrumbs, and open dialogs stayed | Medium | Fixed: emptied on lock |
 | 4 | Open folder names were stored in plaintext in `localStorage` | Low | Fixed: encrypted with the DEK (in plaintext locally, like the files) |

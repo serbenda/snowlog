@@ -11,6 +11,7 @@ const files = {
   tauriConf: read('desktop/src-tauri/tauri.conf.json'),
   cargoToml: read('desktop/src-tauri/Cargo.toml'),
   cargoLock: read('desktop/src-tauri/Cargo.lock'),
+  mcpJs: read('agent/mcp.js'),
   changelog: read('CHANGELOG.md'),
 };
 
@@ -21,6 +22,7 @@ test('the version is set everywhere at once, and the changelog gets its section'
   assert.match(out.cargoToml, /\[package\][^[]*\nversion = "9\.8\.7"/);
   assert.match(out.cargoLock, /\nname = "snowlog"\nversion = "9\.8\.7"\n/);
   assert.equal(out.cargoLock.replace('version = "9.8.7"', ''), files.cargoLock.replace(/(\nname = "snowlog"\n)version = "[^"]+"/, '$1'), 'only snowlog\'s line in Cargo.lock');
+  assert.match(out.mcpJs, /const VERSION = '9\.8\.7';/);
   assert.match(out.changelog, /## \[Unreleased\]\n\n## \[9\.8\.7\] - 2027-01-02\n/);
   assert.equal(out.changelog.replace('## [Unreleased]\n\n', ''), files.changelog.replace('## [Unreleased]', '## [9.8.7] - 2027-01-02'));
   // The desktop app and the web report the same version.

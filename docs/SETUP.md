@@ -24,7 +24,10 @@ git config core.hooksPath .githooks
 | Run locally | `python3 -m http.server 8000 -d public`, then open http://localhost:8000 |
 | Run the unit tests | `npm test` |
 | Run the browser walkthroughs | `npm run test:e2e` |
-| Build the portable file | `npm run build:portable` (writes `dist/snowlog-portable.html`) |
+| Build the portable files | `npm run build:portable` (writes `dist/snowlog-portable.html`) and `node scripts/build-portable.mjs --github` (`dist/snowlog-portable-github.html`) |
+| Point a copy at another GitHub | `node scripts/configure-site.mjs --github https://… [--repo owner/name]` ([SELF_HOSTING.md](SELF_HOSTING.md)) |
+| Set the version before a release | `node scripts/set-version.mjs 1.0.0` ([RELEASING.md](RELEASING.md)) |
+| A vault made by this version for the compatibility tests | `node scripts/make-vault-fixtures.mjs <name>` (after adding it to `VERSIONS`) |
 | Copy the drawing engine from sketch | `node scripts/update-sketch.mjs ../sketch` |
 | Create a TEST vault for the MCP server | `node agent/test-vault.mjs /path/to/new/folder` |
 | Run the MCP server | `node agent/mcp.js --dir <clone of the notes repository>` (see [AGENT_ACCESS.md](AGENT_ACCESS.md)) |
@@ -49,7 +52,7 @@ npm run test:e2e                     # sign-in, safe reading, examples, portable
 - [x] **`.claude/launch.json`** defines the local server.
 - [x] **CI job** "Tests" in `.github/workflows/ci.yml` runs the unit tests and the e2e walkthroughs, with actions pinned to a full commit SHA and `permissions: contents: read`.
 - [x] **Dependabot**: `github-actions`, the scanner images, the dev container and `cargo` (desktop app). No npm entry: there are no npm dependencies.
-- [x] **Static analysis**: Semgrep (SAST job). CodeQL is not added for now (optional; it would be one more workflow).
+- [x] **Static analysis**: Semgrep (SAST job) and CodeQL (`codeql.yml`).
 - [x] **`.gitignore`** extended with the desktop build output (and the local files of the sign-in Worker, removed later).
 - [x] **Environment variables**: see below.
 - [x] **Definition of Done**: the API/backend and CLI blocks replaced by Snowlog's own.

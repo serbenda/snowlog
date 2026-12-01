@@ -28,3 +28,12 @@ On a computer where nothing can be installed, one HTML file opens the same encry
 ## Security impact
 - A new way in to the same vault, with the same encryption. The CSP allows one origin, GitHub's API. Device state in
   `file://` storage is documented in the threat model (only this device's rollback check can be weakened).
+
+---
+
+## Result
+- **What was done:** as in *In*; CI and Pages build both portable files, and the Desktop workflow attests them.
+- **How it was tested:** `tests/build.test.mjs`, the e2e flow from `file://` with a token, GitHub's CORS for origin
+  `null` checked with preflights.
+- **Lessons learned:** GitHub's API answers pages opened from disk; only its sign-in can't come back to a file.
+- **PR:** #23.

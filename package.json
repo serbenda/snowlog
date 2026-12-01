@@ -10,7 +10,7 @@
     "test:e2e": "node --test --test-concurrency=1 tests/e2e/*.e2e.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "version": "0.2.0"
 }

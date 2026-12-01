@@ -2,7 +2,8 @@
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
 // Sets the version everywhere it is written, in one step, before a release (docs/RELEASING.md):
-// package.json, the desktop app (tauri.conf.json, Cargo.toml, Cargo.lock) and CHANGELOG.md, whose [Unreleased]
+// package.json, the desktop app (tauri.conf.json, Cargo.toml, Cargo.lock), the MCP server (agent/mcp.js) and
+// CHANGELOG.md, whose [Unreleased]
 // section becomes [VERSION] - DATE (a new empty [Unreleased] stays on top).
 //
 //   node scripts/set-version.mjs 1.0.0 [--date 2026-12-15]
@@ -22,6 +23,7 @@ export function setVersion(files, version, date) {
   out.packageJson = once(files.packageJson, /("version":\s*")[^"]+(")/, `$1${version}$2`, 'the version in package.json');
   out.tauriConf = once(files.tauriConf, /("version":\s*")[^"]+(")/, `$1${version}$2`, 'the version in tauri.conf.json');
   out.cargoToml = once(files.cargoToml, /(\[package\][^[]*?\nversion = ")[^"]+(")/, `$1${version}$2`, 'the [package] version in Cargo.toml');
+  out.mcpJs = once(files.mcpJs, /(const VERSION = ')[^']+(';)/, `$1${version}$2`, 'the MCP server\'s version');
   out.cargoLock = once(files.cargoLock, /(\nname = "snowlog"\nversion = ")[^"]+(")/, `$1${version}$2`, 'snowlog in Cargo.lock');
   // Compared as text, line by line (no pattern built from the version).
   const heading = `## [${version}]`;
@@ -38,6 +40,7 @@ const PATHS = {
   tauriConf: 'desktop/src-tauri/tauri.conf.json',
   cargoToml: 'desktop/src-tauri/Cargo.toml',
   cargoLock: 'desktop/src-tauri/Cargo.lock',
+  mcpJs: 'agent/mcp.js',
   changelog: 'CHANGELOG.md',
 };
 

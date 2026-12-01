@@ -10,6 +10,9 @@
 Snowlog stops being tied to one person: anyone types their own notes repository, and a company can run its own copy
 against its own GitHub.
 
+> Superseded in part by [ADR 0011](../decisions/0011-token-only-access.md): there is no Worker any more, and
+> `configure-site.mjs` takes only `--github` and `--repo`.
+
 ## Scope
 **In:**
 - `config.github` (web, API and GraphQL addresses), used by `github.js`, the sign-in and the Worker (`GITHUB_WEB`).
@@ -34,5 +37,5 @@ against its own GitHub.
 
 ## Result
 - **What was done:** as in *In*.
-- **How it was tested:** `tests/enterprise.test.mjs`, `tests/worker.test.mjs`, `tests/csp.test.mjs`, the e2e flow
+- **How it was tested:** `tests/enterprise.test.mjs`, `tests/worker.test.mjs` (removed with the Worker), `tests/csp.test.mjs`, the e2e flow
   "another notes repository".

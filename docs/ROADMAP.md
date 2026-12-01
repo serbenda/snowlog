@@ -11,8 +11,8 @@
 | S2 | Day to day | Daily note, templates, queries, calendar, backlinks, editor, search, attachments, conflict merging, history, backups, offline use, settings, palette, Kanban, graph, portable file, desktop builds, agent access, e2e in CI | ✅ |
 | S3 | Release | Independent security review with no open High findings; portable file tested on real Firefox and Safari; the repo on the template's guardrails; no High risks open | ⏳ |
 | S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ⬜ |
-| S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ⏳ |
 | S5 | Company use | A company runs its own copy against its own GitHub (Enterprise Cloud or Server) with its own rules; colleagues share a vault without anyone else reading it; signed installers for managed computers; the documents a security team asks for | ⏳ |
+| S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ⏳ |
 
 Legend: ⬜ not started · ⏳ in progress · ✅ done
 
@@ -27,7 +27,7 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 | P01 | [Adopt project-template 1.0.0, everything in English](phases/P01-adopt-project-template.md) | ✅ |
 | P02 | [Independent security review and fixes; tests on real Firefox, Safari, phones, macOS and Windows](phases/P02-security-review.md) | ⏳ |
 | P03 | Agent access, phase 2: moved to [S6](#s6--a-second-brain) as P19 | ⛔ |
-| P04 | First release (`v1.0.0`): [RELEASING.md](RELEASING.md), SUPPORT.md, the version script and the release script ready; waiting for P02's device checks | ⏳ |
+| P04 | First release (`v1.0.0`), no phase file: [RELEASING.md](RELEASING.md), SUPPORT.md, the version script and the release script ready; waiting for P02's device checks | ⏳ |
 | P05 | [The vault format written down and tested with a vault from each version](phases/P05-vault-format.md) | ✅ |
 | P06 | [Fuzzing and a big vault (5,000 notes)](phases/P06-fuzz-and-performance.md) | ✅ |
 

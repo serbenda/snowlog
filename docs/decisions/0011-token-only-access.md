@@ -2,6 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-01
+- **Supersedes:** the sign-in Worker parts of [0009](0009-company-use-and-desktop-parity.md)
 
 ## Context
 "Sign in with GitHub" needed a GitHub App and a Cloudflare Worker that held the app's client secret and exchanged

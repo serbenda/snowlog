@@ -44,7 +44,7 @@ GitHub (server) ─────┴─ main ruleset, CI (Secrets, Authorship, Hoo
 
 ### GitHub account
 - [ ] **2FA with a passkey or physical security key** (Settings → Password and authentication). Keep the recovery codes off the computer.
-- [ ] **Tokens:** *fine-grained* only, with an expiry (90 days max), limited to the repos they need and read-only unless writing is required. Delete the *classic* ones.
+- [ ] **Tokens:** *fine-grained* only, with an expiry (90 days max), limited to the repos they need and read-only unless writing is required. Delete the *classic* ones. One exception: Snowlog's notes token lasts a year (only the notes repository, *Contents* only, stored encrypted; Snowlog reminds you before it expires).
 - [ ] **Apps and OAuth** (Settings → Applications): review every quarter and remove what you don't use. The Claude GitHub app should only have access to the repos you choose, not all of them.
 - [ ] **SSH keys** with a passphrase, one per machine. Delete keys from old machines.
 - [ ] **Security alert emails** enabled (Settings → Notifications → Security alerts).

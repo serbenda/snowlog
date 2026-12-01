@@ -368,7 +368,6 @@ export const PT = {
   "This creates “{root}” with a project, 4 stories, a board, a meeting, a knowledge pill and daily notes for today and the two days before, all linked together. You can delete it whenever you want.": "Isto cria «{root}» com um projeto, 4 histórias, um quadro, uma reunião, uma pílula de conhecimento e notas do dia para hoje e os dois dias anteriores, tudo ligado entre si. Pode apagá-lo sempre que quiser.",
   "This creates “{root}” with a project, 4 stories, a board, a meeting, a knowledge pill and daily notes for today and the two days before, all linked together. {n} notes you already have are kept (for example, today's). You can delete it whenever you want.": "Isto cria «{root}» com um projeto, 4 histórias, um quadro, uma reunião, uma pílula de conhecimento e notas do dia para hoje e os dois dias anteriores, tudo ligado entre si. Mantêm-se {n} notas que já tem (por exemplo, a de hoje). Pode apagá-lo sempre que quiser.",
   "This device": "Este dispositivo",
-  "This device's session has expired. Sign in again.": "A sessão deste dispositivo expirou. Inicie sessão novamente.",
   "This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.": "Este desenho também foi alterado noutro lado nas mesmas partes: foram combinados e a outra versão está em «{name}».",
   "This help": "Esta ajuda",
   "This is the current version.": "Esta é a versão atual.",
@@ -512,4 +511,7 @@ export const PT = {
   "Undo anyway": "Desfazer mesmo assim",
   "Change undone.": "Alteração desfeita.",
   "{from} → {to}": "{from} → {to}",
+  "Access to GitHub is a personal token, stored encrypted on this device. Renew it from ⋯ → Change the GitHub token; Snowlog reminds you before it expires.": "O acesso ao GitHub é um token pessoal, guardado cifrado neste dispositivo. Renove-o em ⋯ → Mudar o token do GitHub; o Snowlog avisa antes de expirar.",
+  "AI assistants reach your notes only through Snowlog's agent server on your computer. Settings → Assistants chooses what they can read; ⋯ → Changes by assistants lists and undoes what they changed.": "Os assistentes de IA só chegam às suas notas através do servidor de agentes do Snowlog no seu computador. Definições → Assistentes escolhe o que podem ler; ⋯ → Alterações dos assistentes mostra e desfaz o que mudaram.",
+  "This device's access to GitHub is gone. Paste your GitHub token again.": "Este dispositivo já não tem acesso ao GitHub. Cole de novo o seu token do GitHub.",
 };

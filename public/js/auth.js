@@ -1,7 +1,7 @@
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
-// Sign-in with GitHub (GitHub App + Cloudflare Worker) or with a personal token,
-// and local storage of credentials, ALWAYS encrypted with the vault key.
+// Access to GitHub with a fine-grained personal token (no sign-in service, ADR 0011), and local storage of
+// credentials, ALWAYS encrypted with the vault key.
 
 import { CONFIG } from './config.js';
 import * as C from './crypto.js';
