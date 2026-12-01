@@ -228,6 +228,11 @@ function showError(el, e) {
   el.hidden = false;
 }
 
+// The portable file without network (the other one, built with --github, can also open a vault on GitHub).
+const offlineOnly = () => CONFIG.mode === 'portable' && !CONFIG.portableGithub;
+// A file opened from disk can't come back from GitHub's sign-in page: only personal tokens.
+const portable = () => CONFIG.mode === 'portable';
+
 function showLogin(message) {
   const err = errorLine();
   const current = CONFIG.notesRepo;
@@ -251,7 +256,7 @@ function showLogin(message) {
     repoInput,
     h('p', { class: 'hint', id: 'notes-repo-hint' }, tr('A private repository of yours on GitHub. Snowlog only stores encrypted files in it.')));
   const tokenInput = h('input', { class: 'input', type: 'password', id: 'pat', autocomplete: 'off', placeholder: tr('github_pat_…') });
-  const tokenForm = h('form', { hidden: true },
+  const tokenForm = h('form', { hidden: !portable() },
     h('div', { class: 'field' }, h('label', { for: 'pat' }, tr('Personal token (fine-grained, only the notes repository)')), tokenInput),
     h('button', { class: 'btn primary', type: 'submit' }, tr('Continue')));
   tokenForm.addEventListener('submit', async (ev) => {
@@ -267,6 +272,19 @@ function showLogin(message) {
     : h('p', { class: 'hint' }, tr('Sign-in with GitHub is not set up yet. For now, use a personal token.'));
   if (oauthHint) githubBtn.disabled = true;
 
+  if (portable()) {
+    lockScreen(
+      h('h1', {}, tr('Your encrypted notebook')),
+      h('p', {}, message || tr('Open your encrypted notes on GitHub with a personal token. Nothing is installed: this file only connects to GitHub.')),
+      repoField,
+      tokenForm,
+      h('p', { class: 'hint' }, tr('Create a fine-grained token on GitHub for the notes repository only, with “Contents: read and write”.')),
+      h('div', { class: 'lock-links' },
+        h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub'))),
+      err,
+    );
+    return;
+  }
   lockScreen(
     h('h1', {}, tr('Your encrypted notebook')),
     h('p', {}, message || tr('Sign in with your GitHub account to open your notes.')),
@@ -276,7 +294,8 @@ function showLogin(message) {
     h('div', { class: 'lock-links' },
       h('button', { class: 'link-btn', type: 'button', onclick: () => { tokenForm.hidden = false; tokenInput.focus(); } }, tr('Use a personal token')),
       h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub')),
-      h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version'))),
+      h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version')),
+      h('a', { class: 'link-btn', href: 'snowlog-portable-github.html', download: 'snowlog-portable-github.html' }, tr('Download the portable version for GitHub (for computers where nothing can be installed)'))),
     tokenForm,
     err,
   );
@@ -341,7 +360,7 @@ async function showLocalStart(message) {
       h('p', {}, tr('This browser does not let you pick folders on disk (only Chrome and Edge do). Notes are stored inside the browser, on this computer, and are still here the next time you open this file.')),
       inside,
       h('p', { class: 'hint' }, tr('To take them elsewhere or keep a copy, use “Backup (.zip)” in the ⋯ menu. If you clear the browser data, the notes are cleared too.')),
-      CONFIG.mode === 'portable' ? null
+      offlineOnly() ? null
         : h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Back to signing in with GitHub'))),
       err,
     );
@@ -351,7 +370,7 @@ async function showLocalStart(message) {
     lockScreen(
       h('h1', {}, tr('Open Snowlog with Chrome or Edge')),
       h('p', {}, tr('This browser cannot store notes from a file opened from disk. Open snowlog-portable.html with Google Chrome or Microsoft Edge (right click → Open with).')),
-      CONFIG.mode === 'portable' ? null
+      offlineOnly() ? null
         : h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Back to signing in with GitHub'))),
     );
     return;
@@ -396,7 +415,7 @@ async function showLocalStart(message) {
     canPickFolder() ? pick : null,
     browserOk ? browser : inside,
     h('p', { class: 'hint' }, tr('No internet and nothing to install. Notes are not encrypted: they are protected by your computer account.')),
-    CONFIG.mode === 'portable' ? null
+    offlineOnly() ? null
       : h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Back to signing in with GitHub'))),
     err,
   );
@@ -3949,7 +3968,7 @@ async function boot() {
   registerServiceWorker();
   setupUi();
   trackActivity();
-  if (CONFIG.mode === 'portable') {
+  if (offlineOnly()) {
     showLocalStart();
     return undefined;
   }

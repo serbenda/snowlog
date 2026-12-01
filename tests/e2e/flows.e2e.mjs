@@ -451,3 +451,42 @@ test('another notes repository, typed at sign-in, is used and remembered', { ski
     await page.close();
   }
 });
+
+test('portable file for GitHub: from disk, a personal token opens the encrypted vault; it only talks to the GitHub API', { skip, timeout: 120000 }, async () => {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/build-portable.mjs'), '--github'], { stdio: 'ignore' });
+  const file = join(ROOT, 'dist/snowlog-portable-github.html');
+  const fake = createFakeGitHub({ owner: 'acme', repo: 'work-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  try {
+    await page.goto(`file://${file}`);
+    // Tokens only: no "Sign in with GitHub" (GitHub can't send anyone back to a file on disk).
+    await page.waitFor('!!document.querySelector("#pat") && !document.querySelector("#pat").closest("form").hidden');
+    assert.equal(await page.eval('[...document.querySelectorAll("button")].some((b) => b.textContent === "Sign in with GitHub")'), false);
+    await page.fill('#notes-repo', 'acme/work-notes');
+    await page.fill('#pat', 'github_pat_test');
+    await page.click('button', 'Continue');
+    await page.waitFor('!!document.querySelector("#p1")');
+    await page.fill('#p1', PASS);
+    await page.fill('#p2', PASS);
+    await page.click('button', 'Create encrypted vault');
+    await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+    await page.click('#saved');
+    await page.click('button', 'Enter Snowlog');
+    await page.waitFor('!document.querySelector("#note").hidden');
+    await page.press('N', { ctrl: true });
+    await page.press('Enter');
+    await page.type('meeting at work');
+    await page.press('S', { ctrl: true });
+    await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+    assert.ok(fake.files().has('.snowlog/vault.json'));
+    for (const [path, content] of fake.files()) assert.ok(!path.includes('meeting') && !content.includes('meeting at work'), `${path} in plaintext`);
+    // Opened again from disk, it asks for the passphrase and reads the note back.
+    await page.goto(`file://${file}`);
+    await unlock(page);
+    assert.deepEqual(page.requests.filter((u) => !/^(file|data|blob):/.test(u) && !u.startsWith('https://api.github.com/')), [], 'only the GitHub API');
+    assert.deepEqual(realErrors(page), []);
+  } finally {
+    await page.eval('localStorage.clear()').catch(() => {});
+    await page.close();
+  }
+});

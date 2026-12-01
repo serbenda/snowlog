@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — P17: the portable file for GitHub
+- **Phase / issue:** [P17](phases/P17-portable-github.md), [ADR 0010](decisions/0010-portable-file-for-github.md)
+- **What:** `scripts/build-portable.mjs --github` builds `snowlog-portable-github.html` (`CONFIG.portableGithub`,
+  CSP `connect-src` only the GitHub API); `app.js` → `offlineOnly()` / `portable()`: the token form and the repository
+  field from disk, no "Sign in with GitHub"; `auth.oauthAvailable()` false in portable files; the online sign-in links
+  both files; `sw.js` leaves both alone. PORTABLE.md, threat model, VISION's CSP rule.
+- **Why:** the owner can't install anything on the company computer; the portable file kept notes in plaintext on
+  that computer and apart from the vault on GitHub.
+- **Rejected:** letting the offline file connect (breaks its promise); an encrypted local folder first (doesn't keep
+  home and work in step; planned as P18).
+- **Tested:** `tests/build.test.mjs` (CSP, identical apart from the switch), an e2e flow from `file://` with a token;
+  the real API's CORS for origin `null` checked with preflights (REST and GraphQL answer `*`).
+- **Pending:** `.github/workflows/ci.yml` and `pages.yml` must build the new file (owner commits them).
+- **Files:** scripts/build-portable.mjs, public/js/{app,auth,i18n-*}.js, public/sw.js, tests/build.test.mjs,
+  tests/e2e/flows.e2e.mjs, docs (PORTABLE, THREAT_MODEL, VISION, ROADMAP, ADR 0010, P17), CHANGELOG.md
+
 ## 2026-12-01 — P07: any GitHub and any repository
 - **Phase / issue:** [P07](phases/P07-any-github.md), stages S4 and S5 ([ADR 0009](decisions/0009-company-use-and-desktop-parity.md))
 - **What:** `config.github` (web, API, GraphQL addresses) used by `github.js`, the sign-in and the Worker

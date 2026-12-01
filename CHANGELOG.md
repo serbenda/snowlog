@@ -11,6 +11,9 @@ and versions follow [SemVer](https://semver.org/).
   the one it saw, and a file that isn't the version the index expects (R-002).
 
 ### Added
+- **The portable file for GitHub** (`snowlog-portable-github.html`): for computers where nothing can be installed.
+  The same single file, opened from disk, opens the encrypted vault on GitHub with a personal token; it connects
+  only to the GitHub API. The offline portable file doesn't change ([PORTABLE.md](docs/PORTABLE.md)).
 - **Any GitHub and any repository:** each person types their own notes repository at sign-in (remembered on the
   device; switching forgets what the device kept for the previous vault). A company can run its own copy against
   GitHub Enterprise Cloud or Server with `node scripts/configure-site.mjs`, which sets the addresses and the CSP

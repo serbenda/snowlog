@@ -4,17 +4,27 @@
 // Builds the portable version: a single HTML file with everything inside (code, styles and icon)
 // that opens with a double click, with nothing to install and no connection. Its notes are stored in
 // a folder on the computer or in the browser. The CSP forbids any network connection.
+// With --github it builds the variant for computers where nothing can be installed but GitHub is reachable: the
+// same single file, which can also open the encrypted vault on GitHub with a personal token. Its CSP allows only
+// the configured GitHub API (config.js → github), nothing else.
 //
-// Usage: node scripts/build-portable.mjs [output]   (default dist/snowlog-portable.html)
+// Usage: node scripts/build-portable.mjs [--github] [output]
+//        (default dist/snowlog-portable.html, or dist/snowlog-portable-github.html with --github)
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CONFIG } from '../public/js/config.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = join(ROOT, 'public');
-const OUT = resolve(process.argv[2] || join(ROOT, 'dist', 'snowlog-portable.html'));
+const args = process.argv.slice(2);
+const GITHUB = args.includes('--github');
+const NAME = GITHUB ? 'snowlog-portable-github.html' : 'snowlog-portable.html';
+const OUT = resolve(args.find((a) => a !== '--github') || join(ROOT, 'dist', NAME));
+// Only GitHub's API, when the variant talks to GitHub.
+const CONNECT = GITHUB ? [...new Set([new URL(CONFIG.github.api).origin, new URL(CONFIG.github.graphql).origin])].join(' ') : "'none'";
 const read = (p) => readFileSync(join(PUB, p), 'utf8');
 
 // --- Bundle the ES modules into a single classic script (file:// does not allow modules) ---
@@ -54,9 +64,9 @@ const icon = read('icon.svg');
 const iconUri = `data:image/svg+xml;base64,${Buffer.from(icon).toString('base64')}`;
 
 let js = order.map((n) => modules.get(n)).join('\n\n');
-// Portable configuration: no GitHub, no network.
+// Portable configuration: no network, or (--github) only GitHub with a personal token.
 js = js.replace('__m["config"] = (() => {', '__m["config"] = (() => {\n// (portable version)')
-  .replace(/(\nreturn \{ CONFIG \};\n\}\)\(\);)/, "\nCONFIG.mode = 'portable';$1");
+  .replace(/(\nreturn \{ CONFIG \};\n\}\)\(\);)/, `\nCONFIG.mode = 'portable';${GITHUB ? '\nCONFIG.portableGithub = true;' : ''}$1`);
 js = js.replaceAll("src: 'icon.svg'", `src: ${JSON.stringify(iconUri)}`);
 const script = `(() => {\n'use strict';\nconst __m = {};\n${js}\n})();`;
 
@@ -68,7 +78,7 @@ const csp = [
   `script-src ${sha(script)}`,
   `style-src ${sha(css)}`,
   'img-src data: blob:',
-  "connect-src 'none'",
+  `connect-src ${CONNECT}`,
   "base-uri 'none'",
   "form-action 'none'",
   "require-trusted-types-for 'script'",
@@ -86,11 +96,12 @@ swap(/\n<link rel="manifest" href="manifest\.webmanifest">/, ''); // no service 
 swap(/\n<link rel="stylesheet" href="css\/sketch\.css">/, ''); // goes together with app.css
 swap(/<link rel="stylesheet" href="css\/app\.css">/, () => `<style>${css}</style>`);
 swap(/<script type="module" src="js\/app\.js"><\/script>\n?/, '');
-swap(/<title>Snowlog<\/title>/, '<title>Snowlog portable</title>');
+swap(/<title>Snowlog<\/title>/, GITHUB ? '<title>Snowlog portable (GitHub)</title>' : '<title>Snowlog portable</title>');
 html = html.replace('</body>', () => `<script>${script}</script>\n</body>`);
 
 const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version || '0.0.0';
-const stamp = `<!-- Snowlog portable ${version} · ${new Date().toISOString().slice(0, 10)} · open it with a double click. No installation and no connection. -->\n`;
+const what = GITHUB ? 'No installation; it connects only to the GitHub API.' : 'No installation and no connection.';
+const stamp = `<!-- Snowlog portable ${version} · ${new Date().toISOString().slice(0, 10)} · open it with a double click. ${what} -->\n`;
 html = html.replace('<!doctype html>\n', () => `<!doctype html>\n${stamp}`);
 
 mkdirSync(dirname(OUT), { recursive: true });

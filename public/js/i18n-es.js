@@ -474,4 +474,7 @@ export const ES = {
   "owner/name": "propietario/nombre",
   "Write the repository as owner/name.": "Escribe el repositorio como propietario/nombre.",
   "A private repository of yours on GitHub. Snowlog only stores encrypted files in it.": "Un repositorio privado tuyo en GitHub. Snowlog solo guarda en él archivos cifrados.",
+  "Open your encrypted notes on GitHub with a personal token. Nothing is installed: this file only connects to GitHub.": "Abre tus notas cifradas en GitHub con un token personal. No se instala nada: este archivo solo se conecta a GitHub.",
+  "Create a fine-grained token on GitHub for the notes repository only, with “Contents: read and write”.": "Crea en GitHub un token fine-grained solo para el repositorio de notas, con «Contents: read and write».",
+  "Download the portable version for GitHub (for computers where nothing can be installed)": "Descargar la versión portátil con GitHub (para ordenadores donde no se puede instalar nada)",
 };

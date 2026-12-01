@@ -32,3 +32,25 @@ test('the CSP forbids every connection and only allows its own code', () => {
   assert.ok(csp.includes(`style-src ${sha(style)}`));
   assert.ok(!csp.includes('unsafe'));
 });
+
+test('the GitHub variant: the same single file, which can only connect to the configured GitHub API', async () => {
+  const { CONFIG } = await import('../public/js/config.js');
+  const gOut = join(mkdtempSync(join(tmpdir(), 'portable-')), 'snowlog-portable-github.html');
+  execFileSync(process.execPath, ['scripts/build-portable.mjs', '--github', gOut]);
+  const g = readFileSync(gOut, 'utf8');
+  const gScript = g.match(/<script>([\s\S]*)<\/script>\n<\/body>/)[1];
+  const gCsp = g.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)[1];
+  const connect = gCsp.match(/connect-src ([^;]*)/)[1].split(' ').sort();
+  assert.deepEqual(connect, [...new Set([new URL(CONFIG.github.api).origin, new URL(CONFIG.github.graphql).origin])].sort());
+  assert.ok(!connect.includes(new URL(CONFIG.authWorker).origin), 'no sign-in Worker: personal tokens only');
+  assert.match(gScript, /CONFIG\.mode = 'portable';\nCONFIG\.portableGithub = true;/);
+  assert.ok(gCsp.includes(`script-src ${sha(gScript)}`));
+  assert.match(gCsp, /default-src 'none'/);
+  assert.ok(!gCsp.includes('unsafe'));
+  // Apart from the CSP, the switch and the title, it is the same file as the offline one.
+  const strip = (s) => s.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '').replace(/<!-- Snowlog portable[^>]*-->/, '')
+    .replace(/<title>[^<]*<\/title>/, '').replace('\nCONFIG.portableGithub = true;', '');
+  assert.equal(strip(g), strip(html));
+  // And the offline file still has no way to connect.
+  assert.ok(!script.includes('CONFIG.portableGithub = true'));
+});

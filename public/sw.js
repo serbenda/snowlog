@@ -4,7 +4,7 @@
 // It never stores anything from GitHub or the sign-in: offline notes come from the app's encrypted
 // cache (IndexedDB), not from here.
 
-const VERSION = 'snowlog-v14';
+const VERSION = 'snowlog-v15';
 const SHELL = [
   './',
   'index.html',
@@ -65,7 +65,7 @@ self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith('/snowlog-portable.html')) return;
+  if (/\/snowlog-portable(-github)?\.html$/.test(url.pathname)) return;
   ev.respondWith((async () => {
     const cache = await caches.open(VERSION);
     try {

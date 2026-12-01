@@ -48,7 +48,9 @@ dependencies, nothing in plaintext, strict CSP).
 | Phase | What | Status |
 |---|---|---|
 | P07 | [Any GitHub and any repository: GitHub Enterprise Cloud and Server, the repository chosen at sign-in, a guide for a company running its own copy](phases/P07-any-github.md) | ✅ |
+| P17 | [The portable file for GitHub: one HTML file, nothing installed, the encrypted vault on GitHub with a personal token](phases/P17-portable-github.md) | ✅ |
 | P13 | Company rules (a policy file in its copy): allowed repository owners, the longest lock time, local folders, the portable file, backups and agent access on or off | ⬜ |
 | P14 | Shared vaults: each colleague's own key slot, add and remove people (removing rotates the key), designed and reviewed before code | ⬜ |
-| P15 | Signed installers for managed computers (MSI, pkg) with silent install; depends on signing ([R-005](RISKS.md)) | ⬜ |
+| P15 | Signed installers for managed computers (MSI, pkg) with silent install; depends on signing ([R-005](RISKS.md)); after P17, only for companies that want them | ⬜ |
+| P18 | An encrypted local folder: the vault's format on disk (OneDrive, a USB stick), for computers with no GitHub at all | ⬜ |
 | P16 | The documents a security team asks for: a security white paper, an SBOM and provenance per release, an accessibility conformance report, how data flows | ⬜ |

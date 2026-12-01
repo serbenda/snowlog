@@ -45,7 +45,7 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 | A stolen device reveals notes or tokens | Device storage | Everything stored is encrypted with the DEK; open folder names encrypted; the DEK only in memory; lock after 10 minutes | Review of what stays on the device (below) |
 | XSS from note content | Note text, imports | `markdown.js` escapes before formatting; CSP without `unsafe-inline`/`unsafe-eval`; Trusted Types policy `snowlog`; only `http(s)`, `mailto` and anchors | `markdown.test.mjs`, `csp.test.mjs`, e2e "safe reading" |
 | Executable attachments | Attachments | Only images and PDFs (no SVG or HTML); images as `data:`, PDFs as `blob:` with `application/pdf` | `vault.test.mjs` (`bad_type`) |
-| Exfiltration after an XSS | CSP | `connect-src` only GitHub and the configured Worker (no wildcards); portable `connect-src 'none'`. Limit: CSP can't restrict by path, so injected script could still write to the attacker's own repository or gist through `api.github.com`; what stops it is that no XSS reaches the page (escaping, Trusted Types; a 150,000-case fuzz of the renderer in P02 found none) | `csp.test.mjs`, `build.test.mjs` |
+| Exfiltration after an XSS | CSP | `connect-src` only GitHub and the configured Worker (no wildcards); portable `connect-src 'none'`; the portable file for GitHub only the GitHub API. Limit: CSP can't restrict by path, so injected script could still write to the attacker's own repository or gist through `api.github.com`; what stops it is that no XSS reaches the page (escaping, Trusted Types; a 150,000-case fuzz of the renderer in P02 found none) | `csp.test.mjs`, `build.test.mjs` |
 | A hostile or ordinary note freezes the reader | Note text, imports | Every line that starts a code fence is taken by the same rule; every turn of the renderer uses up at least one line (P02, F3) | `markdown.test.mjs` "fences … never hang" |
 | A note's file deleted in the repository looks like an empty note | Repository files | A note the index lists without its file is an error (`missing_note`), not empty text (P02, F4) | `vault.test.mjs` |
 | A stalled save keeps the key in memory after the auto-lock | Network | Locking waits at most 15 s for a save in progress; the text then waits encrypted in the outbox (P02, F5) | Code review (`lock()` in `app.js`) |
@@ -96,3 +96,8 @@ tags, notices, open dialogs, breadcrumbs, the tab title and the attachments' `bl
 - **A compromised browser or extensions with access to the page:** they can read what is on screen.
 - **The portable and local versions do not encrypt:** notes are plain `.md` files protected by the computer account,
   by design (see [PORTABLE.md](PORTABLE.md)).
+- **The portable file for GitHub keeps its device state in `file://` storage**, which some browsers share between
+  every local HTML file: the public `vault.json`, credentials encrypted with the data key, ciphertext, and the
+  highest epoch and sequence seen. Another local file opened in the same browser could read ciphertext (useless
+  without the passphrase) or delete or lower those numbers, which weakens only that device's check against an older
+  vault put back (R-002). The notes stay encrypted ([ADR 0010](decisions/0010-portable-file-for-github.md)).

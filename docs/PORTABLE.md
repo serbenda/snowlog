@@ -4,6 +4,9 @@ A single file, `snowlog-portable.html`, that opens with a double click. **Nothin
 needed.** It works on Windows and Mac. With Google Chrome or Microsoft Edge it stores the notes in a folder; with
 Firefox or Safari, inside the browser.
 
+There is a second file, **`snowlog-portable-github.html`**, for computers where nothing can be installed but
+GitHub can be reached (company computers): see [The portable file for GitHub](#the-portable-file-for-github).
+
 ## Getting it
 
 - Download it from <https://snowlog.bendi.dev/snowlog-portable.html> (or from the *Download the portable version*
@@ -79,3 +82,16 @@ From the online version you can also use a local folder with *Use notes on this 
   upload.
 - **Import them into the “Backup YYYY-MM-DD” folder** leaves your current notes untouched, to review calmly.
 - If a name already exists, the imported note is called “… (imported)”: nothing is ever overwritten.
+
+## The portable file for GitHub
+
+`snowlog-portable-github.html` is the same single file, but it can also open your **encrypted vault on GitHub**,
+the same one as the online version: nothing to install, and your notes stay encrypted and in step between home and
+work.
+
+1. On GitHub, create a fine-grained personal token for your notes repository only, with *Contents: read and write*.
+2. Open the file with Chrome or Edge, write the repository (`owner/name`) and paste the token.
+3. Enter your passphrase. Next time it only asks for the passphrase.
+
+It connects only to the GitHub API (its CSP allows nothing else) and only with a personal token: GitHub's sign-in
+page can't come back to a file on disk. It can still open a local folder, like the other portable file.

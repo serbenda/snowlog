@@ -16,7 +16,7 @@ const LS_SEQ = 'snowlog.seq';
 const LS_REPO = 'snowlog.repo';
 const SS_STATE = 'snowlog.oauthState';
 
-export const oauthAvailable = () => Boolean(CONFIG.githubClientId && CONFIG.authWorker);
+export const oauthAvailable = () => CONFIG.mode !== 'portable' && Boolean(CONFIG.githubClientId && CONFIG.authWorker);
 
 export const redirectUri = () => `${location.origin}${location.pathname}`;
 

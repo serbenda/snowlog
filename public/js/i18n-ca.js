@@ -474,4 +474,7 @@ export const CA = {
   "owner/name": "propietari/nom",
   "Write the repository as owner/name.": "Escriu el repositori com a propietari/nom.",
   "A private repository of yours on GitHub. Snowlog only stores encrypted files in it.": "Un repositori privat teu a GitHub. Snowlog només hi desa fitxers xifrats.",
+  "Open your encrypted notes on GitHub with a personal token. Nothing is installed: this file only connects to GitHub.": "Obre les teves notes xifrades a GitHub amb un testimoni personal. No s’instal·la res: aquest fitxer només es connecta a GitHub.",
+  "Create a fine-grained token on GitHub for the notes repository only, with “Contents: read and write”.": "Crea a GitHub un testimoni fine-grained només per al repositori de notes, amb «Contents: read and write».",
+  "Download the portable version for GitHub (for computers where nothing can be installed)": "Baixa la versió portàtil amb GitHub (per a ordinadors on no es pot instal·lar res)",
 };
