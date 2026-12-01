@@ -23,7 +23,9 @@ export function setVersion(files, version, date) {
   out.tauriConf = once(files.tauriConf, /("version":\s*")[^"]+(")/, `$1${version}$2`, 'the version in tauri.conf.json');
   out.cargoToml = once(files.cargoToml, /(\[package\][^[]*?\nversion = ")[^"]+(")/, `$1${version}$2`, 'the [package] version in Cargo.toml');
   out.cargoLock = once(files.cargoLock, /(\nname = "snowlog"\nversion = ")[^"]+(")/, `$1${version}$2`, 'snowlog in Cargo.lock');
-  if (new RegExp(`^## \\[${version.replace(/\./g, '\\.')}\\]`, 'm').test(files.changelog)) throw new Error(`CHANGELOG.md already has [${version}]`);
+  // Compared as text, line by line (no pattern built from the version).
+  const heading = `## [${version}]`;
+  if (files.changelog.split('\n').some((l) => l === heading || l.startsWith(`${heading} `))) throw new Error(`CHANGELOG.md already has [${version}]`);
   const m = files.changelog.match(/^## \[Unreleased\]\n([\s\S]*?)(?=^## \[|$(?![\s\S]))/m);
   if (!m) throw new Error('CHANGELOG.md has no [Unreleased] section');
   if (!m[1].trim()) throw new Error('The [Unreleased] section of CHANGELOG.md is empty: nothing to release');

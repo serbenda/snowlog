@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — set-version without a pattern built from the version
+- **Phase / issue:** P04
+- **What:** `scripts/set-version.mjs` checks whether CHANGELOG already has the version by comparing lines as text,
+  instead of building a `RegExp` from it.
+- **Why:** Semgrep (SAST) and CodeQL (incomplete escaping) block a pattern made from a value; the version was already
+  validated, but text comparison needs no escaping at all.
+- **Rejected:** escaping every special character (still a pattern from a value).
+- **Tested:** `tests/set-version.test.mjs` (including a version already in the changelog), 2 pass.
+- **Pending:** nothing.
+- **Files:** scripts/set-version.mjs, docs/WORKLOG.md
+
 ## 2026-12-01 — The Desktop workflow also builds and attests both portable files
 - **Phase / issue:** P04 (first release)
 - **What:** `.github/workflows/desktop.yml`: the Linux job builds `snowlog-portable.html` and
