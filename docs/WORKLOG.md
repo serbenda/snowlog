@@ -16,6 +16,13 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — P07: any GitHub and any repository
+- New stages S4 (day to day) and S5 (company use), [ADR 0009](decisions/0009-company-use-and-desktop-parity.md).
+- `config.github` (web, API, GraphQL) used by the API client, the sign-in and the Worker (`GITHUB_WEB`); the repository
+  field at sign-in (`auth.js` → `parseRepo`, `chosenRepo`, `chooseRepo`); `scripts/configure-site.mjs`.
+- Tests: `tests/enterprise.test.mjs`, the Worker, the CSP rule from the config, an e2e flow with another repository.
+- Owner's note the same day: on company computers nothing can be installed, so the portable file comes first (next).
+
 ## 2026-11-30 — R-002: an older index, note or attachment put back is noticed
 - **Phase / issue:** — (R-002)
 - **What:** `public/js/vault.js`: the index carries `seq` (raised by `stamp()` on every write, in `apply()` and in the

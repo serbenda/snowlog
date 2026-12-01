@@ -470,4 +470,8 @@ export const FR = {
   "The index of your notes on GitHub (.snowlog/index.enc) is older than the one this device last saw: it may have been put back on purpose. Snowlog will not use it. Check the repository's history.": "L'index de vos notes sur GitHub (.snowlog/index.enc) est plus ancien que le dernier vu par cet appareil : il a peut-être été remis exprès. Snowlog ne l'utilisera pas. Vérifiez l'historique du dépôt.",
   "This note's encrypted file on GitHub is not the version the index expects: it may have been replaced by an older one. Nothing was changed: check the note's history or the repository.": "Le fichier chiffré de cette note sur GitHub n'est pas la version attendue par l'index : il a peut-être été remplacé par un plus ancien. Rien n'a été modifié : vérifiez l'historique de la note ou le dépôt.",
   "This attachment's encrypted file on GitHub is not the version the index expects: it may have been replaced by an older one. Check the repository's history.": "Le fichier chiffré de cette pièce jointe sur GitHub n'est pas la version attendue par l'index : il a peut-être été remplacé par un plus ancien. Vérifiez l'historique du dépôt.",
+  "Notes repository": "Dépôt des notes",
+  "owner/name": "propriétaire/nom",
+  "Write the repository as owner/name.": "Écrivez le dépôt sous la forme propriétaire/nom.",
+  "A private repository of yours on GitHub. Snowlog only stores encrypted files in it.": "Un dépôt privé à vous sur GitHub. Snowlog n’y enregistre que des fichiers chiffrés.",
 };

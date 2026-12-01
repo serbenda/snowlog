@@ -3,7 +3,7 @@
 // Minimal client of the GitHub REST API for a single repository.
 // Every save is ONE atomic commit (Git Data API), with several files if needed.
 
-const API = 'https://api.github.com';
+const GITHUB_COM = { api: 'https://api.github.com', graphql: 'https://api.github.com/graphql' };
 
 export class GitHubError extends Error {
   constructor(status, message) {
@@ -15,7 +15,10 @@ export class GitHubError extends Error {
 export class GitHubRepo {
   // getToken: async function that returns the current token.
   // onUnauthorized: async function that tries to refresh the token; returns true if it succeeds.
-  constructor({ owner, repo, branch }, getToken, onUnauthorized) {
+  // host: { api, graphql } of GitHub Enterprise; github.com by default.
+  constructor({ owner, repo, branch }, getToken, onUnauthorized, host = GITHUB_COM) {
+    this.api = String(host.api || GITHUB_COM.api).replace(/\/+$/, '');
+    this.graphqlUrl = host.graphql || GITHUB_COM.graphql;
     this.owner = owner;
     this.repo = repo;
     this.branch = branch;
@@ -25,12 +28,12 @@ export class GitHubRepo {
   }
 
   get base() {
-    return `${API}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
+    return `${this.api}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
   }
 
   async request(method, path, { body, accept = 'application/vnd.github+json', retry = true, graphql = false } = {}) {
     const token = await this.getToken();
-    const res = await fetch(graphql ? `${API}/graphql` : `${this.base}${path}`, {
+    const res = await fetch(graphql ? this.graphqlUrl : `${this.base}${path}`, {
       method,
       cache: 'no-store',
       headers: {

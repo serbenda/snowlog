@@ -6,8 +6,19 @@ export const CONFIG = {
   // 'online': encrypted notes on GitHub. 'portable': the single-file build (set by the bundler).
   mode: 'online',
 
-  // Private repository that holds the encrypted notes.
+  // Private repository that holds the encrypted notes: the one proposed at sign-in. Each person can pick another
+  // (auth.js → chosenRepo), remembered on the device.
   notesRepo: { owner: 'serbenda', repo: 'snowlog-notes', branch: 'main' },
+
+  // Where GitHub lives. github.com by default; a company points these at GitHub Enterprise Cloud
+  // (https://NAME.ghe.com, https://api.NAME.ghe.com, https://api.NAME.ghe.com/graphql) or GitHub Enterprise Server
+  // (https://HOST, https://HOST/api/v3, https://HOST/api/graphql). `node scripts/configure-site.mjs` sets them
+  // and the CSP together (docs/SELF_HOSTING.md).
+  github: {
+    web: 'https://github.com',
+    api: 'https://api.github.com',
+    graphql: 'https://api.github.com/graphql',
+  },
 
   // GitHub App client ID (starts with "Iv"). Empty = personal token sign-in only.
   githubClientId: 'Iv23li5tmgS4GIWdO2HH',

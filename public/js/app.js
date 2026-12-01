@@ -230,19 +230,39 @@ function showError(el, e) {
 
 function showLogin(message) {
   const err = errorLine();
+  const current = CONFIG.notesRepo;
+  const repoInput = h('input', {
+    class: 'input', id: 'notes-repo', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off',
+    value: `${current.owner}/${current.repo}`, placeholder: tr('owner/name'), 'aria-describedby': 'notes-repo-hint',
+  });
+  // Points the app at the repository written in the field; false (and a message) if it isn't a valid name.
+  const useRepo = () => {
+    const r = Auth.parseRepo(repoInput.value);
+    if (!r) {
+      showError(err, tr('Write the repository as owner/name.'));
+      repoInput.focus();
+      return false;
+    }
+    CONFIG.notesRepo = Auth.chooseRepo(r);
+    return true;
+  };
+  const repoField = h('div', { class: 'field' },
+    h('label', { for: 'notes-repo' }, tr('Notes repository')),
+    repoInput,
+    h('p', { class: 'hint', id: 'notes-repo-hint' }, tr('A private repository of yours on GitHub. Snowlog only stores encrypted files in it.')));
   const tokenInput = h('input', { class: 'input', type: 'password', id: 'pat', autocomplete: 'off', placeholder: tr('github_pat_…') });
   const tokenForm = h('form', { hidden: true },
     h('div', { class: 'field' }, h('label', { for: 'pat' }, tr('Personal token (fine-grained, only the notes repository)')), tokenInput),
     h('button', { class: 'btn primary', type: 'submit' }, tr('Continue')));
   tokenForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    if (!tokenInput.value.trim()) return;
+    if (!tokenInput.value.trim() || !useRepo()) return;
     S.cred = Auth.patCred(tokenInput.value);
     tokenInput.value = '';
     await afterAuth(err, tokenForm.querySelector('button'));
   });
 
-  const githubBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => Auth.startOAuth() }, tr('Sign in with GitHub'));
+  const githubBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (useRepo()) Auth.startOAuth(); } }, tr('Sign in with GitHub'));
   const oauthHint = Auth.oauthAvailable() ? null
     : h('p', { class: 'hint' }, tr('Sign-in with GitHub is not set up yet. For now, use a personal token.'));
   if (oauthHint) githubBtn.disabled = true;
@@ -250,6 +270,7 @@ function showLogin(message) {
   lockScreen(
     h('h1', {}, tr('Your encrypted notebook')),
     h('p', {}, message || tr('Sign in with your GitHub account to open your notes.')),
+    repoField,
     githubBtn,
     oauthHint,
     h('div', { class: 'lock-links' },
@@ -600,6 +621,7 @@ function makeRepo() {
         return false;
       }
     },
+    CONFIG.github,
   );
 }
 
@@ -3931,6 +3953,7 @@ async function boot() {
     showLocalStart();
     return undefined;
   }
+  CONFIG.notesRepo = Auth.chosenRepo();
   try {
     const cred = await Auth.finishOAuth();
     if (cred) {

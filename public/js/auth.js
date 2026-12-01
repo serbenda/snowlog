@@ -12,6 +12,8 @@ const LS_CRED = 'snowlog.cred';
 const LS_EPOCH = 'snowlog.epoch';
 // The highest index sequence this device has seen (see vault.js → Replays): a lower one is a replay.
 const LS_SEQ = 'snowlog.seq';
+// The notes repository this device uses, when it isn't the configured one ("owner/name").
+const LS_REPO = 'snowlog.repo';
 const SS_STATE = 'snowlog.oauthState';
 
 export const oauthAvailable = () => Boolean(CONFIG.githubClientId && CONFIG.authWorker);
@@ -21,7 +23,7 @@ export const redirectUri = () => `${location.origin}${location.pathname}`;
 export function startOAuth() {
   const state = C.randomId(16);
   sessionStorage.setItem(SS_STATE, state);
-  const url = new URL('https://github.com/login/oauth/authorize');
+  const url = new URL('/login/oauth/authorize', CONFIG.github?.web || 'https://github.com');
   url.searchParams.set('client_id', CONFIG.githubClientId);
   url.searchParams.set('redirect_uri', redirectUri());
   url.searchParams.set('state', state);
@@ -79,6 +81,47 @@ export async function refresh(cred) {
 }
 
 export const patCred = (token) => ({ type: 'pat', token: token.trim() });
+
+// --- The notes repository ---
+
+const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const NAME_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+// "owner/name" (also a pasted repository address) → { owner, repo }, or null if it isn't a valid name.
+export function parseRepo(text) {
+  let t = String(text ?? '').trim().replace(/\.git$/, '').replace(/\/+$/, '');
+  const m = t.match(/^https:\/\/[^/]+\/([^/]+\/[^/]+)$/);
+  if (m) t = m[1];
+  const [owner, repo, ...rest] = t.split('/');
+  if (rest.length || !OWNER_RE.test(owner || '') || !NAME_RE.test(repo || '') || repo === '.' || repo === '..') return null;
+  return { owner, repo };
+}
+
+// The configured repository, kept before app.js points CONFIG.notesRepo at the chosen one.
+const DEFAULT_REPO = { ...CONFIG.notesRepo };
+
+const sameRepo = (a, b) => a.owner.toLowerCase() === b.owner.toLowerCase() && a.repo.toLowerCase() === b.repo.toLowerCase();
+
+// The repository this device uses: the one chosen at sign-in, or the configured one.
+export function chosenRepo() {
+  let saved = null;
+  try {
+    saved = parseRepo(localStorage.getItem(LS_REPO));
+  } catch { /* storage not available */ }
+  return saved ? { ...saved, branch: DEFAULT_REPO.branch } : { ...DEFAULT_REPO };
+}
+
+// Switches the device to another repository. What the device remembers belongs to one vault (its copy of
+// vault.json, the credentials, the highest epoch and sequence seen), so it is forgotten first.
+export function chooseRepo(r) {
+  if (sameRepo(r, chosenRepo())) return chosenRepo();
+  forgetDevice();
+  try {
+    if (sameRepo(r, DEFAULT_REPO)) localStorage.removeItem(LS_REPO);
+    else localStorage.setItem(LS_REPO, `${r.owner}/${r.repo}`);
+  } catch { /* storage not available */ }
+  return chosenRepo();
+}
 
 // --- Local cache (everything sensitive is encrypted with the vault key) ---
 
