@@ -53,7 +53,7 @@ dependencies, nothing in plaintext, strict CSP).
 | P13 | Company rules (a policy file in its copy): allowed repository owners, the longest lock time, local folders, the portable file, backups and agent access on or off | ⬜ |
 | P14 | Shared vaults: each colleague's own key slot, add and remove people (removing rotates the key), designed and reviewed before code | ⬜ |
 | P15 | Signed installers for managed computers (MSI, pkg) with silent install; depends on signing ([R-005](RISKS.md)); after P17, only for companies that want them | ⬜ |
-| P18 | An encrypted local folder: the vault's format on disk (OneDrive, a USB stick), for computers with no GitHub at all | ⬜ |
+| P18 | An encrypted local folder: the vault's format on disk (OneDrive, a USB stick), for computers with no GitHub at all | ⛔ dropped by the owner (2026-12-01): the portable file for GitHub covers the work computer |
 | P16 | The documents a security team asks for: a security white paper, an SBOM and provenance per release, an accessibility conformance report, how data flows | ⬜ |
 
 ## S6 — A second brain
