@@ -11,6 +11,10 @@ and versions follow [SemVer](https://semver.org/).
   the one it saw, and a file that isn't the version the index expects (R-002).
 
 ### Added
+- **Any GitHub and any repository:** each person types their own notes repository at sign-in (remembered on the
+  device; switching forgets what the device kept for the previous vault). A company can run its own copy against
+  GitHub Enterprise Cloud or Server with `node scripts/configure-site.mjs`, which sets the addresses and the CSP
+  together ([SELF_HOSTING.md](docs/SELF_HOSTING.md)). The sign-in Worker takes `GITHUB_WEB`.
 - **Catalan, French, Portuguese and Spanish**, chosen in Settings (on each device) or taken from the browser: the whole
   interface, the help, and the welcome note of a new vault. As in bsketch.
 

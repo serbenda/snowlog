@@ -419,3 +419,35 @@ test('the editor highlights Markdown from nodes: HTML typed in a note stays text
   assert.deepEqual(realErrors(page), []);
   await page.close();
 });
+
+test('another notes repository, typed at sign-in, is used and remembered', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'acme', repo: 'alice-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  try {
+    await page.goto(base);
+    await page.waitFor('document.getElementById("notes-repo")?.value === "serbenda/snowlog-notes"');
+    await page.click('button.link-btn', 'Use a personal token');
+    await page.fill('#notes-repo', 'acme');
+    await page.fill('#pat', 'github_pat_test');
+    await page.click('button', 'Continue');
+    await page.waitFor('/owner\\/name/.test(document.querySelector(".error-text")?.textContent || "")');
+    await page.fill('#notes-repo', 'https://github.com/acme/alice-notes');
+    await page.fill('#pat', 'github_pat_test');
+    await page.click('button', 'Continue');
+    await page.waitFor('!!document.querySelector("#p1")');
+    await page.fill('#p1', PASS);
+    await page.fill('#p2', PASS);
+    await page.click('button', 'Create encrypted vault');
+    await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+    await page.click('#saved');
+    await page.click('button', 'Enter Snowlog');
+    await page.waitFor('!document.querySelector("#note").hidden');
+    assert.ok(fake.files().has('.snowlog/vault.json'), 'the vault is in acme/alice-notes');
+    await page.goto(base);
+    await unlock(page);
+    assert.deepEqual(realErrors(page), []);
+  } finally {
+    await page.eval('localStorage.clear()').catch(() => {});
+    await page.close();
+  }
+});

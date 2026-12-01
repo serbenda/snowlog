@@ -470,4 +470,8 @@ export const CA = {
   "The index of your notes on GitHub (.snowlog/index.enc) is older than the one this device last saw: it may have been put back on purpose. Snowlog will not use it. Check the repository's history.": "L'índex de les teves notes a GitHub (.snowlog/index.enc) és més antic que l'últim que va veure aquest dispositiu: potser l'han reposat a propòsit. Snowlog no el farà servir. Revisa l'historial del repositori.",
   "This note's encrypted file on GitHub is not the version the index expects: it may have been replaced by an older one. Nothing was changed: check the note's history or the repository.": "El fitxer xifrat d'aquesta nota a GitHub no és la versió que espera l'índex: potser l'han canviat per un d'anterior. No s'ha canviat res: revisa l'historial de la nota o el repositori.",
   "This attachment's encrypted file on GitHub is not the version the index expects: it may have been replaced by an older one. Check the repository's history.": "El fitxer xifrat d'aquest adjunt a GitHub no és la versió que espera l'índex: potser l'han canviat per un d'anterior. Revisa l'historial del repositori.",
+  "Notes repository": "Repositori de notes",
+  "owner/name": "propietari/nom",
+  "Write the repository as owner/name.": "Escriu el repositori com a propietari/nom.",
+  "A private repository of yours on GitHub. Snowlog only stores encrypted files in it.": "Un repositori privat teu a GitHub. Snowlog només hi desa fitxers xifrats.",
 };

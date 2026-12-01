@@ -8,8 +8,14 @@
 //   ALLOWED_ORIGIN        origin of the web app, e.g. https://bendi.dev (no trailing slash)
 //   GITHUB_CLIENT_ID      GitHub App client ID
 //   GITHUB_CLIENT_SECRET  secreto (wrangler secret put GITHUB_CLIENT_SECRET)
+//   GITHUB_WEB            optional: GitHub Enterprise's address (https://NAME.ghe.com or https://HOST); github.com if unset
 
-const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';
+// The token endpoint of the configured GitHub; only an https origin is accepted.
+export function tokenUrl(env) {
+  const web = new URL(env.GITHUB_WEB || 'https://github.com');
+  if (web.protocol !== 'https:') throw new Error('GITHUB_WEB must be https');
+  return new URL('/login/oauth/access_token', web.origin).href;
+}
 
 export default {
   async fetch(request, env) {
@@ -53,7 +59,7 @@ export default {
       return reply(404, { error: 'not_found' });
     }
 
-    const res = await fetch(GITHUB_TOKEN_URL, {
+    const res = await fetch(tokenUrl(env), {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'snowlog-auth' },
       body: JSON.stringify(params),

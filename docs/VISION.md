@@ -10,7 +10,8 @@ locked-down company ones, makes it worse.
 ## Who it is for
 The owner first: someone who keeps a daily note, meetings, projects and knowledge "pills" in Markdown with
 links, tags and task queries, on his own computers, his phone and company computers. Then anyone who wants the
-same with their own private GitHub repository.
+same with their own private GitHub repository, and companies that run their own copy against their own GitHub
+(with the owner's written permission, see [ADR 0009](decisions/0009-company-use-and-desktop-parity.md)).
 
 ## The idea
 A Markdown notebook that runs entirely in the browser and stores every note **end-to-end encrypted** in a private

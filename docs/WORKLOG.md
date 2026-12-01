@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — P07: any GitHub and any repository
+- **Phase / issue:** [P07](phases/P07-any-github.md), stages S4 and S5 ([ADR 0009](decisions/0009-company-use-and-desktop-parity.md))
+- **What:** `config.github` (web, API, GraphQL addresses) used by `github.js`, the sign-in and the Worker
+  (`GITHUB_WEB`); the notes repository typed at sign-in (`auth.js` → `parseRepo`, `chosenRepo`, `chooseRepo`, which
+  forgets the previous vault's device state); `scripts/configure-site.mjs` writes the addresses and the CSP's
+  `connect-src` together; [SELF_HOSTING.md](SELF_HOSTING.md); cache `snowlog-v14`.
+- **Why:** the owner wants Snowlog usable inside a company: until now the repository, GitHub's address and the
+  Worker were fixed for one person, so nobody else (and no GitHub Enterprise) could use it.
+- **Rejected:** a hosted service with accounts (breaks "no backend"); deriving the addresses at run time from one
+  setting (the CSP must list them anyway, so a script writes both and a test checks they match).
+- **Tested:** `tests/enterprise.test.mjs`, the Worker and CSP tests, a new e2e flow with another repository;
+  `npm test` 201 pass, `npm run test:e2e` 15 pass.
+- **Pending:** the owner said company computers can't install anything: the portable file with GitHub comes next.
+- **Files:** public/js/{app,auth,config,github,i18n-*}.js, public/sw.js, worker/src/index.js,
+  scripts/configure-site.mjs, tests/{enterprise,worker,csp}.test.mjs, tests/e2e/flows.e2e.mjs, docs (ROADMAP,
+  VISION, SELF_HOSTING, ADR 0009, P07), CHANGELOG.md
+
 ## 2026-11-30 — R-002: an older index, note or attachment put back is noticed
 - **Phase / issue:** — (R-002)
 - **What:** `public/js/vault.js`: the index carries `seq` (raised by `stamp()` on every write, in `apply()` and in the

@@ -10,6 +10,8 @@
 | S1 | Secure core | Sign-in, encrypted vault, notes and folders, nothing in plaintext in the repository (tested), automatic lock | ✅ |
 | S2 | Day to day | Daily note, templates, queries, calendar, backlinks, editor, search, attachments, conflict merging, history, backups, offline use, settings, palette, Kanban, graph, portable file, desktop builds, agent access, e2e in CI | ✅ |
 | S3 | Release | Independent security review with no open High findings; portable file tested on real Firefox and Safari; the repo on the template's guardrails; no High risks open | ⏳ |
+| S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ⬜ |
+| S5 | Company use | A company runs its own copy against its own GitHub (Enterprise Cloud or Server) with its own rules; colleagues share a vault without anyone else reading it; signed installers for managed computers; the documents a security team asks for | ⏳ |
 
 Legend: ⬜ not started · ⏳ in progress · ✅ done
 
@@ -27,3 +29,26 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 | P04 | First release (`v1.0.0`) | ⬜ |
 | P05 | [The vault format written down and tested with a vault from each version](phases/P05-vault-format.md) | ✅ |
 | P06 | [Fuzzing and a big vault (5,000 notes)](phases/P06-fuzz-and-performance.md) | ✅ |
+
+## S4 — Day to day, better than desktop notes apps
+
+Why: [ADR 0009](decisions/0009-company-use-and-desktop-parity.md). Each phase keeps VISION's rules (no runtime
+dependencies, nothing in plaintext, strict CSP).
+
+| Phase | What | Status |
+|---|---|---|
+| P08 | Footnotes, highlights (`==text==`), block references (`^id`, `[[Note#^id]]` and embedding one block) | ⬜ |
+| P09 | Panes side by side and tabs; open a link in a new pane | ⬜ |
+| P10 | A properties editor for the front matter, and queries shown as sortable tables | ⬜ |
+| P11 | Diagrams from text inside notes (flowcharts and sequences, drawn by the sketch engine, offline) | ⬜ |
+| P12 | The phone: a toolbar for Markdown, swipe for the sidebar, share to Snowlog | ⬜ |
+
+## S5 — Company use
+
+| Phase | What | Status |
+|---|---|---|
+| P07 | [Any GitHub and any repository: GitHub Enterprise Cloud and Server, the repository chosen at sign-in, a guide for a company running its own copy](phases/P07-any-github.md) | ✅ |
+| P13 | Company rules (a policy file in its copy): allowed repository owners, the longest lock time, local folders, the portable file, backups and agent access on or off | ⬜ |
+| P14 | Shared vaults: each colleague's own key slot, add and remove people (removing rotates the key), designed and reviewed before code | ⬜ |
+| P15 | Signed installers for managed computers (MSI, pkg) with silent install; depends on signing ([R-005](RISKS.md)) | ⬜ |
+| P16 | The documents a security team asks for: a security white paper, an SBOM and provenance per release, an accessibility conformance report, how data flows | ⬜ |
