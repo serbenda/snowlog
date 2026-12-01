@@ -21,8 +21,9 @@ MCP client ──stdio (JSON-RPC)──▶ agent/mcp.js ──▶ Vault (public/
 - **`Session`** keeps the DEK only in memory and forgets it on lock: with the `lock` tool, after
   `lockAfterMinutes` unused (10 by default, as in the app) or when the process ends. It reads the index again if
   more than 10 s have passed since the last time, to see what the app changed.
-- **Commit messages**: the same as the app (`Snowlog: new note`, `Snowlog: save note`), with no titles or paths. The
-  author is the clone's `git config`.
+- **Commit messages**: like the app's, with no titles or paths, but marked as an assistant's (`Snowlog (assistant):
+  save note`). The author is the clone's `git config`. In the app, ⋯ → **Changes by assistants…** lists them and
+  undoes each one ([below](#seeing-and-undoing-what-an-assistant-changed)).
 
 ## What assistants can read
 
@@ -44,6 +45,15 @@ not even decrypted. `vault_status` tells the assistant its mode, and the folders
 never the names of the hidden ones. No tool writes the settings, so an assistant can't widen its own access.
 
 What an assistant reads is sent to it (and to its provider): that is the reason for the choice.
+
+## Seeing and undoing what an assistant changed
+
+Snowlog → ⋯ (or the palette) → **Changes by assistants…** lists the commits marked `Snowlog (assistant): …` among the
+last 100, newest first: what kind of change, when, and which notes (their current names, decrypted on the device;
+moves as "old → new", created notes marked "new"). **Undo** puts each note's text back as it was before that commit,
+moves a moved note back (and rewrites the links to it), and deletes a note the assistant created; everything stays in
+the repository's history. If a note changed again after the assistant's commit, Snowlog says which and asks before
+losing those later changes. Undoing is the owner's own commit, so it isn't listed.
 
 ## The passphrase
 

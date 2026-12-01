@@ -17,6 +17,9 @@ and versions follow [SemVer](https://semver.org/).
   ⋯ → **Change the GitHub token…** renews it, checking the new one first ([ADR 0011](docs/decisions/0011-token-only-access.md)).
 
 ### Added
+- **See and undo what an assistant changed:** the agent server marks its commits as an assistant's, and ⋯ →
+  **Changes by assistants…** lists them with the notes they touched and undoes each one (asking first if a note
+  changed since).
 - **The assistant as the vault's helper** (agent server): edit a section or a property, list and tick tasks, move or
   archive a note with its links rewritten, run queries, find orphan notes and broken links, recent changes, the
   owner's **Assistant** note of instructions, and ready-made prompts (process the inbox, weekly review, distill a

@@ -16,9 +16,9 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
   let clock = Date.UTC(2026, 10, 1);
-  function commitFiles(files, parent) {
+  function commitFiles(files, parent, message = '') {
     const s = sha('c');
-    commits.set(s, { parent, files, date: new Date(clock += 60000).toISOString() });
+    commits.set(s, { parent, files, message, date: new Date(clock += 60000).toISOString() });
     return s;
   }
 
@@ -49,8 +49,24 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
     if (path.startsWith('/contents/') && method === 'PUT') {
       const files = new Map(head ? commits.get(head).files : []);
       files.set(path.slice('/contents/'.length), decodeURIComponent(escape(atob(body.content))));
-      head = commitFiles(files, head);
+      head = commitFiles(files, head, body.message);
       return json(201, { commit: { sha: head } });
+    }
+    if (path === '/commits' && method === 'GET' && !u.searchParams.get('path')) {
+      const out = [];
+      for (let s = u.searchParams.get('sha') || head; s && out.length < Number(u.searchParams.get('per_page') || 30); s = commits.get(s).parent) {
+        const c = commits.get(s);
+        out.push({ sha: s, parents: c.parent ? [{ sha: c.parent }] : [], commit: { message: c.message, committer: { date: c.date } } });
+      }
+      return json(200, out);
+    }
+    if (path.startsWith('/commits/') && method === 'GET') {
+      const c = commits.get(path.slice('/commits/'.length));
+      if (!c) return json(404, { message: 'Not Found' });
+      const before = c.parent ? commits.get(c.parent).files : new Map();
+      const names = new Set([...before.keys(), ...c.files.keys()]);
+      const files = [...names].filter((n) => before.get(n) !== c.files.get(n)).map((filename) => ({ filename }));
+      return json(200, { sha: path.slice('/commits/'.length), files });
     }
     if (path === '/commits' && method === 'GET') {
       const file = u.searchParams.get('path');
@@ -88,7 +104,7 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
       return json(201, { sha: b });
     }
     if (path === '/git/commits' && method === 'POST') {
-      return json(201, { sha: commitFiles(trees.get(body.tree), body.parents[0]) });
+      return json(201, { sha: commitFiles(trees.get(body.tree), body.parents[0], body.message) });
     }
     if (path === '/git/refs/heads/main' && method === 'PATCH') {
       if (commits.get(body.sha).parent !== head) return json(422, { message: 'Update is not a fast forward' });

@@ -154,6 +154,21 @@ export class GitDirRepo {
     });
   }
 
+  async commits({ perPage = 100 } = {}) {
+    if (!this.head) await this.fetchHead();
+    if (!this.head) return [];
+    const text = await this.git(['log', `--max-count=${perPage}`, '--format=%H%x1f%P%x1f%cI%x1f%s%x1e', this.head]);
+    return text.split('\x1e').map((r) => r.trim()).filter(Boolean).map((r) => {
+      const [sha, parents, date, message] = r.split('\x1f');
+      return { sha, parent: parents.split(' ')[0] || null, date, message };
+    });
+  }
+
+  async commitFiles(sha) {
+    const text = await this.git(['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha]);
+    return text.split('\n').filter(Boolean);
+  }
+
   async createFirstFile(path, text, message) {
     await this.writeCommit([{ path, content: text }], message, null);
   }

@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — P21: see and undo what an assistant changed
+- **Phase / issue:** [P21](phases/P21-assistant-undo.md)
+- **What:** `vault.js`: option `author` and `commit()` (messages `Snowlog (assistant): …`), `indexAt()`,
+  `assistantChanges()`, `undoAssistantChange()`; `github.js` and `agent/gitdir.js`: `commits()`, `commitFiles()`;
+  `agent/session.js` opens the vault as the assistant; `app.js`: Changes by assistants… (menu and palette), undo with
+  confirmations and links rewritten after a move back; styles; five languages; the fake GitHub keeps messages and
+  answers `/commits` and `/commits/{sha}`; cache `snowlog-v18`.
+- **Why:** Snowlog as a second brain: the owner must be able to see and revert what an assistant did, from the app.
+- **Rejected:** a separate log file in the repository (git already has every change); marking with a commit trailer
+  (the subject line is what the list shows, and it stays free of titles); undoing by reverting whole commits (it
+  would also revert the index's other fields; per note is safer).
+- **Tested:** agent tests (marked messages; edits, a new note, a move listed and undone; a later edit protected),
+  e2e "changes by assistants"; `npm test` 204 pass, e2e 19 pass.
+- **Pending:** P22, P23.
+- **Files:** public/js/{vault,github,app,i18n-*}.js, public/css/app.css, public/sw.js, agent/{gitdir,session}.js,
+  tests/{agent.test.mjs,fake-github.mjs,e2e/flows.e2e.mjs}, docs (AGENT_ACCESS, ROADMAP, P21), CHANGELOG.md
+
 ## 2026-12-01 — AGENTS.md: no client secret any more
 - **Phase / issue:** [ADR 0011](decisions/0011-token-only-access.md)
 - **What:** `AGENTS.md`'s rule on secrets no longer mentions the Worker's client secret: access to GitHub is each

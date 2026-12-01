@@ -12,6 +12,8 @@ import * as C from './crypto.js';
 import { WELCOMES } from './welcome.js';
 import { merge3 } from './merge.js';
 
+export const ASSISTANT_PREFIX = 'Snowlog (assistant):';
+
 export const VAULT_FILE = '.snowlog/vault.json';
 // SHA-256 of an encrypted file's text, in hexadecimal (its fingerprint in the index).
 async function fingerprint(text) {
@@ -83,8 +85,11 @@ export class Vault {
   // store: optional cache of encrypted files (cache.js) so what did not change is not downloaded again.
   // knownSeq() and onSeq(seq): the highest index sequence this device has seen, and where to keep a new one (see
   // "Replays" below). Without them (the agent, tests) nothing is compared.
-  constructor(repo, dek, { store = null, knownSeq = null, onSeq = null } = {}) {
+  // author: 'assistant' marks every commit this vault makes as an assistant's ("Snowlog (assistant): …"), so the
+  // owner can see and undo them (assistantChanges, undoAssistantChange). The agent server sets it.
+  constructor(repo, dek, { store = null, knownSeq = null, onSeq = null, author = null } = {}) {
     this.repo = repo;
+    this.author = author;
     this.dek = dek;
     this.store = store;
     this.knownSeq = knownSeq;
@@ -252,6 +257,92 @@ export class Vault {
     if (await fingerprint(content) !== meta.sha.h) throw new Error('replaced');
   }
 
+  // Every commit goes through here: an assistant's are marked as such.
+  commit(changes, message, opts) {
+    const msg = this.author ? message.replace(/^Snowlog:/, `${ASSISTANT_PREFIX}`) : message;
+    return this.repo.commit(changes, msg, opts);
+  }
+
+  // The index as it was at a commit (decrypted with the current key or an earlier one), or null.
+  async indexAt(ref) {
+    const text = await this.repo.readText(INDEX_FILE, ref);
+    if (!text) return null;
+    for (const key of [this.dek, ...(await this.loadKeyring())]) {
+      try {
+        return JSON.parse(await C.decryptText(key, text, 'index'));
+      } catch { /* the next key */ }
+    }
+    return null;
+  }
+
+  // What assistants changed, newest first: the commits marked "Snowlog (assistant): …" among the last `scan`.
+  // [{ sha, parent, date, action, notes: [{ id, path, created, removed, edited, movedFrom, exists }] }]
+  async assistantChanges({ limit = 30, scan = 100 } = {}) {
+    const list = (await this.repo.commits({ perPage: scan })).filter((c) => c.message.startsWith(ASSISTANT_PREFIX)).slice(0, limit);
+    const out = [];
+    for (const c of list) {
+      const files = await this.repo.commitFiles(c.sha);
+      const edited = new Set(files.map((f) => (f.match(/^n\/([^/]+)\.enc$/) || [])[1]).filter(Boolean));
+      const [after, before] = await Promise.all([this.indexAt(c.sha), c.parent ? this.indexAt(c.parent) : null]);
+      const a = after?.notes || {};
+      const b = before?.notes || {};
+      const ids = new Set([...edited, ...Object.keys(a).filter((id) => b[id] && b[id].path !== a[id].path)]);
+      out.push({
+        sha: c.sha,
+        parent: c.parent,
+        date: c.date,
+        action: c.message.slice(ASSISTANT_PREFIX.length).trim(),
+        notes: [...ids].map((id) => ({
+          id,
+          path: this.index.notes[id]?.path || a[id]?.path || b[id]?.path || '',
+          created: !b[id],
+          removed: !a[id],
+          edited: edited.has(id),
+          movedFrom: b[id] && a[id] && b[id].path !== a[id].path ? b[id].path : null,
+          movedTo: b[id] && a[id] && b[id].path !== a[id].path ? a[id].path : null,
+          exists: Boolean(this.index.notes[id]),
+        })),
+      });
+    }
+    return out;
+  }
+
+  // Puts back what an assistant's commit changed: each note's text as it was before, a moved note in its old place,
+  // and a note it created is deleted. Notes changed again since are listed in `changedSince` and left alone unless
+  // `force`. Returns { changedSince, restored, moved: [{ from, to }], deleted }.
+  async undoAssistantChange(change, { force = false } = {}) {
+    const changedSince = [];
+    const texts = [];
+    const moves = [];
+    const deletes = [];
+    for (const n of change.notes) {
+      const meta = this.index.notes[n.id];
+      if (!meta) continue; // gone since: nothing to put back
+      const now = await this.read(n.id);
+      const at = n.edited || n.created ? await this.readVersion(n.id, change.sha) : now;
+      if (n.created) {
+        if (now !== at) changedSince.push(meta.path);
+        deletes.push(n.id);
+        continue;
+      }
+      if (n.edited) {
+        if (now !== at) changedSince.push(meta.path);
+        texts.push({ id: n.id, text: await this.readVersion(n.id, change.parent) });
+      }
+      if (n.movedFrom && meta.path === n.movedTo) moves.push({ id: n.id, from: meta.path, to: n.movedFrom });
+    }
+    if (changedSince.length && !force) return { changedSince, restored: 0, moved: [], deleted: 0 };
+    if (texts.length) await this.saveMany(texts, 'undo an assistant\'s change');
+    const moved = [];
+    for (const m of moves) {
+      if (this.findByPath(m.to)) continue; // the old place is taken now
+      await this.renameNote(m.id, m.to);
+      moved.push({ from: m.from, to: m.to });
+    }
+    for (const id of deletes) await this.deleteNote(id);
+    return { changedSince, restored: texts.length, moved, deleted: deletes.length };
+  }
+
   async indexChange() {
     return { path: INDEX_FILE, content: await C.encryptText(this.dek, JSON.stringify(this.index), 'index') };
   }
@@ -280,7 +371,7 @@ export class Vault {
         const fileChanges = await files();
         const result = mutate(this.index);
         await this.stamp(fileChanges);
-        await this.repo.commit([...fileChanges, await this.indexChange()], message);
+        await this.commit([...fileChanges, await this.indexChange()], message);
         this.onSeq?.(this.index.seq);
         await this.cacheChanges(fileChanges);
         if (this.store) await this.store.put('index', { content: (await this.indexChange()).content });
@@ -585,7 +676,7 @@ export class Vault {
     changes.push({ path: INDEX_FILE, content: await C.encryptText(dek, JSON.stringify(this.index), 'index') });
     changes.push({ path: VAULT_FILE, content: `${JSON.stringify(next, null, 2)}\n` });
     try {
-      await this.repo.commit(changes, 'Snowlog: rotate the key', { blobs: true });
+      await this.commit(changes, 'Snowlog: rotate the key', { blobs: true });
     } catch (e) {
       this.index = before;
       if (e.status === 409) throw new Error('busy');
@@ -960,11 +1051,11 @@ export class Vault {
   async writeVaultFile(vaultFile, message = 'change passphrase') {
     const change = [{ path: VAULT_FILE, content: `${JSON.stringify(vaultFile, null, 2)}\n` }];
     try {
-      await this.repo.commit(change, `Snowlog: ${message}`);
+      await this.commit(change, `Snowlog: ${message}`);
     } catch (e) {
       if (e.status !== 409) throw e;
       await this.repo.fetchHead();
-      await this.repo.commit(change, `Snowlog: ${message}`);
+      await this.commit(change, `Snowlog: ${message}`);
     }
   }
 }

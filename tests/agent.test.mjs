@@ -208,7 +208,11 @@ test('nothing in the repository is in plaintext', () => {
     assert.ok(!all.includes(word), `"${word}" appears in plaintext`);
   }
   const msgs = sh(remote, 'log', '--format=%s', 'main');
-  assert.ok(msgs.split('\n').filter(Boolean).every((m) => /^Snowlog: /.test(m) || ['b', 'clean up'].includes(m)), msgs);
+  const lines = msgs.split('\n').filter(Boolean);
+  // Commit messages say what kind of change, never titles or paths; the agent's are marked as an assistant's.
+  assert.ok(lines.every((m) => /^Snowlog( \(assistant\))?: [a-z ']+( \(\d+ notes\))?$/.test(m) || ['b', 'clean up'].includes(m)), msgs);
+  assert.ok(lines.some((m) => m.startsWith('Snowlog (assistant): ')), 'the agent\'s commits are marked');
+  assert.ok(lines.some((m) => m.startsWith('Snowlog: ')), 'the app\'s are not');
 });
 
 test('the local clone catches up if it is clean', () => {
@@ -448,4 +452,48 @@ test('MCP prompts for a second brain', async () => {
   for (const n of ['assistant_guide', 'edit_section', 'set_property', 'list_tasks', 'toggle_task', 'move_note', 'archive_note', 'query', 'vault_health', 'recent_changes']) assert.ok(names.includes(n), n);
   assert.equal(Object.fromEntries(byId[5].result.tools.map((t) => [t.name, t.annotations])).edit_section.destructiveHint, true);
   session.lock();
+});
+
+test('the owner sees what an assistant changed and undoes it: edits, a new note, a move; not over later edits unless asked', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await appRepo.fetchHead();
+  await app.loadIndex();
+  await app.createNote('Undo/Plan', 'first version');
+  await app.createNote('Undo/Other', 'untouched');
+  const { session } = newSession(agentDir);
+  try {
+    await ops.writeNote(session, { path: 'Undo/Plan', text: 'rewritten by the assistant' });
+    await ops.createNote(session, { path: 'Undo/New', text: 'made by the assistant' });
+    await ops.moveNote(session, { path: 'Undo/Other', to: 'Undo/Moved/Other' });
+    await ops.appendNote(session, { path: 'Undo/Plan', text: 'and more' });
+
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    const changes = await app.assistantChanges();
+    const mine = changes.filter((c) => c.notes.some((n) => n.path.startsWith('Undo/')));
+    assert.deepEqual(mine.map((c) => c.action), ['save note', 'rename note', 'new note', 'save note'], 'newest first, the app\'s own commits left out');
+    const [append, move, create, rewrite] = mine;
+    assert.deepEqual(create.notes.map((n) => [n.path, n.created]), [['Undo/New', true]]);
+    assert.deepEqual(move.notes.map((n) => [n.movedFrom, n.movedTo]), [['Undo/Other', 'Undo/Moved/Other']]);
+
+    // The rewrite was edited again later (by the append): undoing it asks first, and nothing changes.
+    const careful = await app.undoAssistantChange(rewrite);
+    assert.deepEqual(careful.changedSince, ['Undo/Plan']);
+    assert.equal(await app.read(app.findByPath('Undo/Plan').id), 'rewritten by the assistant\nand more\n');
+    // Undoing the newest first is clean.
+    assert.equal((await app.undoAssistantChange(append)).restored, 1);
+    assert.equal(await app.read(app.findByPath('Undo/Plan').id), 'rewritten by the assistant');
+    assert.equal((await app.undoAssistantChange(rewrite)).restored, 1);
+    assert.equal(await app.read(app.findByPath('Undo/Plan').id), 'first version');
+    assert.deepEqual((await app.undoAssistantChange(move)).moved, [{ from: 'Undo/Moved/Other', to: 'Undo/Other' }]);
+    assert.ok(app.findByPath('Undo/Other'));
+    assert.equal((await app.undoAssistantChange(create)).deleted, 1);
+    assert.equal(app.findByPath('Undo/New'), null);
+    // Undoing is the owner's own change, not an assistant's.
+    assert.equal((await app.assistantChanges()).filter((c) => c.notes.some((n) => n.path.startsWith('Undo/'))).length, 4);
+    assert.match(sh(join(root, 'app'), 'log', '-1', '--format=%s', 'origin/main'), /^Snowlog: /);
+  } finally {
+    session.lock();
+  }
 });
