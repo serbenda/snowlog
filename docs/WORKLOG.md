@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — set_property without a RegExp built from the key
+- **Phase / issue:** [P19](phases/P19-assistant-tools.md)
+- **What:** `agent/ops.js` → `setProperty()` finds the `key:` line by comparing text instead of building a `RegExp`
+  from the property name.
+- **Why:** Semgrep (SAST in CI) blocks a RegExp made from a value (possible ReDoS). The key was already validated
+  by `PROP_KEY_RE`, so there was no real risk, but comparing text is simpler and needs no escaping.
+- **Rejected:** a `nosemgrep` comment (the rule is right in general; the text comparison removes the need).
+- **Tested:** `tests/agent.test.mjs` (the property cases, including keys with spaces and other cases), 21 pass.
+- **Pending:** nothing.
+- **Files:** agent/ops.js, docs/WORKLOG.md
+
 ## 2026-12-01 — P19: the assistant as the vault's helper
 - **Phase / issue:** [P19](phases/P19-assistant-tools.md) (stage S6; replaces P03)
 - **What:** new tools in `agent/ops.js` and `agent/mcp.js` (`assistant_guide`, `edit_section`, `set_property`,
