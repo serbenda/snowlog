@@ -368,7 +368,6 @@ export const FR = {
   "This creates “{root}” with a project, 4 stories, a board, a meeting, a knowledge pill and daily notes for today and the two days before, all linked together. You can delete it whenever you want.": "Cela crée « {root} » avec un projet, 4 récits, un tableau, une réunion, une fiche de connaissance et des notes du jour pour aujourd'hui et les deux jours précédents, tous reliés entre eux. Vous pouvez le supprimer quand vous le souhaitez.",
   "This creates “{root}” with a project, 4 stories, a board, a meeting, a knowledge pill and daily notes for today and the two days before, all linked together. {n} notes you already have are kept (for example, today's). You can delete it whenever you want.": "Cela crée « {root} » avec un projet, 4 récits, un tableau, une réunion, une fiche de connaissance et des notes du jour pour aujourd'hui et les deux jours précédents, tous reliés entre eux. {n} notes que vous avez déjà sont conservées (par exemple, celle d'aujourd'hui). Vous pouvez le supprimer quand vous le souhaitez.",
   "This device": "Cet appareil",
-  "This device's session has expired. Sign in again.": "La session de cet appareil a expiré. Reconnectez-vous.",
   "This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.": "Ce dessin a aussi été modifié ailleurs aux mêmes endroits : les versions ont été fusionnées et l'autre version se trouve dans « {name} ».",
   "This help": "Cette aide",
   "This is the current version.": "C'est la version actuelle.",
@@ -512,4 +511,7 @@ export const FR = {
   "Undo anyway": "Annuler quand même",
   "Change undone.": "Changement annulé.",
   "{from} → {to}": "{from} → {to}",
+  "Access to GitHub is a personal token, stored encrypted on this device. Renew it from ⋯ → Change the GitHub token; Snowlog reminds you before it expires.": "L’accès à GitHub est un jeton personnel, enregistré chiffré sur cet appareil. Renouvelez-le dans ⋯ → Changer le jeton GitHub ; Snowlog vous prévient avant qu’il expire.",
+  "AI assistants reach your notes only through Snowlog's agent server on your computer. Settings → Assistants chooses what they can read; ⋯ → Changes by assistants lists and undoes what they changed.": "Les assistants IA n’accèdent à vos notes que par le serveur d’agents de Snowlog sur votre ordinateur. Réglages → Assistants choisit ce qu’ils peuvent lire ; ⋯ → Changements des assistants montre et annule ce qu’ils ont changé.",
+  "This device's access to GitHub is gone. Paste your GitHub token again.": "Cet appareil n’a plus accès à GitHub. Collez de nouveau votre jeton GitHub.",
 };

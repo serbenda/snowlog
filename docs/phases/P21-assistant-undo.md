@@ -31,3 +31,12 @@ app.
 - Commit messages still say only the kind of change. Undo uses the owner's key on the device; nothing new is stored.
   A crafted commit message can at most make a commit appear in the list; undoing it is the owner's choice and
   reversible from the history.
+
+---
+
+## Result
+- **What was done:** as in *In*.
+- **How it was tested:** agent tests (marked messages; edits, a new note, a move listed and undone; a later edit
+  protected) and the e2e flow "changes by assistants".
+- **Lessons learned:** undoing per note (text, place, creation) is safer than reverting whole commits.
+- **PR:** #24.

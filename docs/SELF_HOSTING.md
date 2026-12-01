@@ -24,6 +24,9 @@ run ([ADR 0011](decisions/0011-token-only-access.md)).
 2. If the company limits personal tokens (an organization policy for fine-grained tokens), allow them for the notes
    repositories, with *Contents: read and write*.
 3. `npm test` (the CSP test checks it matches the config), then publish `public/`.
+4. For computers where nothing can be installed, build the portable file for the company's GitHub:
+   `node scripts/build-portable.mjs --github` (its CSP comes from `config.js`) and hand out
+   `dist/snowlog-portable-github.html`.
 
 ## What a security team should know
 - The site makes requests only to the GitHub API (CSP `connect-src`); no analytics, third parties or sign-in service.

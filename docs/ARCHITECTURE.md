@@ -32,7 +32,9 @@ flowchart LR
 | Index and queries | In-memory index of decrypted notes; Dataview-style `TASK/LIST/TABLE` queries; search; links; graph | — | `noteindex.js`, `query.js`, `search.js`, `links.js`, `graph.js` |
 | Drawing engine | Copied from [bsketch](https://github.com/serbenda/bsketch); never edited here | — | `public/js/sketch-*.js`, `public/css/sketch.css`, `public/fonts/` |
 | Service worker | Stores the web app itself for offline use; never GitHub or sign-in responses | — | `public/sw.js` |
-| Portable build | Bundles `public/` into one HTML file with `connect-src 'none'` and hashed script and style | Node script | `scripts/build-portable.mjs` |
+| Portable build | Bundles `public/` into one HTML file with hashed script and style: `connect-src 'none'`, or (`--github`) only the GitHub API | Node script | `scripts/build-portable.mjs` |
+| GitHub token | The personal token: the link to GitHub's form, its kind, the reminder; stored encrypted with the DEK | — | `public/js/auth.js` |
+| Assistants | What assistants can read (`aiscope.js`), used by the agent server; their commits listed and undone in the app (`Vault.assistantChanges`, `undoAssistantChange`) | — | `public/js/aiscope.js`, `public/js/vault.js` |
 | Desktop app | A window that loads `public/` as is, with no commands exposed to the page | Tauri 2 | `desktop/` |
 | Agent access | MCP server (JSON-RPC over stdio) and session for scripts, over a local clone of the notes repository | Node, no dependencies | `agent/` (see [AGENT_ACCESS.md](AGENT_ACCESS.md)) |
 
@@ -54,16 +56,17 @@ flowchart LR
 - **Offline:** a failed commit (`TypeError`) puts the vault in offline mode; saves wait encrypted in the outbox and
   `sync()` uploads them as normal saves when the network is back.
 - **Portable and local:** notes are plain `.md` files (not encrypted, protected by the computer account); the
-  portable CSP forbids every connection.
+  offline portable CSP forbids every connection. The portable file for GitHub opens the same encrypted vault as
+  online, with a personal token, and connects only to the GitHub API.
 
-### Two versions
+### Three versions
 
-| | Online | Portable |
-| --- | --- | --- |
-| File | `public/` on GitHub Pages | `snowlog-portable.html` (built by `scripts/build-portable.mjs`) |
-| Vault | `Vault` (`vault.js`): GitHub, encrypted | `LocalVault` (`localvault.js`): `.md` in a folder, in OPFS or in browser storage |
-| Network | The GitHub API | None (`connect-src 'none'`) |
-| `CONFIG.mode` | `online` | `portable` |
+| | Online | Portable for GitHub | Portable |
+| --- | --- | --- | --- |
+| File | `public/` on GitHub Pages | `snowlog-portable-github.html` (`build-portable.mjs --github`) | `snowlog-portable.html` (`build-portable.mjs`) |
+| Vault | `Vault` (`vault.js`): GitHub, encrypted | `Vault`, or `LocalVault` | `LocalVault` (`localvault.js`): `.md` in a folder, in OPFS or in browser storage |
+| Network | The GitHub API | The GitHub API only | None (`connect-src 'none'`) |
+| `CONFIG.mode` | `online` | `portable` + `portableGithub` | `portable` |
 
 `LocalVault` has the same interface as `Vault`, so the interface does not tell them apart (`S.local` only
 changes the start, closing or forgetting, and export).

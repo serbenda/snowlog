@@ -785,7 +785,7 @@ async function afterUnlock(fresh, pass = null) {
     S.cred = await Auth.loadCred(S.dek);
     if (!S.cred) {
       S.dek = null;
-      return showLogin(tr('This device\'s session has expired. Sign in again.'));
+      return showLogin(tr('This device\'s access to GitHub is gone. Paste your GitHub token again.'));
     }
     if (Auth.credExpired(S.cred)) {
       S.dek = null;
@@ -2887,6 +2887,8 @@ const HELP_GUIDE = [
   'Notes save themselves while you write. Offline, they are kept on this device and go up when the network is back.',
   'Link notes with [[Another note]]; tags are #words; a line starting with - [ ] is a task. Queries, Kanban boards and drawings live in notes too.',
   'Make an encrypted backup from time to time (palette → Encrypted backup): it opens with your passphrase or your recovery code.',
+  'Access to GitHub is a personal token, stored encrypted on this device. Renew it from ⋯ → Change the GitHub token; Snowlog reminds you before it expires.',
+  'AI assistants reach your notes only through Snowlog\'s agent server on your computer. Settings → Assistants chooses what they can read; ⋯ → Changes by assistants lists and undoes what they changed.',
   'On a Mac, use Cmd where it says Ctrl.',
 ];
 const HELP_KEYS = [

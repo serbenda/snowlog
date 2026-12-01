@@ -7,7 +7,8 @@
    ```bash
    node scripts/set-version.mjs 1.0.0
    ```
-   It sets `package.json`, the desktop app (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`) and turns CHANGELOG's
+   It sets `package.json`, the desktop app (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`), the MCP server
+   (`agent/mcp.js`) and turns CHANGELOG's
    `[Unreleased]` into `[1.0.0] - date`. `npm test`, commit, PR to `main`, merge.
 3. **The release** (owner): `~/workspace/claude/snowlog-release.sh 1.0.0`. It checks that `main` is at that version,
    runs the Desktop workflow on `main`'s commit, downloads the executables and both portable files, verifies each

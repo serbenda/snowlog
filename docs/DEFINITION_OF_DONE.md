@@ -44,7 +44,7 @@ work + worklog → /close-phase (1–5) → /prepare-pr (1–6, three reviewers)
 - [ ] Nothing in plaintext in the notes repository: content, titles, paths and credentials go through `crypto.js` (the vault and agent tests check it). A new file type is encrypted with its id as AAD.
 - [ ] The key and the passphrase only in memory: never in `localStorage`, logs or errors.
 - [ ] New tests for any change to `crypto.js`, `vault.js`, `localvault.js` or `markdown.js`.
-- [ ] The portable file still builds with `connect-src 'none'` and hashes, and its e2e walkthrough passes (`npm run test:e2e`).
+- [ ] Both portable files build with hashes (offline: `connect-src 'none'`; for GitHub: only the GitHub API), and their e2e walkthroughs pass (`npm run test:e2e`).
 - [ ] Existing vaults keep working: stored data (folder names, settings files, query words) is read as before or migrated, with a test.
 
 ## 5. Documentation

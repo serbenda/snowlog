@@ -10,7 +10,9 @@ GitHub can be reached (company computers): see [The portable file for GitHub](#t
 ## Getting it
 
 - Download it from <https://snowlog.bendi.dev/snowlog-portable.html> (or from the *Download the portable version*
-  link on the sign-in screen).
+  link on the sign-in screen). The one for GitHub is at <https://snowlog.bendi.dev/snowlog-portable-github.html>.
+- Both are also attached to each [release](https://github.com/serbenda/snowlog/releases), with their signed
+  provenance (`gh attestation verify <file> -R serbenda/snowlog`).
 - Keep it wherever you want: the desktop, a documents folder or a USB stick.
 
 ## Using it
@@ -53,22 +55,23 @@ kept in the browser's storage on that computer and are still there the next time
 
 ## Security
 
-- The portable version **cannot connect to anything**: its security policy forbids every network connection. No
+- The portable version **cannot connect to anything** (the one for GitHub: only the GitHub API): its security policy forbids every network connection. No
   note leaves your computer.
 - Notes are **not encrypted** (unlike the online version): they are protected by your computer account, like the
   rest of your documents.
 - Before using it at work, check that your company allows opening downloaded HTML files.
 
-## Online and portable, compared
+## Online and the portable files, compared
 
-| | Online (snowlog.bendi.dev) | Portable (snowlog-portable.html) |
-| --- | --- | --- |
-| Where the notes are | A private GitHub repository, encrypted | A folder on your computer, as `.md` |
-| Internet | Needed (it also works offline once loaded) | No |
-| Installation | None | None |
-| Several devices | Yes | No (it is a local folder) |
-| Encryption | End to end | No (protected by the system) |
-| Browsers | Any modern one | Chrome or Edge (folder); Firefox or Safari (inside the browser) |
+| | Online (snowlog.bendi.dev) | Portable for GitHub (snowlog-portable-github.html) | Portable (snowlog-portable.html) |
+| --- | --- | --- | --- |
+| Where the notes are | A private GitHub repository, encrypted | The same repository, encrypted | A folder on your computer, as `.md` |
+| Internet | Needed (it also works offline once loaded) | Only the GitHub API | No |
+| Access | A personal token | A personal token | None |
+| Installation | None | None | None |
+| Several devices | Yes | Yes | No (it is a local folder) |
+| Encryption | End to end | End to end | No (protected by the system) |
+| Browsers | Any modern one | Chrome or Edge | Chrome or Edge (folder); Firefox or Safari (inside the browser) |
 
 From the online version you can also use a local folder with *Use notes on this computer, without GitHub*.
 

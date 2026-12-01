@@ -1,6 +1,6 @@
 # 0009 — Company use, and the day-to-day features of desktop notes apps
 
-- **Status:** accepted
+- **Status:** accepted; the sign-in Worker part superseded by [0011](0011-token-only-access.md)
 - **Date:** 2026-12-01
 
 ## Context

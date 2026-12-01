@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Documentation brought up to date after an audit
+- **Phase / issue:** — (before 1.0.0)
+- **What:** an independent read of every document against the code: CHANGELOG's [Unreleased] with one heading of
+  each kind and no Worker left as current; README's ways to use it (both portable files, MCP, a company's copy);
+  phases index, Results for P17, P19–P21, P07 marked as superseded in part; ROADMAP order; ADRs 0009–0011 in the index
+  (0011 supersedes 0009's Worker); THREAT_MODEL (assistants' scope, no sessionStorage, reviewed date); ARCHITECTURE
+  (three versions, token, assistants); AGENT_ACCESS; SETUP (scripts, CodeQL, Node 22 in `engines`); SELF_HOSTING
+  (the portable file); PORTABLE (the GitHub file compared); DoD; FORMAT (what stays on the device); SECURITY_GUIDE
+  (the notes token's year); RISKS R-008. Code: the in-app help mentions the token and the assistants, the expired
+  device message asks for the token, `auth.js`'s header, `.gitignore` without the Worker's files, and
+  `set-version.mjs` also sets the MCP server's version; cache `snowlog-v19`.
+- **Why:** the owner asked to check that both projects are documented and up to date before 1.0.0.
+- **Rejected:** rewriting history (the WORKLOG, past CHANGELOG versions and ADR bodies keep what was true then).
+- **Tested:** `npm test` 207 pass, `npm run test:e2e` 19 pass; the i18n test (help strings in five languages).
+- **Pending:** AGENTS.md and CLAUDE.md (owner's files): the diffs are left for the owner.
+- **Files:** CHANGELOG.md, README.md, package.json, .gitignore, public/js/{app,auth,i18n-*}.js, public/sw.js,
+  scripts/set-version.mjs, tests/set-version.test.mjs, docs (many)
+
 ## 2026-12-01 — Before 1.0.0: the owner's device checklist, P18 dropped, STATE
 - **Phase / issue:** P02, P04
 - **What:** P02 gets the owner's checklist on real devices (D1–D8, including the portable file for GitHub, the token

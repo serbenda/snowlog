@@ -5,17 +5,6 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-### Security
-- **An older index, note or attachment put back in the repository is noticed:** the index carries a sequence that
-  only goes up, and each note and attachment has its file's fingerprint in it. A device refuses an index older than
-  the one it saw, and a file that isn't the version the index expects (R-002).
-
-### Changed
-- **Access to GitHub is a personal token only: no sign-in service.** "Sign in with GitHub" and its Cloudflare Worker
-  are gone; Snowlog talks only to GitHub. The sign-in screen opens GitHub's form already filled in (one year,
-  *Contents: read and write*), refuses classic tokens, and Snowlog reminds you two weeks before the token expires;
-  ⋯ → **Change the GitHub token…** renews it, checking the new one first ([ADR 0011](docs/decisions/0011-token-only-access.md)).
-
 ### Added
 - **Ready to release:** [SUPPORT.md](SUPPORT.md) (only the latest version gets fixes; every vault keeps opening),
   `scripts/set-version.mjs` (the version everywhere at once) and [RELEASING.md](docs/RELEASING.md); the release carries
@@ -37,74 +26,20 @@ and versions follow [SemVer](https://semver.org/).
 - **Any GitHub and any repository:** each person types their own notes repository at sign-in (remembered on the
   device; switching forgets what the device kept for the previous vault). A company can run its own copy against
   GitHub Enterprise Cloud or Server with `node scripts/configure-site.mjs`, which sets the addresses and the CSP
-  together ([SELF_HOSTING.md](docs/SELF_HOSTING.md)). The sign-in Worker takes `GITHUB_WEB`.
+  together ([SELF_HOSTING.md](docs/SELF_HOSTING.md)).
 - **Catalan, French, Portuguese and Spanish**, chosen in Settings (on each device) or taken from the browser: the whole
   interface, the help, and the welcome note of a new vault. As in bsketch.
-
-### Added
 - **Help inside the app** (press **?** or "Help" in the command palette): a short guide (encryption, the recovery
   code, offline, links and tasks, backups) and every keyboard shortcut.
-
-### Fixed
-- The agent server's idle lock no longer fires in the middle of a long operation.
-- Locking right after saving the settings no longer shows the previous settings when unlocking: the lock waits for
-  every write in flight.
-- Accessibility (axe-core on the unlocked app): the calendar is a labelled group of day buttons instead of an
-  incomplete ARIA grid; the switcher and palette lists have a name; dialogs keep the form's own role; faint text meets
-  4.5:1 contrast; the app has a level-one heading.
-- A Kanban board whose column title held a carriage return or a line separator could no longer be opened.
-
-### Added
 - **The vault format is documented and kept** ([docs/FORMAT.md](docs/FORMAT.md)): every vault made by an earlier version
   opens in later ones, tested with a vault made by each version that changed the vault code.
-
-### Security
-- **The key file can no longer weaken or roll back the encryption** (independent review, [P02](docs/phases/P02-security-review.md)):
-  the passphrase's key-derivation work is checked before use (a changed `vault.json` can't make a new passphrase cheap
-  to crack, nor hang unlocking), and each key slot carries a sealed counter so a device refuses an older `vault.json`
-  put back in the repository (for example the one from before a key rotation).
-- A note with an unusual code fence (```` ```js title ````, ```` ```` ````) no longer freezes the app.
-- A note whose file was deleted in the repository shows an error instead of an empty note.
-- Locking no longer waits for a stalled save; the text waits encrypted on the device.
-- The agent server tells AI clients which tools change notes, and locks 8 hours after unlocking at most.
-
-### Changed
-- **License:** all rights reserved, with no use by AI or automated tools ([LICENSE](LICENSE),
-  [ADR 0007](docs/decisions/0007-proprietary-license.md)); every source file carries the notice.
-
-### Security
-- **bsketch's drawing engine after its pre-2.0 audits** (serbenda/bsketch `0a573ca`). A hostile drawing in a vault can
-  no longer use up the page's memory or freeze it: hachure and elbow routing have a budget per drawing, presentations
-  and PDFs are capped at 500 slides, libraries share their pictures, and text to diagram parses in linear time.
-  Texts with control characters no longer break an exported SVG.
-
-### Added
 - From the same engine: speaker notes per frame (N while presenting) and a timer; elbow arrows that go around the
   shapes in their way; templates in Catalan, French and Portuguese.
-
-### Fixed
-- **Two devices saving in the same millisecond no longer overwrite each other.** A note's or drawing's version was
-  only its date, so two saves that landed in the same millisecond looked like the same version and the second one
-  silently replaced the first. Each save now also records a random `rev`; versions written before keep working.
-
-### Added
 - **The drawing library** (Shift+L in a drawing): pieces kept to reuse in any drawing, shared between devices. In a
   GitHub vault it is one more encrypted file (`.snowlog/library.enc`, encrypted again when the key is rotated); in a
   folder, a plain `.snowlog/library.bsketchlib`.
 - **Drawing templates** in the command palette ("New drawing from a template: …"): flowchart, decision,
   architecture, mind map and org chart.
-
-### Changed
-- **Drawings get bsketch 1.3's engine:** frames clip what lies on them, a presentation mode (Shift+P) shows the frames
-  one by one with a laser pointer, and arrows bend by dragging their middle.
-- **Drawings get bsketch's latest engine:** pictures (insert, paste or drop), frames, text to diagram without AI
-  (paste an indented list, a Mermaid flowchart or `A -> B` lines on a drawing), Ctrl+arrow keys to chain the next
-  shape, animated flow arrows, and copy and paste of drawings' pieces between tabs.
-- **Drawings use the latest bsketch engine** (the project was renamed from sketch to
-  [bsketch](https://github.com/serbenda/bsketch)): elbow and curved arrows and lines, arrowheads at either end, three
-  fonts for text (hand, normal, code), and the grid when resizing and rotating.
-
-### Added
 - **MCP server and script access** (`agent/`, see `docs/AGENT_ACCESS.md`): list, read, search, follow links and backlinks, create notes (also from a template), append at the end or to a section, and the daily note, encrypting and decrypting locally with the same modules as the site. It works on a clone of the notes repository: each change is a commit pushed with git, and if the app wrote first it is merged as between two devices. The passphrase is asked for in a system dialog and never reaches the client; the key only lives in memory and is forgotten after 10 minutes unused. `agent/test-vault.mjs` creates a test vault.
 - **Desktop version with Tauri** for Windows (an `.exe` that opens without installing), macOS (an `.app` for Intel and Apple Silicon) and Linux (AppImage): a window of its own with the site inside, no browser. The "Desktop" workflow builds it and leaves it as an artifact. Unsigned: on company computers the antivirus may block it; for those cases the portable HTML version remains.
 - **Drawings changed on two devices are merged** element by element: if one moves a box and the other adds a diamond, both stay without creating copies. Only if both change the same element differently is the other version also kept apart. This also applies to a folder on the computer (changes made outside).
@@ -152,7 +87,6 @@ and versions follow [SemVer](https://semver.org/).
 - `#tag` tags in the text and in tasks.
 - Project instructions for Claude, a context document, a Definition of Done and commands in `.claude/commands/`.
 - A CI check of commit authorship.
-- Sign-in with GitHub enabled: the GitHub App's client ID and the Worker URL in the configuration.
 - Daily note: a **Today** button (Ctrl+D); it opens by itself on entry and is created from the daily template.
 - Templates with `{{title}}`, `{{date:FORMAT}}` and `{{time}}`: "Insert template" and "New note from template".
 - Dataview-style queries in ```` ```dataview ```` blocks: `TASK`, `LIST` and `TABLE` with `FROM`, `WHERE`, `GROUP BY`, `SORT` and `LIMIT`.
@@ -169,20 +103,60 @@ and versions follow [SemVer](https://semver.org/).
 - "Load examples": an example project (Recipe website) with 4 stories, a board, a meeting, a knowledge pill and linked daily notes, to see how to organize.
 
 ### Changed
-- Security: the CSP only allows connecting to GitHub and the configured Worker (before, any `*.workers.dev`); Trusted Types are required for all rendered HTML; Snowlog does not start inside an iframe; locking also clears the tab title, the breadcrumbs and open dialogs; open folders are remembered encrypted.
+- **Access to GitHub is a personal token only: no sign-in service.** "Sign in with GitHub" and its Cloudflare Worker
+  are gone; Snowlog talks only to GitHub. The sign-in screen opens GitHub's form already filled in (one year,
+  *Contents: read and write*), refuses classic tokens, and Snowlog reminds you two weeks before the token expires;
+  ⋯ → **Change the GitHub token…** renews it, checking the new one first ([ADR 0011](docs/decisions/0011-token-only-access.md)).
+- **License:** all rights reserved, with no use by AI or automated tools ([LICENSE](LICENSE),
+  [ADR 0007](docs/decisions/0007-proprietary-license.md)); every source file carries the notice.
+- **Drawings get bsketch 1.3's engine:** frames clip what lies on them, a presentation mode (Shift+P) shows the frames
+  one by one with a laser pointer, and arrows bend by dragging their middle.
+- **Drawings get bsketch's latest engine:** pictures (insert, paste or drop), frames, text to diagram without AI
+  (paste an indented list, a Mermaid flowchart or `A -> B` lines on a drawing), Ctrl+arrow keys to chain the next
+  shape, animated flow arrows, and copy and paste of drawings' pieces between tabs.
+- **Drawings use the latest bsketch engine** (the project was renamed from sketch to
+  [bsketch](https://github.com/serbenda/bsketch)): elbow and curved arrows and lines, arrowheads at either end, three
+  fonts for text (hand, normal, code), and the grid when resizing and rotating.
+- Security: the CSP only allows connecting to the GitHub API; Trusted Types are required for all rendered HTML; Snowlog does not start inside an iframe; locking also clears the tab title, the breadcrumbs and open dialogs; open folders are remembered encrypted.
 - Grouped saves: online, a save happens after 4 s without typing (before 2.5 s) and at most every 30 s while typing non-stop, so there are fewer commits and nothing is lost; switching tab or app saves at once. Locally, 1 s.
-- Snowlog is published at `https://snowlog.bendi.dev`; the Worker only accepts that origin.
+- Snowlog is published at `https://snowlog.bendi.dev`.
 - In done tasks only the text is struck through, not the checkbox or the space.
 - The outline and the word count ignore the frontmatter.
 - Lists nest by the real indentation (2 or 4 spaces, or tabs).
 - Links and tags written inside `code` no longer count as links or tags.
 
 ### Fixed
+- The agent server's idle lock no longer fires in the middle of a long operation.
+- Locking right after saving the settings no longer shows the previous settings when unlocking: the lock waits for
+  every write in flight.
+- Accessibility (axe-core on the unlocked app): the calendar is a labelled group of day buttons instead of an
+  incomplete ARIA grid; the switcher and palette lists have a name; dialogs keep the form's own role; faint text meets
+  4.5:1 contrast; the app has a level-one heading.
+- A Kanban board whose column title held a carriage return or a line separator could no longer be opened.
+- **Two devices saving in the same millisecond no longer overwrite each other.** A note's or drawing's version was
+  only its date, so two saves that landed in the same millisecond looked like the same version and the second one
+  silently replaced the first. Each save now also records a random `rev`; versions written before keep working.
 - The ⋯ menu opens below its button without covering it (before, with the menu open it could not be clicked again).
 - Boards on a phone: one column per screen, with scrolling that snaps to each column.
 - The ⋯ menu no longer goes off screen (it has its own scrolling) and closes when a keyboard shortcut is used.
 - With many notes, the tree no longer stretches the whole page: each panel scrolls on its own.
-- The sign-in screen no longer shows the text "null" when sign-in with GitHub is enabled.
+
+### Security
+- **An older index, note or attachment put back in the repository is noticed:** the index carries a sequence that
+  only goes up, and each note and attachment has its file's fingerprint in it. A device refuses an index older than
+  the one it saw, and a file that isn't the version the index expects (R-002).
+- **The key file can no longer weaken or roll back the encryption** (independent review, [P02](docs/phases/P02-security-review.md)):
+  the passphrase's key-derivation work is checked before use (a changed `vault.json` can't make a new passphrase cheap
+  to crack, nor hang unlocking), and each key slot carries a sealed counter so a device refuses an older `vault.json`
+  put back in the repository (for example the one from before a key rotation).
+- A note with an unusual code fence (```` ```js title ````, ```` ```` ````) no longer freezes the app.
+- A note whose file was deleted in the repository shows an error instead of an empty note.
+- Locking no longer waits for a stalled save; the text waits encrypted on the device.
+- The agent server tells AI clients which tools change notes, and locks 8 hours after unlocking at most.
+- **bsketch's drawing engine after its pre-2.0 audits** (serbenda/bsketch `0a573ca`). A hostile drawing in a vault can
+  no longer use up the page's memory or freeze it: hachure and elbow routing have a budget per drawing, presentations
+  and PDFs are capped at 500 slides, libraries share their pictures, and text to diagram parses in linear time.
+  Texts with control characters no longer break an exported SVG.
 
 ## [0.1.0] - 2026-11-09
 

@@ -74,7 +74,8 @@ on purpose: any Markdown editor can open it. Moving between the two goes through
 ## On the device
 
 The same files are kept in the browser (IndexedDB `snowlog-cache`), still encrypted. A copy of `vault.json`, the
-GitHub credentials (encrypted with the DEK) and the highest epoch opened are kept in `localStorage`. See
+GitHub token (encrypted with the DEK), the highest epoch and index sequence seen, and the chosen notes repository
+are kept in `localStorage`. See
 [THREAT_MODEL.md](THREAT_MODEL.md) → What stays on the device.
 
 ## The compatibility promise

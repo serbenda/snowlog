@@ -31,4 +31,13 @@ what needs care) and the owner can ask for the usual routines in one click.
 ## Security impact
 - More write tools, all through the same scope check; no tool deletes or changes settings. Notes could carry prompt
   injection: the server's instructions say note text is data, write tools are annotated so clients ask first, and
-  every change is a commit the owner can revert (P21 will make that easy from the app).
+  every change is a commit the owner can revert (⋯ → Changes by assistants, P21).
+
+---
+
+## Result
+- **What was done:** as in *In*.
+- **How it was tested:** `tests/agent.test.mjs` (sections and properties in place, tasks, moves with links in
+  hidden notes, archive, queries, health, recent changes, the guide, prompts).
+- **Lessons learned:** a long operation exposed an idle-lock race; `Session.hold()` keeps the vault open while one runs.
+- **PR:** #23.

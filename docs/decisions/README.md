@@ -16,3 +16,6 @@ One record per decision that is costly to undo or that someone (you or Claude) m
 | [0006](0006-adopt-project-template-in-english.md) | Adopt project-template 1.0.0 in full mode, everything in English | accepted |
 | [0007](0007-proprietary-license.md) | The license: all rights reserved, no use by AI | accepted |
 | [0008](0008-vault-format-version-1.md) | The vault format version 1, and the promise to keep reading it | accepted |
+| [0009](0009-company-use-and-desktop-parity.md) | Company use, and the day-to-day features of desktop notes apps | accepted; its sign-in Worker superseded by 0011 |
+| [0010](0010-portable-file-for-github.md) | A portable file that opens the vault on GitHub | accepted |
+| [0011](0011-token-only-access.md) | Access to GitHub with a personal token only: no sign-in service | accepted |

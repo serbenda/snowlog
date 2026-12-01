@@ -1,7 +1,9 @@
 # Agent and script access (MCP server)
 
 `agent/` lets an assistant with MCP, or a script, work with the vault as with a folder of Markdown: list, read,
-search, follow links and backlinks, create, append and the daily note. Encryption happens locally with the same
+search, follow links and backlinks, create, append and the daily note, edit sections and properties, tick tasks,
+move and archive with links rewritten, run queries, find orphans and broken links, list recent changes, and read the
+owner's instructions; it also offers ready-made prompts (process the inbox, weekly review, distill, connect ideas). Encryption happens locally with the same
 modules as the site (`crypto.js`, `vault.js`, `noteindex.js`, `search.js`, `templates.js`, `merge.js`). Nothing
 from the vault reaches the repository in plaintext.
 
@@ -146,5 +148,4 @@ checks:
 
 ## Next
 
-See [ROADMAP](ROADMAP.md) → S6: seeing and undoing what an assistant changed (P21), related notes (P22), quick
-capture (P23). A command-line client is not planned: any MCP client, or a script with `agent/ops.js`, does it.
+See [ROADMAP](ROADMAP.md) → S6: related notes (P22) and quick capture (P23). A command-line client is not planned: any MCP client, or a script with `agent/ops.js`, does it.

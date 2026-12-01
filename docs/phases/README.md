@@ -9,4 +9,15 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 
 | Phase | Stage | Title | Status |
 |---|---|---|---|
-| [P01](P01-adopt-project-template.md) | S3 | Adopt project-template 1.0.0, everything in English | ⏳ |
+| [P01](P01-adopt-project-template.md) | S3 | Adopt project-template 1.0.0, everything in English | ✅ |
+| [P02](P02-security-review.md) | S3 | Independent security review; tests on real devices | ⏳ |
+| [P05](P05-vault-format.md) | S3 | The vault format, written down and tested | ✅ |
+| [P06](P06-fuzz-and-performance.md) | S3 | Fuzzing and a big vault | ✅ |
+| [P07](P07-any-github.md) | S5 | Any GitHub and any repository | ✅ |
+| [P17](P17-portable-github.md) | S5 | The portable file for GitHub | ✅ |
+| [P19](P19-assistant-tools.md) | S6 | The assistant as the vault's helper | ✅ |
+| [P20](P20-ai-scope.md) | S6 | What assistants can read | ✅ |
+| [P21](P21-assistant-undo.md) | S6 | See and undo what an assistant changed | ✅ |
+
+P03 moved to P19; P04 (the first release) follows [RELEASING.md](../RELEASING.md); P18 was dropped (see the
+[ROADMAP](../ROADMAP.md)); the other phases have no file until they start.

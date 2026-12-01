@@ -18,15 +18,18 @@
 - Works offline once opened (installable app), with encrypted backups (`.snowlog`) and import of a Markdown folder.
 - Search across all notes, a command palette (Ctrl+P), bookmarks, link previews and settings inside the app.
 
-## Three ways to use it
-- **Online** at <https://snowlog.bendi.dev>: notes encrypted in a private GitHub repository, from any device.
-- **Portable:** a single `snowlog-portable.html` that opens with a double click, with nothing to install and no
-  internet; notes are `.md` files in a folder on your computer (or inside the browser on Firefox and Safari). See
-  [docs/PORTABLE.md](docs/PORTABLE.md).
-- **Desktop** (Tauri): a window of its own for Windows, macOS and Linux, built by the "Desktop" workflow as
-  unsigned artifacts.
+## Ways to use it
+| Case | What you open | Where the notes are |
+|---|---|---|
+| **Every day** | <https://snowlog.bendi.dev> (installable as an app) with a fine-grained personal token; the repository is typed at sign-in | Your private GitHub repository, encrypted |
+| **A computer where nothing can be installed** | `snowlog-portable-github.html`, opened from disk: repository + token; it only talks to the GitHub API | The same encrypted vault on GitHub |
+| **No network, no GitHub** | `snowlog-portable.html` → *Open a folder* (or inside the browser on Firefox and Safari) | Plain `.md` files on that computer |
+| **Desktop app** | The executable for Windows, macOS or Linux (unsigned), attached to each release | A local folder |
+| **With an AI assistant** | `claude mcp add snowlog -- node agent/mcp.js --dir <clone of the notes repository>`; Settings → Assistants chooses what it can read; ⋯ → Changes by assistants undoes its changes | Your GitHub repository |
+| **A company's own copy** | `node scripts/configure-site.mjs --github https://…` and publish `public/` ([SELF_HOSTING.md](docs/SELF_HOSTING.md)) | The company's GitHub, one repository per person |
 
-Scripts and AI assistants can work with the vault through an MCP server: [docs/AGENT_ACCESS.md](docs/AGENT_ACCESS.md).
+More: [PORTABLE.md](docs/PORTABLE.md), [AGENT_ACCESS.md](docs/AGENT_ACCESS.md), [SUPPORT.md](SUPPORT.md). Every
+release file comes with its signed provenance.
 
 ## Shortcuts
 
@@ -66,8 +69,8 @@ git clone https://github.com/serbenda/snowlog.git
 cd snowlog
 git switch development
 ```
-How to start and verify it: [docs/SETUP.md](docs/SETUP.md). Publishing the site and setting up the sign-in:
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+How to start and verify it: [docs/SETUP.md](docs/SETUP.md). Publishing the site and creating the token:
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); releasing a version: [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Structure
 ```
@@ -76,7 +79,8 @@ How to start and verify it: [docs/SETUP.md](docs/SETUP.md). Publishing the site 
 │   └── js/            # crypto, github, vault, localvault, markdown, query, editor, app… (see docs/ARCHITECTURE.md)
 ├── agent/             # MCP server and script access over a clone of the notes repository
 ├── desktop/           # desktop version (Tauri): icon, smoke test and src-tauri/
-├── scripts/           # build-portable.mjs, update-sketch.mjs, and the template's setup, sync and check scripts
+├── scripts/           # build-portable.mjs (--github), configure-site.mjs, set-version.mjs, make-vault-fixtures.mjs,
+│                      # update-sketch.mjs, and the template's setup, sync and check scripts
 ├── tests/             # node --test with a fake GitHub; tests/e2e: walkthroughs in Chrome over DevTools
 ├── docs/              # VISION, STATE, WORKLOG, ROADMAP, phases, decisions, ARCHITECTURE, THREAT_MODEL…
 ├── .claude/ · .githooks/ · .github/

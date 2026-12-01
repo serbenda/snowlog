@@ -63,16 +63,6 @@ the interface included, is in English, without breaking existing vaults.
 ---
 
 ## Result
-<!-- Filled in with /close-phase. -->
-- **What was done:**
-- **How it was tested:**
-- **What was left out and why:**
-- **Lessons learned:**
-- **PR:** #6
-
----
-
-## Result
 - **What was done:** everything in scope; PR #6 merged on 2026-11-17.
 - **How it was tested:** as in the acceptance criteria; CI green on every later PR (#7–#15).
 - **What was left out and why:** the rules of `main` (`./scripts/setup-repo.sh`): the owner's, still to run.

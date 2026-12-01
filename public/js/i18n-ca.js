@@ -368,7 +368,6 @@ export const CA = {
   "This creates “{root}” with a project, 4 stories, a board, a meeting, a knowledge pill and daily notes for today and the two days before, all linked together. You can delete it whenever you want.": "Això crea «{root}» amb un projecte, 4 històries, un tauler, una reunió, una píndola de coneixement i notes del dia d'avui i dels dos dies anteriors, tot enllaçat. Ho pots esborrar quan vulguis.",
   "This creates “{root}” with a project, 4 stories, a board, a meeting, a knowledge pill and daily notes for today and the two days before, all linked together. {n} notes you already have are kept (for example, today's). You can delete it whenever you want.": "Això crea «{root}» amb un projecte, 4 històries, un tauler, una reunió, una píndola de coneixement i notes del dia d'avui i dels dos dies anteriors, tot enllaçat. Es conserven {n} notes que ja tens (per exemple, la d'avui). Ho pots esborrar quan vulguis.",
   "This device": "Aquest dispositiu",
-  "This device's session has expired. Sign in again.": "La sessió d'aquest dispositiu ha caducat. Torna a iniciar la sessió.",
   "This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.": "Aquest dibuix també s'ha canviat en un altre lloc a les mateixes parts: s'han combinat i l'altra versió és a «{name}».",
   "This help": "Aquesta ajuda",
   "This is the current version.": "Aquesta és la versió actual.",
@@ -512,4 +511,7 @@ export const CA = {
   "Undo anyway": "Desfés igualment",
   "Change undone.": "Canvi desfet.",
   "{from} → {to}": "{from} → {to}",
+  "Access to GitHub is a personal token, stored encrypted on this device. Renew it from ⋯ → Change the GitHub token; Snowlog reminds you before it expires.": "L’accés a GitHub és un testimoni personal, desat xifrat en aquest dispositiu. Renova’l a ⋯ → Canvia el testimoni de GitHub; Snowlog t’avisa abans que caduqui.",
+  "AI assistants reach your notes only through Snowlog's agent server on your computer. Settings → Assistants chooses what they can read; ⋯ → Changes by assistants lists and undoes what they changed.": "Els assistents d’IA només arriben a les teves notes a través del servidor d’agents de Snowlog al teu ordinador. Ajustos → Assistents tria què poden llegir; ⋯ → Canvis dels assistents mostra i desfà el que han canviat.",
+  "This device's access to GitHub is gone. Paste your GitHub token again.": "Aquest dispositiu ja no té accés a GitHub. Torna a enganxar el teu testimoni de GitHub.",
 };

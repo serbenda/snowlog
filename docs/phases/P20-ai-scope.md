@@ -29,3 +29,12 @@ The owner decides which notes an AI assistant can read and write; the rest doesn
 ## Security impact
 - Reduces R-007: the MCP client sees only what is shared. The control lives in the agent server, which holds the
   key; the assistant only gets its answers. A note's own `ai: false` hides it even inside a shared folder.
+
+---
+
+## Result
+- **What was done:** as in *In*.
+- **How it was tested:** `tests/aiscope.test.mjs`, the agent test over the three modes and `ai: false`, the e2e
+  flow for the setting.
+- **Lessons learned:** the lock didn't wait for a settings write in flight; `Vault.settle()` fixed it for every write.
+- **PR:** #23.
