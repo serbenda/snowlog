@@ -514,4 +514,9 @@ export const FR = {
   "Access to GitHub is a personal token, stored encrypted on this device. Renew it from ⋯ → Change the GitHub token; Snowlog reminds you before it expires.": "L’accès à GitHub est un jeton personnel, enregistré chiffré sur cet appareil. Renouvelez-le dans ⋯ → Changer le jeton GitHub ; Snowlog vous prévient avant qu’il expire.",
   "AI assistants reach your notes only through Snowlog's agent server on your computer. Settings → Assistants chooses what they can read; ⋯ → Changes by assistants lists and undoes what they changed.": "Les assistants IA n’accèdent à vos notes que par le serveur d’agents de Snowlog sur votre ordinateur. Réglages → Assistants choisit ce qu’ils peuvent lire ; ⋯ → Changements des assistants montre et annule ce qu’ils ont changé.",
   "This device's access to GitHub is gone. Paste your GitHub token again.": "Cet appareil n’a plus accès à GitHub. Collez de nouveau votre jeton GitHub.",
+  "Untitled": "Sans titre",
+  "Recovered": "Récupérée",
+  "Board": "Tableau",
+  "Switch to editing (Ctrl+E)": "Passer en modification (Ctrl+E)",
+  "{day} · has a note": "{day} · a une note",
 };

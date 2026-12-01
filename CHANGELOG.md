@@ -126,6 +126,9 @@ and versions follow [SemVer](https://semver.org/).
 - Links and tags written inside `code` no longer count as links or tags.
 
 ### Fixed
+- **Things left in English in the other languages** (found in the owner's device checks, D1): a new note was called
+  "Untitled", the calendar showed "December 2026" and English day names, the edit button's label and the dates in
+  the history were English; also "Recovered", "Board" and new drawings' names. Now in the interface's language.
 - The agent server's idle lock no longer fires in the middle of a long operation.
 - Locking right after saving the settings no longer shows the previous settings when unlocking: the lock waits for
   every write in flight.

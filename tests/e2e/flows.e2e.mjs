@@ -373,7 +373,7 @@ for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['ca', 'Desbloqueja'], 
     await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 60000);
     // Words that only English has (case-sensitive, whole words), in the interface's own text.
     // (Whole words only: "Cancel·la" is Catalan; "Notes" and "Note" are words in French and Catalan too.)
-    const ENGLISH = /(?<![\p{L}·'])(the|and|with|Search|Settings|Open|Save|Delete|Unlock|Folder|Backup|Help|Today|Close|Cancel|Rename|Graph|reminder|every)(?![\p{L}·'])/u;
+    const ENGLISH = /(?<![\p{L}·'])(the|and|with|Search|Settings|Open|Save|Delete|Unlock|Folder|Backup|Help|Today|Close|Cancel|Rename|Graph|reminder|every|Switch|Untitled|has a note|January|February|March|April|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?![\p{L}·'])/u;
     const scan = () => page.eval(`[...document.querySelectorAll('button, label, h1, h2, h3, caption, th, td, li, p, option, small, [aria-label], [title], [placeholder]')]
       .filter((n) => !n.closest('#editor, #reading, .tree, .switcher-item .switcher-path, .breadcrumb, .bookmarks, #title, datalist, .search-results') && n.offsetParent !== null)
       .flatMap((n) => [n.getAttribute('aria-label'), n.getAttribute('title'), n.getAttribute('placeholder'), n.children.length ? '' : n.textContent])
@@ -390,6 +390,15 @@ for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['ca', 'Desbloqueja'], 
     await page.press('?', { shift: true });
     await page.waitFor('!!document.querySelector(".help-modal")');
     for (const x of await scan()) found.add(`help: ${x}`);
+    await page.press('Escape');
+    // The calendar's month in the language, and a new note's default name.
+    const month = new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric' }).format(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+    assert.equal(await page.eval('document.querySelector(".cal-title")?.textContent'), month, 'the calendar\'s month');
+    // The tree's "New note (Ctrl+N)" button, whatever its label says in this language.
+    await page.eval('[...document.querySelectorAll("button[aria-label]")].find((b) => b.getAttribute("aria-label").endsWith("(Ctrl+N)")).click()');
+    await page.waitFor('document.title.split(" · ")[0] !== document.querySelector(".tree-row[data-note]")?.textContent.trim() || document.querySelectorAll(".tree-row[data-note]").length > 1');
+    const untitled = await page.eval('document.getElementById("title").value');
+    assert.ok(!/Untitled/.test(untitled), `a new note's name: ${untitled}`);
     assert.deepEqual([...found], [], `still in English: ${[...found].join(' | ')}`);
     assert.deepEqual(realErrors(page), []);
     await page.close();

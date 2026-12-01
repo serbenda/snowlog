@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Device checks D1–D2 and what was left in English
+- **Phase / issue:** P02 (the owner's device checklist)
+- **What:** D2 (the token's link filled in; a classic token refused) and D1 (the portable file for GitHub from the
+  owner's browser: a new vault, a note saved, only random names and ciphertext in the repository, only
+  `api.github.com` contacted) pass. Found and fixed: a new note's default name, the calendar's month and weekday
+  initials and day labels, the history's dates, the sorting, the edit button's label, and the names "Recovered",
+  "Board" and new drawings' were English (`app.js`: `tr()`, `Intl` with `LANG`); five languages; cache `snowlog-v20`.
+  The e2e language test now also checks the calendar's month, a new note's name and more English words.
+- **Why:** the interface must be entirely in the chosen language; the e2e scan only looked for a few English words
+  and missed text made after unlocking.
+- **Rejected:** translating `formatDate` (it formats templates' `{{date}}` as the user wrote it; `Intl` is right for
+  the interface).
+- **Tested:** `npm test` 207 pass; e2e "the interface in es/ca/fr/pt" 4 pass, and fail when the month or the name is
+  put back in English (checked).
+- **Pending:** D3–D8.
+- **Files:** public/js/{app,i18n-*}.js, public/sw.js, tests/e2e/flows.e2e.mjs, CHANGELOG.md, docs/WORKLOG.md
+
 ## 2026-12-01 — AGENTS.md and CLAUDE.md up to date
 - **Phase / issue:** — (documentation audit)
 - **What:** CLAUDE.md: `.claude/launch.json` already defines the local server, and the template's "P03" example is

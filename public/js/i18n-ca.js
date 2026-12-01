@@ -514,4 +514,9 @@ export const CA = {
   "Access to GitHub is a personal token, stored encrypted on this device. Renew it from ⋯ → Change the GitHub token; Snowlog reminds you before it expires.": "L’accés a GitHub és un testimoni personal, desat xifrat en aquest dispositiu. Renova’l a ⋯ → Canvia el testimoni de GitHub; Snowlog t’avisa abans que caduqui.",
   "AI assistants reach your notes only through Snowlog's agent server on your computer. Settings → Assistants chooses what they can read; ⋯ → Changes by assistants lists and undoes what they changed.": "Els assistents d’IA només arriben a les teves notes a través del servidor d’agents de Snowlog al teu ordinador. Ajustos → Assistents tria què poden llegir; ⋯ → Canvis dels assistents mostra i desfà el que han canviat.",
   "This device's access to GitHub is gone. Paste your GitHub token again.": "Aquest dispositiu ja no té accés a GitHub. Torna a enganxar el teu testimoni de GitHub.",
+  "Untitled": "Sense títol",
+  "Recovered": "Recuperada",
+  "Board": "Tauler",
+  "Switch to editing (Ctrl+E)": "Passa a edició (Ctrl+E)",
+  "{day} · has a note": "{day} · té nota",
 };
