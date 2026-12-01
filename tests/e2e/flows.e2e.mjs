@@ -500,7 +500,6 @@ test('settings: what assistants can read is saved, and saving keeps the bookmark
       r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 5, clientY: b.top + 5 })); })()`);
     await page.waitFor('[...document.querySelectorAll("button")].some((b) => /bookmarks/.test(b.textContent))');
   };
-  const menuSays = (text) => page.eval(`[...document.querySelectorAll("button")].some((b) => b.textContent === ${JSON.stringify(text)})`);
   // A bookmark, from the note's menu in the tree.
   await noteMenu();
   await page.click('button', 'Add to bookmarks');
@@ -509,7 +508,12 @@ test('settings: what assistants can read is saved, and saving keeps the bookmark
     await page.click('.ribbon [data-action=settings]');
     await page.waitFor('!!document.getElementById("st-ai-mode") && !!document.getElementById("st-ai-folders")');
   };
-  const setMode = (v) => page.eval(`(() => { const m = document.getElementById('st-ai-mode'); m.value = ${JSON.stringify(v)}; m.dispatchEvent(new Event('change')); })()`);
+  // Fixed snippets: no value is pasted into code that runs in the page.
+  const SET_MODE = {
+    only: `(() => { const m = document.getElementById('st-ai-mode'); m.value = 'only'; m.dispatchEvent(new Event('change')); })()`,
+    none: `(() => { const m = document.getElementById('st-ai-mode'); m.value = 'none'; m.dispatchEvent(new Event('change')); })()`,
+  };
+  const setMode = (v) => page.eval(SET_MODE[v]);
   await openSettings();
   assert.equal(await page.eval('document.getElementById("st-ai-mode").value'), 'all');
   await setMode('only');
@@ -529,7 +533,7 @@ test('settings: what assistants can read is saved, and saving keeps the bookmark
   await page.press('Escape');
   await page.waitFor('!document.querySelector("#modal-root").childElementCount');
   await noteMenu();
-  assert.equal(await menuSays('Remove from bookmarks'), true, 'saving the settings kept the bookmark');
+  assert.equal(await page.eval('[...document.querySelectorAll("button")].some((b) => b.textContent === "Remove from bookmarks")'), true, 'saving the settings kept the bookmark');
   await page.press('Escape');
   assert.deepEqual(realErrors(page), []);
   await page.close();
