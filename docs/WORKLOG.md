@@ -16,6 +16,16 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Drawing engine from bsketch ff02d30 (templates without stray spaces)
+- **Phase / issue:** — (R-008)
+- **What:** `node scripts/update-sketch.mjs ../sketch`: the templates no longer have the five lines with only spaces
+  that removing Catalan left.
+- **Why:** keep Snowlog's copy of the engine the same as bsketch's, and the formatting check clean.
+- **Rejected:** nothing.
+- **Tested:** `npm test`.
+- **Pending:** nothing.
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, docs/WORKLOG.md
+
 ## 2026-12-01 — Catalan removed; German, Italian, Chinese and Japanese planned
 - **Phase / issue:** P24, P25 (planned)
 - **What:** `i18n-ca.js` deleted; `ca` out of `LANGS`, `LANG_NAMES`, the dictionaries and the welcome notes; the
