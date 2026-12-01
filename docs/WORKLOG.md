@@ -16,6 +16,16 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — AGENTS.md: no client secret any more
+- **Phase / issue:** [ADR 0011](decisions/0011-token-only-access.md)
+- **What:** `AGENTS.md`'s rule on secrets no longer mentions the Worker's client secret: access to GitHub is each
+  person's own token, stored encrypted on their device (committed by the owner: it is a guardrail file).
+- **Why:** the Worker and the GitHub App were removed; the rule pointed at something that no longer exists.
+- **Rejected:** deleting the rule (no secrets in the code still applies).
+- **Tested:** documentation only; `npm test` unchanged.
+- **Pending:** nothing.
+- **Files:** AGENTS.md, docs/WORKLOG.md
+
 ## 2026-12-01 — Access with a personal token only (the Worker removed)
 - **Phase / issue:** [ADR 0011](decisions/0011-token-only-access.md); closes R-003
 - **What:** `auth.js` without OAuth (`tokenUrl`, `tokenKind`, `patCred` with an expiry date, `daysLeft`,
