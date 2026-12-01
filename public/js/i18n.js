@@ -4,13 +4,12 @@
 // i18n-<lang>.js, string by string. A string with no translation is shown in English. {name}-style holes are filled
 // by fill(); plural() picks the singular or the plural form, both of which are keys.
 import { ES } from './i18n-es.js';
-import { CA } from './i18n-ca.js';
 import { FR } from './i18n-fr.js';
 import { PT } from './i18n-pt.js';
 
-export const LANGS = ['en', 'es', 'ca', 'fr', 'pt'];
-export const LANG_NAMES = { en: 'English', es: 'Español', ca: 'Català', fr: 'Français', pt: 'Português' };
-const DICTS = { en: {}, es: ES, ca: CA, fr: FR, pt: PT };
+export const LANGS = ['en', 'es', 'fr', 'pt'];
+export const LANG_NAMES = { en: 'English', es: 'Español', fr: 'Français', pt: 'Português' };
+const DICTS = { en: {}, es: ES, fr: FR, pt: PT };
 
 // The language to use: the one chosen, or the browser's when it is "auto" (English if it isn't one we have).
 export function pickLang(choice, navigatorLangs = []) {

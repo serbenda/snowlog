@@ -514,4 +514,10 @@ export const ES = {
   "Access to GitHub is a personal token, stored encrypted on this device. Renew it from ⋯ → Change the GitHub token; Snowlog reminds you before it expires.": "El acceso a GitHub es un token personal, guardado cifrado en este dispositivo. Renuévalo en ⋯ → Cambiar el token de GitHub; Snowlog te avisa antes de que caduque.",
   "AI assistants reach your notes only through Snowlog's agent server on your computer. Settings → Assistants chooses what they can read; ⋯ → Changes by assistants lists and undoes what they changed.": "Los asistentes de IA solo llegan a tus notas a través del servidor de agentes de Snowlog en tu ordenador. Ajustes → Asistentes elige qué pueden leer; ⋯ → Cambios de los asistentes muestra y deshace lo que cambiaron.",
   "This device's access to GitHub is gone. Paste your GitHub token again.": "Este dispositivo ya no tiene acceso a GitHub. Pega de nuevo tu token de GitHub.",
+  "Untitled": "Sin título",
+  "Recovered": "Recuperada",
+  "Board": "Tablero",
+  "Switch to editing (Ctrl+E)": "Pasar a edición (Ctrl+E)",
+  "{day} · has a note": "{day} · tiene nota",
+  "The desktop app on this system cannot open folders. Notes are stored inside the app, on this computer, and you can export them as a .zip whenever you want.": "La app de escritorio en este sistema no puede abrir carpetas. Las notas se guardan dentro de la app, en este ordenador, y puedes exportarlas como .zip cuando quieras.",
 };

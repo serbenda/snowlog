@@ -65,37 +65,6 @@ const es = {
 `,
 };
 
-const ca = {
-  title: 'Benvinguda',
-  text: `El teu quadern personal, xifrat d'extrem a extrem.
-
-## El més bàsic
-- Les notes es desen soles quan deixes d'escriure.
-- **Ctrl+E** canvia entre editar i llegir.
-- **Ctrl+O** obre el selector ràpid de notes.
-- **Ctrl+N** crea una nota nova.
-- Prem **?** per veure l'ajuda i totes les dreceres de teclat.
-- Enllaça notes amb [[Una altra nota]]: si no existeix, es crea quan hi fas clic.
-
-## Format
-- [x] Llistes de tasques
-- **Negreta**, *cursiva*, ~~ratllat~~ i ==ressaltat==
-- \`codi en línia\` i blocs de codi
-
-| Format | Com s'escriu |
-| --- | --- |
-| Taula | \`| a | b |\` i a sota \`|---|---|\` |
-| Destacat | \`> [!tip] Títol\` |
-| Etiqueta | #idea |
-
-> [!tip] Destacats
-> Fes servir [!note], [!info], [!warning], [!danger], [!example]… i afegeix - per plegar-los.
-
-> [!info] Privat de debò
-> Al repositori només hi ha fitxers il·legibles. Sense la teva frase de pas, ningú no pot llegir això.
-`,
-};
-
 const fr = {
   title: 'Bienvenue',
   text: `Votre carnet personnel, chiffré de bout en bout.
@@ -158,4 +127,4 @@ const pt = {
 `,
 };
 
-export const WELCOMES = { en, es, ca, fr, pt };
+export const WELCOMES = { en, es, fr, pt };

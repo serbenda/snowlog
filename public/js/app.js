@@ -29,7 +29,7 @@ import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
 import { parseQuery, runQuery, renderResult } from './query.js';
-import { applyTemplate, dailyPath, isoDate, parseIsoDate, DAILY_TEMPLATE, starterSpace, formatDate, workspaceSettings } from './templates.js';
+import { applyTemplate, dailyPath, isoDate, parseIsoDate, DAILY_TEMPLATE, starterSpace, workspaceSettings } from './templates.js';
 
 // The interface's language: the one chosen in Settings (on this device), or the browser's (English if it isn't one
 // we have). tr('English text') gives it in that language.
@@ -335,6 +335,8 @@ const recallHandle = () => idb('readonly', (st) => st.get('localHandle')).catch(
 const forgetHandle = () => idb('readwrite', (st) => st.delete('localHandle')).catch(() => {});
 
 const canPickFolder = () => typeof window.showDirectoryPicker === 'function';
+// The desktop app (Tauri) serves the page from its own scheme: tauri://localhost, or http(s)://tauri.localhost.
+const inDesktop = () => location.protocol === 'tauri:' || location.hostname === 'tauri.localhost';
 // Browser storage does not exist for files opened from disk (file://).
 async function canUseBrowser() {
   if (!(navigator.storage && navigator.storage.getDirectory)) return false;
@@ -420,7 +422,9 @@ async function showLocalStart(message) {
     h('h1', {}, tr('Your notes, on this computer')),
     h('p', {}, canPickFolder()
       ? tr('Choose a folder: each note is a plain .md file. Nothing leaves your computer.')
-      : tr('This browser does not let you pick folders (use Chrome or Edge for that). You can store notes inside the browser and export them as a .zip whenever you want.')),
+      : inDesktop()
+        ? tr('The desktop app on this system cannot open folders. Notes are stored inside the app, on this computer, and you can export them as a .zip whenever you want.')
+        : tr('This browser does not let you pick folders (use Chrome or Edge for that). You can store notes inside the browser and export them as a .zip whenever you want.')),
     again || null,
     canPickFolder() ? pick : null,
     browserOk ? browser : inside,
@@ -1024,7 +1028,7 @@ async function enterApp() {
   updatePlace();
   for (const [action, label] of [['lock', S.local ? 'Close folder' : 'Lock'], ['logout', S.local ? 'Forget this folder' : 'Sign out']]) {
     const b = document.querySelector(`.ribbon [data-action=${action}]`);
-    if (b) { b.title = label; b.setAttribute('aria-label', label); }
+    if (b) { b.title = tr(label); b.setAttribute('aria-label', tr(label)); }
   }
   renderTree();
   setTimeout(backupReminder, 4000);
@@ -1125,7 +1129,12 @@ function buildTree() {
   return root;
 }
 
-const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+// The calendar's month and the initials of the week (Monday first), in the interface's language.
+const monthFmt = new Intl.DateTimeFormat(LANG, { month: 'long', year: 'numeric' });
+const dayFmt = new Intl.DateTimeFormat(LANG, { weekday: 'long', day: 'numeric', month: 'long' });
+const dayLongFmt = new Intl.DateTimeFormat(LANG, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(LANG, { weekday: 'narrow' }).format(new Date(2024, 0, 1 + i)));
+const collator = new Intl.Collator(LANG, { numeric: true, sensitivity: 'base' });
 
 function renderTree() {
   const tree = $('tree');
@@ -1487,7 +1496,7 @@ async function run(fn, okText) {
 
 async function newNote(folder = currentFolder()) {
   await saveNow();
-  const path = S.vault.freePath(folder);
+  const path = S.vault.freePath(folder, tr('Untitled'));
   const id = await run(() => S.vault.createNote(path, ''));
   if (!id) return;
   expandTo(path);
@@ -1709,7 +1718,7 @@ function setMode(mode) {
 function finishMode(reading) {
   const btn = $('mode-btn');
   btn.innerHTML = trusted(icon(reading ? 'edit' : 'read'));
-  btn.setAttribute('aria-label', reading ? 'Switch to editing (Ctrl+E)' : 'Switch to reading (Ctrl+E)');
+  btn.setAttribute('aria-label', reading ? tr('Switch to editing (Ctrl+E)') : tr('Switch to reading (Ctrl+E)'));
   btn.title = reading ? tr('Edit (Ctrl+E)') : tr('Reading (Ctrl+E)');
   if (!reading) autosize();
 }
@@ -1940,7 +1949,7 @@ async function rescanLocal() {
       S.current = null;
       if (S.dirty) {
         // It was deleted or moved outside while typing: what was written is not lost.
-        const path = vault.freePath('', 'Recovered');
+        const path = vault.freePath('', tr('Recovered'));
         const id = await vault.createNote(path, text);
         S.dirty = false;
         notice(trf('The note was deleted or moved outside Snowlog. What you were writing is in “{path}”.', { path }), 'error');
@@ -2249,8 +2258,8 @@ function renderCalendar() {
     cells.push(h('button', {
       class: cls.join(' '),
       type: 'button',
-      title: `${formatDate(date, 'dddd, MMMM D')}${days.has(iso) ? ' · has a note' : ''}`,
-      'aria-label': `${formatDate(date, 'dddd, MMMM D, YYYY')}${days.has(iso) ? ', has a note' : ''}`,
+      title: days.has(iso) ? trf('{day} · has a note', { day: dayFmt.format(date) }) : dayFmt.format(date),
+      'aria-label': days.has(iso) ? trf('{day} · has a note', { day: dayLongFmt.format(date) }) : dayLongFmt.format(date),
       onclick: () => openDaily(date),
     }, String(d)));
   }
@@ -2262,10 +2271,10 @@ function renderCalendar() {
     h('div', { class: 'cal-head' },
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr('Previous month'), html: icon('chevronLeft'), onclick: () => move(-1) }),
       h('button', { class: 'cal-title', type: 'button', title: tr('Go to today'), onclick: () => { S.calMonth = null; renderCalendar(); } },
-        formatDate(first, 'MMMM YYYY')),
+        monthFmt.format(first)),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr('Next month'), html: icon('chevron'), onclick: () => move(1) })),
-    h('div', { class: 'cal-grid', role: 'group', 'aria-label': formatDate(first, 'MMMM YYYY') },
-      ...['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => h('span', { class: 'cal-dow', 'aria-hidden': 'true' }, d)),
+    h('div', { class: 'cal-grid', role: 'group', 'aria-label': monthFmt.format(first) },
+      ...WEEKDAYS.map((d) => h('span', { class: 'cal-dow', 'aria-hidden': 'true' }, d)),
       ...cells),
   );
 }
@@ -2560,7 +2569,7 @@ function renderBoard(view, text) {
 
 async function newBoard() {
   await saveNow();
-  const path = S.vault.freePath(currentFolder(), 'Board');
+  const path = S.vault.freePath(currentFolder(), tr('Board'));
   const id = await run(() => S.vault.createNote(path, K.NEW_BOARD));
   if (!id) return;
   expandTo(path);
@@ -3336,7 +3345,7 @@ function afterAssistantUndo(change) {
 }
 
 // --- Version history ---
-const dateFmt = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dateFmt = new Intl.DateTimeFormat(LANG, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 function whenText(iso) {
   const ms = Date.now() - Date.parse(iso);
   if (!Number.isFinite(ms)) return '';
@@ -3581,8 +3590,8 @@ async function newDrawing({ insert = false, template: tplId = null } = {}) {
   const into = insert && S.current ? S.current : null;
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
-  const tpl = tplId ? sketchTemplate(tplId, 'en') : null;
-  const name = `${tpl ? tpl.name : 'Drawing'} ${isoDate(d)} ${p(d.getHours())}${p(d.getMinutes())}.sketch`;
+  const tpl = tplId ? sketchTemplate(tplId, LANG) : null;
+  const name = `${tpl ? tpl.name : tr('Drawing')} ${isoDate(d)} ${p(d.getHours())}${p(d.getMinutes())}.sketch`;
   try {
     const { id, path } = await S.vault.addFile(WS.drawingsFolder || '', name, new TextEncoder().encode(serializeSketch(emptySketch())));
     if (into) {

@@ -40,9 +40,24 @@ Mark each line ✅ or ❌ (with what happened). Any ❌ is fixed before `v1.0.0`
 | D3 | Firefox (Windows or macOS) | The web: unlock, write, lock; `snowlog-portable.html` → "Store in this browser" keeps the notes after reopening (R-009) |
 | D4 | Safari (macOS) | The same as D3 |
 | D5 | Phone (iOS or Android) | The web: unlock, the daily note, write, a drawing opens |
-| D6 | macOS / Windows desktop app | It opens (macOS: right click → Open the first time); a local folder opens |
+| D6 | macOS / Windows desktop app | It opens (macOS: right click → Open the first time); notes kept inside the app are still there after quitting and reopening |
 | D7 | Claude with the MCP server | Over a clone of the notes: Settings → Assistants hides a folder, Claude can't see it; a change by Claude appears in ⋯ → Changes by assistants and can be undone |
 | D8 | Any device | Lock, unlock with the passphrase; "I forgot the passphrase" with the recovery code (on a test vault) |
+
+### Results so far (2026-12-01)
+| # | Result | Notes |
+|---|---|---|
+| D1 | ✅ | The portable file for GitHub in a Chromium browser: new vault, a note saved, only random names and ciphertext on GitHub, only `api.github.com` contacted. The note seen from another device: the owner |
+| D2 | ✅ | The link to GitHub's form filled in; a classic token refused |
+| D3 | — | Firefox: the owner |
+| D4 | — | Safari: the owner (no iOS simulator here without Xcode) |
+| D5 | — | Phone: the owner |
+| D6 | ✅ | The macOS app opens (provenance verified), in Spanish; notes kept inside the app survive quitting. It can't open folders on macOS (WebKit): its message no longer says "use Chrome or Edge" |
+| D7 | ✅ | The MCP server as a process over a test vault: a hidden folder and an `ai: false` note aren't seen, read, searched or written; Claude's change is listed and undone in the app |
+| D8 | ✅ | Covered by the e2e walkthrough "forgot the passphrase" (the recovery code on another device) |
+
+Found on the way and fixed: text left in English after unlocking (a new note's name, the calendar, dates, the edit
+button, the lock and sign-out buttons).
 
 ## Security impact
 - Lowers it: findings fixed; what can't be fixed is written down.

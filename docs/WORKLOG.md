@@ -16,6 +16,63 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Catalan removed; German, Italian, Chinese and Japanese planned
+- **Phase / issue:** P24, P25 (planned)
+- **What:** `i18n-ca.js` deleted; `ca` out of `LANGS`, `LANG_NAMES`, the dictionaries and the welcome notes; the
+  service worker's list; tests (a stored "ca" or a Catalan browser gets the next language) and the e2e language loop;
+  the drawing engine copied again from bsketch 4329523 (its templates without Catalan); ROADMAP: P24 German and
+  Italian, P25 Chinese and Japanese (replacing the Galician and Basque plan); CHANGELOG; cache `snowlog-v21`.
+- **Why:** the owner chose the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese.
+- **Rejected:** keeping Catalan, Galician and Basque (the owner's call; Galician and Basque translations kept aside).
+- **Tested:** `npm test` 207 pass, `npm run test:e2e` 18 pass.
+- **Pending:** P24, P25 after 1.0.0.
+- **Files:** public/js/{i18n,welcome,sketch-*}.js, public/js/i18n-ca.js (deleted), public/css/sketch.css, public/sw.js,
+  tests/{i18n.test.mjs,e2e/flows.e2e.mjs}, CHANGELOG.md, docs (ROADMAP, WORKLOG)
+
+## 2026-12-01 — "Català / Valencià"; Galician and Basque planned
+- **Phase / issue:** P24 (planned)
+- **What:** the language list shows Catalan as "Català / Valencià"; a test that a browser in Valencian
+  (`ca-ES-valencia`) gets Catalan; ROADMAP: P24, Galician and Basque after 1.0.0, also in bsketch.
+- **Why:** the owner wants every language of Spain; Valencian is the same language as Catalan, so one dictionary
+  serves both, named for both.
+- **Rejected:** a separate Valencian dictionary (almost 500 nearly identical strings to keep in step); removing
+  Catalan.
+- **Tested:** `tests/i18n.test.mjs`.
+- **Pending:** P24.
+- **Files:** public/js/i18n.js, tests/i18n.test.mjs, docs (ROADMAP, WORKLOG)
+
+## 2026-12-01 — Device checks D6–D8, and the desktop app's messages
+- **Phase / issue:** P02 (the owner's device checklist)
+- **What:** D6 (the macOS app from CI, provenance verified: opens in Spanish, notes inside the app survive quitting),
+  D7 (the MCP server as a process over a test vault: hidden folder and `ai: false` note not seen, read, searched or
+  written; Claude's change listed and undone) and D8 (covered by the e2e) pass; results in P02. Fixed: the ribbon's
+  lock and sign-out labels were English (`tr()`); in the desktop app, where folders can't be opened (WebKit), the
+  message no longer says "use Chrome or Edge" (`inDesktop()`); README's desktop row; the e2e language scan also looks
+  for Lock, Sign out and Forget.
+- **Why:** the owner asked the agent to run the device checks it can.
+- **Rejected:** a native folder picker for the desktop app (needs Tauri commands exposed to the page: a separate
+  decision); typing into the app in the background (macOS's web view doesn't take it; not needed for the check).
+- **Tested:** `npm test` 207 pass; e2e language tests 4 pass.
+- **Pending:** D1 seen from another device, D3–D5 (the owner).
+- **Files:** public/js/{app,i18n-*}.js, tests/e2e/flows.e2e.mjs, README.md, CHANGELOG.md, docs (P02, WORKLOG)
+
+## 2026-12-01 — Device checks D1–D2 and what was left in English
+- **Phase / issue:** P02 (the owner's device checklist)
+- **What:** D2 (the token's link filled in; a classic token refused) and D1 (the portable file for GitHub from the
+  owner's browser: a new vault, a note saved, only random names and ciphertext in the repository, only
+  `api.github.com` contacted) pass. Found and fixed: a new note's default name, the calendar's month and weekday
+  initials and day labels, the history's dates, the sorting, the edit button's label, and the names "Recovered",
+  "Board" and new drawings' were English (`app.js`: `tr()`, `Intl` with `LANG`); five languages; cache `snowlog-v20`.
+  The e2e language test now also checks the calendar's month, a new note's name and more English words.
+- **Why:** the interface must be entirely in the chosen language; the e2e scan only looked for a few English words
+  and missed text made after unlocking.
+- **Rejected:** translating `formatDate` (it formats templates' `{{date}}` as the user wrote it; `Intl` is right for
+  the interface).
+- **Tested:** `npm test` 207 pass; e2e "the interface in es/ca/fr/pt" 4 pass, and fail when the month or the name is
+  put back in English (checked).
+- **Pending:** D3–D8.
+- **Files:** public/js/{app,i18n-*}.js, public/sw.js, tests/e2e/flows.e2e.mjs, CHANGELOG.md, docs/WORKLOG.md
+
 ## 2026-12-01 — AGENTS.md and CLAUDE.md up to date
 - **Phase / issue:** — (documentation audit)
 - **What:** CLAUDE.md: `.claude/launch.json` already defines the local server, and the template's "P03" example is
