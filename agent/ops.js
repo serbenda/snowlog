@@ -303,8 +303,13 @@ export function setProperty(doc, key, value) {
   const m = text.match(/^---\n([\s\S]*?)\n?---[ \t]*(?:\n|$)/);
   const lines = m ? (m[1] ? m[1].split('\n') : []) : [];
   const body = m ? text.slice(m[0].length) : text;
-  const keyRe = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'i');
-  const at = lines.findIndex((l) => keyRe.test(l));
+  // The line "key:" (any spaces before the colon), compared as text.
+  const want = key.toLowerCase();
+  const isKey = (l) => {
+    const c = l.indexOf(':');
+    return c > 0 && l.slice(0, c).trimEnd().toLowerCase() === want && !/^\s/.test(l);
+  };
+  const at = lines.findIndex(isKey);
   let endAt = at;
   if (at !== -1) while (endAt + 1 < lines.length && /^\s+-\s|^-\s/.test(lines[endAt + 1])) endAt += 1;
   const line = value == null ? [] : [`${key}: ${yamlValue(value)}`];
