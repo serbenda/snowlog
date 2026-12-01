@@ -28,7 +28,21 @@ browsers and devices people use ([R-004](../RISKS.md)).
 - [x] axe-core: no violation on the sign-in screen and the portable file, light and dark (the unlocked app needs a
   vault: checked by the owner with P02's device tests).
 - [x] `npm test` and `npm run test:e2e` pass.
-- [ ] The owner's tests on real devices (R-004).
+- [ ] The owner's tests on real devices (R-004): the checklist below, D1–D8.
+
+## The owner's checklist on real devices
+Mark each line ✅ or ❌ (with what happened). Any ❌ is fixed before `v1.0.0`.
+
+| # | Where | What to check |
+|---|---|---|
+| D1 | Work computer, Edge or Chrome | `snowlog-portable-github.html` from disk: repository + token, unlock, write a note; it shows up at home |
+| D2 | Work computer | The token's link opens GitHub's form filled in; a classic token (`ghp_…`) is refused |
+| D3 | Firefox (Windows or macOS) | The web: unlock, write, lock; `snowlog-portable.html` → "Store in this browser" keeps the notes after reopening (R-009) |
+| D4 | Safari (macOS) | The same as D3 |
+| D5 | Phone (iOS or Android) | The web: unlock, the daily note, write, a drawing opens |
+| D6 | macOS / Windows desktop app | It opens (macOS: right click → Open the first time); a local folder opens |
+| D7 | Claude with the MCP server | Over a clone of the notes: Settings → Assistants hides a folder, Claude can't see it; a change by Claude appears in ⋯ → Changes by assistants and can be undone |
+| D8 | Any device | Lock, unlock with the passphrase; "I forgot the passphrase" with the recovery code (on a test vault) |
 
 ## Security impact
 - Lowers it: findings fixed; what can't be fixed is written down.

@@ -16,6 +16,19 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Before 1.0.0: the owner's device checklist, P18 dropped, STATE
+- **Phase / issue:** P02, P04
+- **What:** P02 gets the owner's checklist on real devices (D1–D8, including the portable file for GitHub, the token
+  and the assistants' scope); P18 (an encrypted local folder) dropped in the ROADMAP; STATE rewritten for where the
+  project stands after 2026-12-01.
+- **Why:** the owner asked what is left to close 1.0 and dropped P18 ("no quiero añadir cifrado": the portable file
+  for GitHub already covers the work computer, encrypted).
+- **Rejected:** setting the version to 1.0.0 now (a fix found by the device checks would land after it in the
+  changelog); it is one command once the checks pass.
+- **Tested:** documentation only.
+- **Pending:** the owner's checks (D1–D8), then `node scripts/set-version.mjs 1.0.0` and the release.
+- **Files:** docs (phases/P02-security-review.md, ROADMAP.md, STATE.md, WORKLOG.md)
+
 ## 2026-12-01 — set-version without a pattern built from the version
 - **Phase / issue:** P04
 - **What:** `scripts/set-version.mjs` checks whether CHANGELOG already has the version by comparing lines as text,

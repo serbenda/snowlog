@@ -7,45 +7,44 @@ Last updated: 2026-12-01
 
 ## Where we are
 - **Mode:** full
-- **Current stage:** S3 — Release (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** [P02 — Independent security review](phases/P02-security-review.md) (tests on real devices: the owner)
-- **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), the portable file, desktop builds as CI
-  artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md))
+- **Current stage:** S3 — Release (see [ROADMAP](ROADMAP.md)); S5 and S6 started
+- **Phase in progress:** [P02](phases/P02-security-review.md): the owner's checklist on real devices (D1–D8), then
+  [P04](RELEASING.md): `v1.0.0`
+- **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
+  artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
+  token only ([ADR 0011](decisions/0011-token-only-access.md))
 - **Working branch:** `development`
 
 ## Current work
-- [P02](phases/P02-security-review.md): an independent security review of the code (the agent), every finding fixed
-  with a test; tests on real Firefox, Safari, phones, macOS and Windows (the owner, [R-004](RISKS.md)).
-- The license, as bsketch's: all rights reserved, no use by AI ([ADR 0007](decisions/0007-proprietary-license.md)).
+- The owner checks P02's list on real devices. The version PR (1.0.0) waits for it; then the owner releases with
+  `~/workspace/claude/snowlog-release.sh 1.0.0`.
 
-## Recently done
-- The review after bsketch's: vault format (P05), fuzzing and a big vault (P06), CodeQL and Scorecard, the desktop build pinned (`Cargo.lock`) and attested, more e2e, accessibility of the unlocked app, help inside the app, and the interface in five languages.
-- [P06](phases/P06-fuzz-and-performance.md): fuzzing (one Kanban crash fixed) and a 5,000-note vault within budget.
-- [P05](phases/P05-vault-format.md): the vault format written down ([FORMAT.md](FORMAT.md)) and tested with a vault made by each version.
-- `main` protected (2026-11-26, `setup-repo.sh`): PR required with the six CI checks, no force-push or deletion; `development` and tags protected too.
-- [P01](phases/P01-adopt-project-template.md) closed: the template adopted, everything in English (PR #6).
-- bsketch's drawing engine after its pre-2.0 audits; Claude Code pinned by a lockfile in the dev container; Pages
-  built and deployed in separate jobs (PRs #11, #12, #15).
-- The drawing library and templates; saves in the same millisecond no longer clash (PRs #8, #9).
-- Agent and script access: an MCP server over a clone of the notes repository ([AGENT_ACCESS.md](AGENT_ACCESS.md)).
-- Tauri desktop builds for Windows, macOS and Linux, with a WebDriver smoke test (PR #6, open).
-- Faster first load (GraphQL), line merging between devices, key rotation, drawings from sketch (PR #5).
-- The day-to-day features, the portable file and the earlier three-phase plan (PR #4). Details in the CHANGELOG.
+## Recently done (2026-12-01)
+- Ready to release: SUPPORT.md, `scripts/set-version.mjs`, RELEASING.md, both portable files attested by CI, a vault
+  made by this version in the compatibility tests (PR #25).
+- A second brain (S6): what assistants can read (P20), the assistant's tools and prompts (P19), seeing and undoing
+  its changes (P21).
+- Company use (S5): any GitHub and any repository (P07), the portable file for GitHub for computers where nothing
+  can be installed (P17). P18 (an encrypted local folder) dropped.
+- Access with a personal token only: the sign-in Worker removed (ADR 0011, R-003 closed).
+- R-002: an older index, note or attachment put back in the repository is refused.
+- Earlier: vault format (P05), fuzzing (P06), CodeQL and Scorecard, five languages, help, accessibility; details in
+  the CHANGELOG.
 
 ## Next
-1. P02: the agent's part is done (PR #16); the owner tests on real devices (R-004, R-009) to close it.
-2. P03: agent access, phase 2 ([AGENT_ACCESS.md](AGENT_ACCESS.md) → Next).
-3. P04: the first release (`v1.0.0`).
-4. Next in S6: see and undo an assistant's changes (P21), related notes (P22), quick capture (P23).
+1. P02: the owner's checklist (D1–D8); every ❌ fixed.
+2. P04: `node scripts/set-version.mjs 1.0.0`, PR, release.
+3. After 1.0, one at a time: P22 related notes, P23 quick capture, then S4 (P08–P12) and S5 (P13–P16).
 
 ## Blocked / awaiting decision
-- GitHub Actions doesn't start jobs: "recent account payments have failed or your spending limit needs to be
-  increased" (owner: Settings → Billing).
+- R-005: sign the desktop apps or accept the risk (the agent recommends accepting: the portable file is the way on
+  company computers).
+- Owner's clean-up: delete the Cloudflare Worker `snowlog-auth` and the GitHub App `snowlog-serbenda`; dismiss
+  Dependabot's glib alert as tolerable.
 
 ## Open risks
-- R-001 no independent review of the encryption yet (High impact), R-002 replayed old versions, 
-  R-004 untested browsers and devices, R-005 unsigned executables, R-007 the MCP client sees what the owner shares (mitigated, P20).
-  Details in [RISKS.md](RISKS.md).
+- R-004 untested browsers and devices, R-005 unsigned executables, R-009 `file://` storage in the portable file.
+  R-007 mitigated (P20), R-003 closed (ADR 0011). Details in [RISKS.md](RISKS.md).
 
 ## How to run it
 See [SETUP.md](SETUP.md). To run and verify: see its *Daily use* and *Verify* sections.
