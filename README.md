@@ -75,7 +75,6 @@ How to start and verify it: [docs/SETUP.md](docs/SETUP.md). Publishing the site 
 ├── public/            # the site, served as is from GitHub Pages (HTML, CSS, ES modules, service worker)
 │   └── js/            # crypto, github, vault, localvault, markdown, query, editor, app… (see docs/ARCHITECTURE.md)
 ├── agent/             # MCP server and script access over a clone of the notes repository
-├── worker/            # Cloudflare Worker for the GitHub sign-in (holds the client secret)
 ├── desktop/           # desktop version (Tauri): icon, smoke test and src-tauri/
 ├── scripts/           # build-portable.mjs, update-sketch.mjs, and the template's setup, sync and check scripts
 ├── tests/             # node --test with a fake GitHub; tests/e2e: walkthroughs in Chrome over DevTools

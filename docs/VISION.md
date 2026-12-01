@@ -29,7 +29,7 @@ and paper.
 ## Differentiators
 1. End-to-end encryption with a key derived from the passphrase, which never leaves the device; GitHub only stores
    random file names and ciphertext.
-2. No server of its own: a static site, a private repository and a tiny Worker only for the sign-in.
+2. No server and no service besides GitHub: a static site, a private repository and a personal token.
 3. Works anywhere: the web (also offline, as an installable app), one portable HTML file with no network at all,
    or a desktop app; notes move between them with an encrypted backup.
 4. History, conflict merging between devices and backups come from git, without another service.
@@ -37,7 +37,8 @@ and paper.
 ## What NOT to do
 - Never upload anything in plaintext to the notes repository: no content, titles, paths or credentials.
 - Don't add a backend that stores notes or keys, analytics, telemetry or third-party scripts and styles (no CDN).
-- Don't relax the CSP or Trusted Types; the portable build keeps `connect-src 'none'`.
+- Don't relax the CSP or Trusted Types; the portable build keeps `connect-src 'none'` (its GitHub variant allows
+  only the GitHub API, [ADR 0010](decisions/0010-portable-file-for-github.md)).
 - Don't add runtime dependencies or frameworks: plain JavaScript modules, no build step for the web.
 - Don't copy another notes app's code, icons or assets, or use its name in the app.
 - Don't use `innerHTML` with note text unless it went through `markdown.js`.

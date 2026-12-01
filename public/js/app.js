@@ -24,6 +24,7 @@ import { emptyScene as emptySketch, parseScene as parseSketch, serializeScene as
 import { toSvgElement as sketchSvg } from './sketch-render.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
 import { merge3 } from './merge.js';
+import { aiScope, AI_MODES } from './aiscope.js';
 import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
@@ -162,10 +163,7 @@ function errText(e) {
     missing_note: 'This note\'s encrypted file is missing from the repository (it may have been deleted there). Nothing was changed: restore it from the note\'s history or the repository.',
     bad_vault: 'The vault file (.snowlog/vault.json) on GitHub has been changed or is damaged: Snowlog will not use it. Check the repository\'s history.',
     rolled_back: 'The vault file (.snowlog/vault.json) on GitHub is older than the one this device last opened: it may have been put back on purpose. Snowlog will not use it. Check the repository\'s history.',
-    bad_state: 'The sign-in is not valid. Try again.',
-    oauth_denied: 'You cancelled the access on GitHub.',
-    no_worker: 'The sign-in service (authWorker) is not configured.',
-    session_expired: 'The GitHub session has expired. Sign in again.',
+    session_expired: 'The access to GitHub has expired. Create a new token and paste it here.',
     vault_exists: 'There is already a vault in the repository.',
     key_changed: 'The encryption key was changed on another device. Unlock again with your passphrase.',
     pending: 'There are changes not uploaded yet. Wait until you are online and they are uploaded before changing the key.',
@@ -182,8 +180,8 @@ function errText(e) {
   if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') return tr('The browser did not give permission to use the folder.');
   if (e?.name === 'NotFoundError') return tr('The file or folder cannot be found. Was it moved or deleted outside Snowlog?');
   if (e?.name === 'QuotaExceededError') return tr('There is no space left in the browser storage.');
-  if (e?.status === 401) return tr('GitHub refused access: the session or the token has expired.');
-  if (e?.status === 403) return tr('GitHub denies permission. Check that the access includes the notes repository with write permission.');
+  if (e?.status === 401) return tr('GitHub refused the token: it has expired or was revoked. Create a new one.');
+  if (e?.status === 403) return tr('GitHub denies permission. Check that the token includes the notes repository with “Contents: read and write”.');
   if (e?.status === 404) return trf('{repo} cannot be found. Check that it exists and that you have access.', { repo: `${CONFIG.notesRepo.owner}/${CONFIG.notesRepo.repo}` });
   if (e?.status === 409) return tr('Another device saved at the same time. Try again.');
   if (e instanceof TypeError) return tr('No connection to GitHub.');
@@ -228,6 +226,11 @@ function showError(el, e) {
   el.hidden = false;
 }
 
+// The portable file without network (the other one, built with --github, can also open a vault on GitHub).
+const offlineOnly = () => CONFIG.mode === 'portable' && !CONFIG.portableGithub;
+// The portable files: no service worker, nothing to download from the sign-in screen.
+const portable = () => CONFIG.mode === 'portable';
+
 function showLogin(message) {
   const err = errorLine();
   const current = CONFIG.notesRepo;
@@ -250,36 +253,62 @@ function showLogin(message) {
     h('label', { for: 'notes-repo' }, tr('Notes repository')),
     repoInput,
     h('p', { class: 'hint', id: 'notes-repo-hint' }, tr('A private repository of yours on GitHub. Snowlog only stores encrypted files in it.')));
-  const tokenInput = h('input', { class: 'input', type: 'password', id: 'pat', autocomplete: 'off', placeholder: tr('github_pat_…') });
-  const tokenForm = h('form', { hidden: true },
-    h('div', { class: 'field' }, h('label', { for: 'pat' }, tr('Personal token (fine-grained, only the notes repository)')), tokenInput),
-    h('button', { class: 'btn primary', type: 'submit' }, tr('Continue')));
+  const token = tokenFields(() => Auth.parseRepo(repoInput.value)?.owner || current.owner);
+  repoInput.addEventListener('input', token.refreshLink);
+  const tokenForm = h('form', {}, ...token.nodes, h('button', { class: 'btn primary', type: 'submit' }, tr('Continue')));
   tokenForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    if (!tokenInput.value.trim() || !useRepo()) return;
-    S.cred = Auth.patCred(tokenInput.value);
-    tokenInput.value = '';
+    const cred = token.read(err);
+    if (!cred || !useRepo()) return;
+    S.cred = cred;
     await afterAuth(err, tokenForm.querySelector('button'));
   });
-
-  const githubBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => { if (useRepo()) Auth.startOAuth(); } }, tr('Sign in with GitHub'));
-  const oauthHint = Auth.oauthAvailable() ? null
-    : h('p', { class: 'hint' }, tr('Sign-in with GitHub is not set up yet. For now, use a personal token.'));
-  if (oauthHint) githubBtn.disabled = true;
-
   lockScreen(
     h('h1', {}, tr('Your encrypted notebook')),
-    h('p', {}, message || tr('Sign in with your GitHub account to open your notes.')),
+    h('p', {}, message || tr('Open your encrypted notes on GitHub with a personal token. Snowlog only talks to GitHub: no other service.')),
     repoField,
-    githubBtn,
-    oauthHint,
-    h('div', { class: 'lock-links' },
-      h('button', { class: 'link-btn', type: 'button', onclick: () => { tokenForm.hidden = false; tokenInput.focus(); } }, tr('Use a personal token')),
-      h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub')),
-      h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version'))),
     tokenForm,
+    h('div', { class: 'lock-links' },
+      h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub')),
+      portable() ? null : h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version')),
+      portable() ? null : h('a', { class: 'link-btn', href: 'snowlog-portable-github.html', download: 'snowlog-portable-github.html' }, tr('Download the portable version for GitHub (for computers where nothing can be installed)'))),
     err,
   );
+}
+
+const inYear = () => isoDate(new Date(Date.now() + Auth.TOKEN_DAYS * 86400000));
+
+// The token's fields: the link to create it on GitHub (filled in), the token and its expiry date (for a reminder).
+// read() returns the credentials, or null after showing why not.
+function tokenFields(ownerOf, { expires } = {}) {
+  const link = h('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', href: Auth.tokenUrl(ownerOf()) }, tr('1. Create the token on GitHub'));
+  const refreshLink = () => link.setAttribute('href', Auth.tokenUrl(ownerOf()));
+  const input = h('input', { class: 'input', type: 'password', id: 'pat', autocomplete: 'off', spellcheck: 'false', placeholder: tr('github_pat_…') });
+  const date = h('input', { class: 'input', type: 'date', id: 'pat-expires', value: expires || inYear() });
+  const nodes = [
+    h('div', { class: 'field' }, link,
+      h('p', { class: 'hint' }, tr('On GitHub, under “Repository access”, choose “Only select repositories” and pick your notes repository. The rest (one year, “Contents: read and write”) is already filled in.'))),
+    h('div', { class: 'field' }, h('label', { for: 'pat' }, tr('2. Paste the token')), input),
+    h('div', { class: 'field' }, h('label', { for: 'pat-expires' }, tr('It expires on')), date,
+      h('p', { class: 'hint' }, tr('Snowlog reminds you before then. Change it if you chose another date on GitHub.'))),
+  ];
+  const read = (err) => {
+    const t = input.value.trim();
+    if (!t) {
+      showError(err, tr('Paste the token you created on GitHub.'));
+      input.focus();
+      return null;
+    }
+    if (Auth.tokenKind(t) === 'classic') {
+      showError(err, tr('That is a classic token, which opens every repository of yours. Create a fine-grained one, limited to the notes repository.'));
+      input.focus();
+      return null;
+    }
+    const d = parseIsoDate(date.value);
+    input.value = '';
+    return Auth.patCred(t, d ? d.getTime() + 86399000 : null);
+  };
+  return { nodes, read, refreshLink };
 }
 
 // ---------------------------------------------------------------------------
@@ -341,7 +370,7 @@ async function showLocalStart(message) {
       h('p', {}, tr('This browser does not let you pick folders on disk (only Chrome and Edge do). Notes are stored inside the browser, on this computer, and are still here the next time you open this file.')),
       inside,
       h('p', { class: 'hint' }, tr('To take them elsewhere or keep a copy, use “Backup (.zip)” in the ⋯ menu. If you clear the browser data, the notes are cleared too.')),
-      CONFIG.mode === 'portable' ? null
+      offlineOnly() ? null
         : h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Back to signing in with GitHub'))),
       err,
     );
@@ -351,7 +380,7 @@ async function showLocalStart(message) {
     lockScreen(
       h('h1', {}, tr('Open Snowlog with Chrome or Edge')),
       h('p', {}, tr('This browser cannot store notes from a file opened from disk. Open snowlog-portable.html with Google Chrome or Microsoft Edge (right click → Open with).')),
-      CONFIG.mode === 'portable' ? null
+      offlineOnly() ? null
         : h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Back to signing in with GitHub'))),
     );
     return;
@@ -396,7 +425,7 @@ async function showLocalStart(message) {
     canPickFolder() ? pick : null,
     browserOk ? browser : inside,
     h('p', { class: 'hint' }, tr('No internet and nothing to install. Notes are not encrypted: they are protected by your computer account.')),
-    CONFIG.mode === 'portable' ? null
+    offlineOnly() ? null
       : h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Back to signing in with GitHub'))),
     err,
   );
@@ -608,26 +637,60 @@ async function afterAuth(errEl, button) {
 function makeRepo() {
   return new GitHubRepo(
     CONFIG.notesRepo,
-    async () => {
-      if (Auth.needsRefresh(S.cred) && Auth.canRefresh(S.cred)) await renewToken();
-      return S.cred.token;
-    },
-    async () => {
-      if (!Auth.canRefresh(S.cred)) return false;
-      try {
-        await renewToken();
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    async () => S.cred.token,
+    // GitHub refused the token while the vault is open: ask for a new one and try again.
+    async () => (S.dek && S.vault ? changeToken(tr('GitHub refused the token: it has expired or was revoked. Create a new one.')) : false),
     CONFIG.github,
   );
 }
 
-async function renewToken() {
-  S.cred = await Auth.refresh(S.cred);
-  if (S.dek) await Auth.saveCred(S.dek, S.cred);
+// Replaces the token while the vault is open (it expired, or the owner renews it before). True if replaced.
+let tokenAsk = null;
+function changeToken(reason = '') {
+  tokenAsk ??= (async () => {
+    const cred = await modal((close) => {
+      const err = errorLine();
+      const f = tokenFields(() => CONFIG.notesRepo.owner);
+      const form = h('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Change the GitHub token') },
+        h('h2', {}, tr('Change the GitHub token')),
+        reason ? h('p', {}, reason) : null,
+        ...f.nodes, err,
+        h('div', { class: 'modal-actions' },
+          h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Cancel')),
+          h('button', { class: 'btn primary', type: 'submit' }, tr('Save'))));
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const next = f.read(err);
+        if (!next) return;
+        // It must open this repository before it replaces the one that works.
+        const probe = new GitHubRepo(CONFIG.notesRepo, async () => next.token, null, CONFIG.github);
+        try {
+          await probe.check();
+        } catch (e) {
+          showError(err, e);
+          return;
+        }
+        close(next);
+      });
+      return form;
+    });
+    if (!cred) return false;
+    S.cred = cred;
+    if (S.dek) await Auth.saveCred(S.dek, S.cred);
+    notice(tr('Token saved on this device, encrypted.'));
+    return true;
+  })().finally(() => { tokenAsk = null; });
+  return tokenAsk;
+}
+
+// A reminder some days before the token's date.
+function tokenReminder() {
+  const left = Auth.daysLeft(S.cred);
+  if (left == null || left > 14) return;
+  let text = tr('Your GitHub token has probably expired. Renew it in ⋯ → Change the GitHub token.');
+  if (left === 0) text = tr('Your GitHub token expires today. Renew it in ⋯ → Change the GitHub token.');
+  if (left > 0) text = trn(left, 'Your GitHub token expires tomorrow. Renew it in ⋯ → Change the GitHub token.', 'Your GitHub token expires in {n} days. Renew it in ⋯ → Change the GitHub token.');
+  notice(text, 'error');
 }
 
 function passField(id, label, autocomplete = 'current-password') {
@@ -724,19 +787,12 @@ async function afterUnlock(fresh, pass = null) {
       S.dek = null;
       return showLogin(tr('This device\'s session has expired. Sign in again.'));
     }
-    S.repo = makeRepo();
-    if (Auth.needsRefresh(S.cred)) {
-      try {
-        await renewToken();
-      } catch (e) {
-        // Offline, it still opens with what is stored on this device; the token is refreshed when back online.
-        if (!(e instanceof TypeError)) {
-          S.dek = null;
-          S.cred = null;
-          return showLogin(errText(e));
-        }
-      }
+    if (Auth.credExpired(S.cred)) {
+      S.dek = null;
+      S.cred = null;
+      return showLogin(errText(new Error('session_expired')));
     }
+    S.repo = makeRepo();
     // Updates the local copy of vault.json in case it changed on another device.
     try {
       const remote = await Vault.fetchVaultFile(S.repo);
@@ -892,7 +948,7 @@ async function lock(message = '') {
     const text = id ? $('editor').value : null;
     const vault = S.vault;
     const done = await Promise.race([
-      saveNow().then(() => true, () => true),
+      saveNow().then(() => vault.settle?.()).then(() => true, () => true),
       new Promise((r) => setTimeout(() => r(false), LOCK_SAVE_WAIT)),
     ]);
     // Not saved in time: the text waits, encrypted, in this device's outbox, and goes up after the next unlock.
@@ -972,6 +1028,7 @@ async function enterApp() {
   }
   renderTree();
   setTimeout(backupReminder, 4000);
+  if (!S.local) setTimeout(tokenReminder, 1500);
   // The full index (for queries and backlinks) loads in the background.
   ensureIndex().then(() => {
     refreshBacklinks();
@@ -2812,6 +2869,7 @@ function commands() {
     ['restore', tr('Import a backup (.snowlog or .zip)'), '', () => $('backup-input').click()],
     !S.local && ['export', tr('Export unencrypted (.zip)'), '', () => exportZip()],
     !S.local && ['security', tr('Passphrase and recovery'), '', () => securityModal()],
+    !S.local && ['key', tr('Change the GitHub token'), '', () => changeToken()],
     ['lock', S.local ? tr('Close folder') : tr('Lock'), '', () => lock()],
   ];
   return list.filter(Boolean).map(([id, label, keys, run]) => ({ id, label, keys, run }));
@@ -2974,6 +3032,17 @@ async function settingsModal() {
       ...[['auto', 'Automatic (the system\'s)'], ['light', 'Light'], ['dark', 'Dark']]
         .map(([v, l]) => h('option', { value: v, selected: v === theme }, tr(l))));
     themeSel.addEventListener('change', () => applyTheme(themeSel.value));
+    // Assistants (AI): what the agent server on this computer may hand them (aiscope.js).
+    const ai = aiScope(S.vault.getSettings());
+    const aiMode = h('select', { class: 'input', id: 'st-ai-mode', 'aria-describedby': 'st-ai-hint' },
+      ...[['all', 'Every note, except in the folders below'], ['only', 'Only the notes in the folders below'], ['none', 'None']]
+        .map(([v, l]) => h('option', { value: v, selected: v === ai.mode }, tr(l))));
+    const aiFolders = h('textarea', { class: 'input', id: 'st-ai-folders', rows: '3', spellcheck: 'false', placeholder: tr('One folder per line') });
+    aiFolders.value = ai.folders.join('\n');
+    const aiFoldersField = h('div', { class: 'field' }, h('label', { for: 'st-ai-folders' }, tr('Folders')), aiFolders);
+    const syncAi = () => { aiFoldersField.hidden = aiMode.value === 'none'; };
+    aiMode.addEventListener('change', syncAi);
+    syncAi();
     const langSel = h('select', { class: 'input', id: 'st-lang' },
       h('option', { value: 'auto', selected: lang === 'auto' }, tr('Automatic (the browser\'s)')),
       ...LANGS.map((l) => h('option', { value: l, selected: l === lang, lang: l }, LANG_NAMES[l])));
@@ -2986,6 +3055,10 @@ async function settingsModal() {
       h('label', { class: 'check', for: 'st-open' }, openDaily, tr('Open today\'s note on start')),
       h('h3', {}, tr('Folders')), fTpls, fAtt,
       h('h3', {}, tr('Security and backups')), S.local ? null : fLock, fBk,
+      S.local ? null : h('h3', {}, tr('Assistants (AI)')),
+      S.local ? null : h('div', { class: 'field' }, h('label', { for: 'st-ai-mode' }, tr('What assistants can read')), aiMode),
+      S.local ? null : aiFoldersField,
+      S.local ? null : h('p', { class: 'field-hint', id: 'st-ai-hint' }, tr('Assistants (Claude and others) only reach your notes through Snowlog\'s agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.')),
       h('h3', {}, tr('This device')), h('div', { class: 'field' }, h('label', { for: 'st-theme' }, tr('Theme')), themeSel),
       h('div', { class: 'field' }, h('label', { for: 'st-lang' }, tr('Language')), langSel),
       h('p', { class: 'field-hint' }, S.local ? tr('Settings are stored in the folder (.snowlog/settings.json).') : tr('Settings are stored encrypted in your vault and apply on all your devices. The theme and the language are for this device only.')),
@@ -3000,6 +3073,10 @@ async function settingsModal() {
       const bkDays = Math.round(Number(iBk.value));
       if (!S.local && !(lockMin >= 1 && lockMin <= 240)) return showError(err, tr('The lock must be between 1 and 240 minutes.'));
       if (!(bkDays >= 0 && bkDays <= 365)) return showError(err, tr('The reminder must be between 0 and 365 days.'));
+      const aiList = [...new Set(aiFolders.value.split('\n').map(clean).filter(Boolean))];
+      if (aiMode.value === 'only' && !aiList.length) return showError(err, tr('Write at least one folder that assistants can read, or choose “None”.'));
+      const aiSetting = AI_MODES.includes(aiMode.value) && !(aiMode.value === 'all' && !aiList.length)
+        ? { mode: aiMode.value, folders: aiMode.value === 'none' ? [] : aiList } : undefined;
       close({
         theme: themeSel.value,
         lang: langSel.value,
@@ -3012,6 +3089,7 @@ async function settingsModal() {
           openDailyOnStart: openDaily.checked,
           ...(S.local ? {} : { lockAfterMinutes: lockMin }),
           backupReminderDays: bkDays,
+          ...(S.local ? {} : { ai: aiSetting }),
         },
       });
     });
@@ -3025,8 +3103,9 @@ async function settingsModal() {
   if (result.lang !== lang) {
     try { localStorage.setItem('snowlog.lang', result.lang); langChanged = true; } catch { /* no storage */ }
   }
-  // Only what differs from the defaults is stored.
-  const changed = Object.fromEntries(Object.entries(result.settings).filter(([k, v]) => v !== DEFAULTS[k]));
+  // Only what differs from the defaults is stored; what this form doesn't show (bookmarks) is kept.
+  const others = Object.fromEntries(Object.entries(S.vault.getSettings()).filter(([k]) => !(k in result.settings)));
+  const changed = { ...others, ...Object.fromEntries(Object.entries(result.settings).filter(([k, v]) => v !== undefined && v !== DEFAULTS[k])) };
   const before = JSON.stringify(S.vault.getSettings());
   if (JSON.stringify(changed) !== before) {
     try {
@@ -3740,7 +3819,7 @@ function noteMenu(x, y) {
   items.push(['import', tr('Import a backup (.snowlog or .zip)…'), () => $('backup-input').click()]);
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
-  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()]);
+  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['key', tr('Change the GitHub token…'), () => changeToken()]);
   if (S.current) items.push(null, ['trash', 'Delete note', () => deleteNote(S.current), 'danger']);
   items.push(null,
     ['lock', S.local ? tr('Close folder') : tr('Lock'), () => lock()],
@@ -3949,20 +4028,13 @@ async function boot() {
   registerServiceWorker();
   setupUi();
   trackActivity();
-  if (CONFIG.mode === 'portable') {
+  if (offlineOnly()) {
     showLocalStart();
     return undefined;
   }
   CONFIG.notesRepo = Auth.chosenRepo();
-  try {
-    const cred = await Auth.finishOAuth();
-    if (cred) {
-      S.cred = cred;
-      return afterAuth(null, null);
-    }
-  } catch (e) {
-    return showLogin(errText(e));
-  }
+  // Coming back from the sign-in with GitHub that existed before (?code=…): the address is cleaned up.
+  if (/[?&](code|state|error)=/.test(location.search)) history.replaceState(null, '', `${location.origin}${location.pathname}`);
   const cached = Auth.cachedVault();
   if (cached) showUnlock(cached);
   else showLogin();

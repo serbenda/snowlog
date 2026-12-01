@@ -16,6 +16,92 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — AGENTS.md: no client secret any more
+- **Phase / issue:** [ADR 0011](decisions/0011-token-only-access.md)
+- **What:** `AGENTS.md`'s rule on secrets no longer mentions the Worker's client secret: access to GitHub is each
+  person's own token, stored encrypted on their device (committed by the owner: it is a guardrail file).
+- **Why:** the Worker and the GitHub App were removed; the rule pointed at something that no longer exists.
+- **Rejected:** deleting the rule (no secrets in the code still applies).
+- **Tested:** documentation only; `npm test` unchanged.
+- **Pending:** nothing.
+- **Files:** AGENTS.md, docs/WORKLOG.md
+
+## 2026-12-01 — Access with a personal token only (the Worker removed)
+- **Phase / issue:** [ADR 0011](decisions/0011-token-only-access.md); closes R-003
+- **What:** `auth.js` without OAuth (`tokenUrl`, `tokenKind`, `patCred` with an expiry date, `daysLeft`,
+  `credExpired`); `app.js`: one sign-in screen (repository, the link to GitHub's form filled in, the token, its
+  date), `changeToken()` (menu, palette, and when GitHub answers 401 while the vault is open; the new token is checked
+  against the repository first), `tokenReminder()`; `worker/` and `tests/worker.test.mjs` deleted; `config.js` without
+  `githubClientId`/`authWorker`; CSP `connect-src` only the GitHub API; `configure-site.mjs` without `--worker` and
+  `--client-id`; docs (DEPLOYMENT, SETUP, ARCHITECTURE, THREAT_MODEL, SELF_HOSTING, VISION, AGENTS, RISKS).
+- **Why:** the owner wants no dependency besides GitHub; the Worker was a Cloudflare service with a secret, and
+  `workers.dev` is blocked on some company networks.
+- **Rejected:** keeping the Worker on the owner's domain with PKCE (still a dependency); the device flow (GitHub's
+  endpoints don't allow calls from a page; maybe later for the desktop app).
+- **Tested:** unit tests for the link, the kinds of token, the days left and old sessions; e2e "the token" (link
+  follows the owner, classic refused, reminder, renewing from the palette); `npm test` 203 pass, e2e 18 pass.
+- **Pending:** the owner deletes the Worker in Cloudflare and the GitHub App.
+- **Files:** public/js/{auth,app,config,i18n-*}.js, public/index.html, scripts/configure-site.mjs, worker/ (deleted),
+  tests/{enterprise,csp,build}.test.mjs, tests/worker.test.mjs (deleted), tests/e2e/flows.e2e.mjs, docs, CHANGELOG.md
+
+## 2026-12-01 — set_property without a RegExp built from the key
+- **Phase / issue:** [P19](phases/P19-assistant-tools.md)
+- **What:** `agent/ops.js` → `setProperty()` finds the `key:` line by comparing text instead of building a `RegExp`
+  from the property name.
+- **Why:** Semgrep (SAST in CI) blocks a RegExp made from a value (possible ReDoS). The key was already validated
+  by `PROP_KEY_RE`, so there was no real risk, but comparing text is simpler and needs no escaping.
+- **Rejected:** a `nosemgrep` comment (the rule is right in general; the text comparison removes the need).
+- **Tested:** `tests/agent.test.mjs` (the property cases, including keys with spaces and other cases), 21 pass.
+- **Pending:** nothing.
+- **Files:** agent/ops.js, docs/WORKLOG.md
+
+## 2026-12-01 — P19: the assistant as the vault's helper
+- **Phase / issue:** [P19](phases/P19-assistant-tools.md) (stage S6; replaces P03)
+- **What:** new tools in `agent/ops.js` and `agent/mcp.js` (`assistant_guide`, `edit_section`, `set_property`,
+  `list_tasks`, `toggle_task`, `move_note`, `archive_note`, `query`, `vault_health`, `recent_changes`); section and
+  property helpers (`replaceSection`, `setProperty`); MCP prompts; server instructions; settings `inboxFolder`,
+  `archiveFolder`, `assistantNote`; `Session.hold()` so the idle lock waits for an operation in progress.
+- **Why:** Snowlog as the owner's second brain: the assistant has to garden the vault, not only read and append.
+- **Rejected:** a delete tool (archive keeps everything); leaving links in hidden notes broken when moving (the
+  server rewrites them without showing them); a CLI (any MCP client or `agent/ops.js` does it).
+- **Tested:** `tests/agent.test.mjs` (sections and properties in place, tasks, move with links in hidden notes,
+  archive, queries, health, recent changes, the guide, prompts); the idle-lock race found by the lock test.
+- **Pending:** P21 (see and undo an assistant's changes), P22, P23.
+- **Files:** agent/{ops,mcp,session}.js, public/js/config.js, tests/agent.test.mjs, docs (AGENT_ACCESS, ROADMAP, P19),
+  CHANGELOG.md
+
+## 2026-12-01 — P20: what assistants can read
+- **Phase / issue:** [P20](phases/P20-ai-scope.md), new stage S6 (a second brain)
+- **What:** `public/js/aiscope.js` (`all` / `only` / `none` plus folders, and `ai: false` in a note);
+  `agent/ops.js` → `shared()` used by every tool, `not_shared` for writes outside, `vault_status` → `access`;
+  `agent/session.js` → `allNotes(keep)` doesn't decrypt notes in hidden folders; Settings → Assistants (AI) in
+  `app.js` with five languages; saving the settings keeps keys the form doesn't show; `Vault.apply()` tracks writes in
+  flight and `settle()` lets the lock wait for them; cache `snowlog-v16`.
+- **Why:** the owner wants Snowlog as a second brain with AI, choosing which parts an assistant may read.
+- **Rejected:** enforcing it in the MCP client (the assistant side can't be trusted); a separate key per shared
+  folder (much more cryptography for the same result, since the agent server already holds the key); in-app AI.
+- **Tested:** `tests/aiscope.test.mjs`, a new agent test across the three modes and `ai: false`, an e2e flow for the
+  setting (saved, survives locking, keeps bookmarks); `npm test` 206 pass, e2e 17 pass.
+- **Pending:** P19 (the assistant's new tools), P21–P23.
+- **Files:** public/js/{aiscope,app,vault,i18n-*}.js, public/sw.js, agent/{ops,session}.js, tests/{aiscope,agent}.test.mjs,
+  tests/e2e/flows.e2e.mjs, docs (AGENT_ACCESS, RISKS, STATE, ROADMAP, P20), CHANGELOG.md
+
+## 2026-12-01 — P17: the portable file for GitHub
+- **Phase / issue:** [P17](phases/P17-portable-github.md), [ADR 0010](decisions/0010-portable-file-for-github.md)
+- **What:** `scripts/build-portable.mjs --github` builds `snowlog-portable-github.html` (`CONFIG.portableGithub`,
+  CSP `connect-src` only the GitHub API); `app.js` → `offlineOnly()` / `portable()`: the token form and the repository
+  field from disk, no "Sign in with GitHub"; `auth.oauthAvailable()` false in portable files; the online sign-in links
+  both files; `sw.js` leaves both alone. PORTABLE.md, threat model, VISION's CSP rule.
+- **Why:** the owner can't install anything on the company computer; the portable file kept notes in plaintext on
+  that computer and apart from the vault on GitHub.
+- **Rejected:** letting the offline file connect (breaks its promise); an encrypted local folder first (doesn't keep
+  home and work in step; planned as P18).
+- **Tested:** `tests/build.test.mjs` (CSP, identical apart from the switch), an e2e flow from `file://` with a token;
+  the real API's CORS for origin `null` checked with preflights (REST and GraphQL answer `*`).
+- **Pending:** `.github/workflows/ci.yml` and `pages.yml` must build the new file (owner commits them).
+- **Files:** scripts/build-portable.mjs, public/js/{app,auth,i18n-*}.js, public/sw.js, tests/build.test.mjs,
+  tests/e2e/flows.e2e.mjs, docs (PORTABLE, THREAT_MODEL, VISION, ROADMAP, ADR 0010, P17), CHANGELOG.md
+
 ## 2026-12-01 — P07: any GitHub and any repository
 - **Phase / issue:** [P07](phases/P07-any-github.md), stages S4 and S5 ([ADR 0009](decisions/0009-company-use-and-desktop-parity.md))
 - **What:** `config.github` (web, API, GraphQL addresses) used by `github.js`, the sign-in and the Worker

@@ -10,7 +10,23 @@ and versions follow [SemVer](https://semver.org/).
   only goes up, and each note and attachment has its file's fingerprint in it. A device refuses an index older than
   the one it saw, and a file that isn't the version the index expects (R-002).
 
+### Changed
+- **Access to GitHub is a personal token only: no sign-in service.** "Sign in with GitHub" and its Cloudflare Worker
+  are gone; Snowlog talks only to GitHub. The sign-in screen opens GitHub's form already filled in (one year,
+  *Contents: read and write*), refuses classic tokens, and Snowlog reminds you two weeks before the token expires;
+  ⋯ → **Change the GitHub token…** renews it, checking the new one first ([ADR 0011](docs/decisions/0011-token-only-access.md)).
+
 ### Added
+- **The assistant as the vault's helper** (agent server): edit a section or a property, list and tick tasks, move or
+  archive a note with its links rewritten, run queries, find orphan notes and broken links, recent changes, the
+  owner's **Assistant** note of instructions, and ready-made prompts (process the inbox, weekly review, distill a
+  note, connect ideas).
+- **What AI assistants can read** (Settings → Assistants): every note except some folders, only some folders, or
+  nothing; a note with `ai: false` in its properties is never shown. The agent server enforces it in every tool and
+  no tool can change it ([AGENT_ACCESS.md](docs/AGENT_ACCESS.md)).
+- **The portable file for GitHub** (`snowlog-portable-github.html`): for computers where nothing can be installed.
+  The same single file, opened from disk, opens the encrypted vault on GitHub with a personal token; it connects
+  only to the GitHub API. The offline portable file doesn't change ([PORTABLE.md](docs/PORTABLE.md)).
 - **Any GitHub and any repository:** each person types their own notes repository at sign-in (remembered on the
   device; switching forgets what the device kept for the previous vault). A company can run its own copy against
   GitHub Enterprise Cloud or Server with `node scripts/configure-site.mjs`, which sets the addresses and the CSP
@@ -23,6 +39,9 @@ and versions follow [SemVer](https://semver.org/).
   code, offline, links and tasks, backups) and every keyboard shortcut.
 
 ### Fixed
+- The agent server's idle lock no longer fires in the middle of a long operation.
+- Locking right after saving the settings no longer shows the previous settings when unlocking: the lock waits for
+  every write in flight.
 - Accessibility (axe-core on the unlocked app): the calendar is a labelled group of day buttons instead of an
   incomplete ARIA grid; the switcher and palette lists have a name; dialogs keep the form's own role; faint text meets
   4.5:1 contrast; the app has a level-one heading.

@@ -69,6 +69,17 @@ export class Session {
     return vault;
   }
 
+  // Runs an operation; the idle lock waits for it to finish.
+  async hold(fn) {
+    this.busy = (this.busy || 0) + 1;
+    try {
+      return await fn();
+    } finally {
+      this.busy -= 1;
+      if (this.vault) this.touch();
+    }
+  }
+
   lock(reason = 'manual') {
     this.vault = null; // the DEK and the decrypted notes are left without references
     this.parsed.clear();
@@ -82,7 +93,8 @@ export class Session {
   touch() {
     if (this.timer) clearTimeout(this.timer);
     if (!this.lockAfterMs) return;
-    this.timer = setTimeout(() => this.lock('idle'), this.lockAfterMs);
+    // Never in the middle of an operation: it waits for it to end and counts from there.
+    this.timer = setTimeout(() => (this.busy ? this.touch() : this.lock('idle')), this.lockAfterMs);
     this.timer.unref?.();
   }
 
@@ -120,10 +132,11 @@ export class Session {
     return workspaceSettings(CONFIG.workspace, this.vault?.getSettings() || {}, this.vault?.index);
   }
 
-  // Every note, decrypted and parsed (for search and for links).
-  async allNotes() {
+  // Every note, decrypted and parsed (for search and for links). `keep(meta)` leaves notes out before they are
+  // decrypted (the assistants' scope by folder).
+  async allNotes(keep = () => true) {
     const v = await this.open();
-    const metas = v.notes();
+    const metas = v.notes().filter(keep);
     await v.prefetch(metas.map((n) => n.id));
     const out = [];
     for (const m of metas) {
@@ -135,7 +148,9 @@ export class Session {
       }
       out.push(p);
     }
-    for (const id of [...this.parsed.keys()]) if (!v.index.notes[id]) this.parsed.delete(id);
+    // Nothing decrypted stays in memory for notes that are gone or left out.
+    const kept = new Set(metas.map((m) => m.id));
+    for (const id of [...this.parsed.keys()]) if (!kept.has(id)) this.parsed.delete(id);
     return out;
   }
 }

@@ -52,7 +52,6 @@ const PASS = 'a test passphrase';
 
 async function newVault(page) {
   await page.goto(base);
-  await page.click('button.link-btn', 'Use a personal token');
   await page.fill('#pat', 'github_pat_test');
   await page.click('button', 'Continue');
   await page.waitFor('!!document.querySelector("#p1")');
@@ -187,7 +186,6 @@ test('rotating the key on one device: the other asks for the passphrase and does
   // A second device with the note open.
   const b = await browser.newPage({ intercept: fake.fetch });
   await b.goto(base);
-  await b.click('button.link-btn', 'Use a personal token');
   await b.fill('#pat', 'github_pat_test');
   await b.click('button', 'Continue');
   await unlock(b);
@@ -230,7 +228,6 @@ test('rotating the key on one device: the other asks for the passphrase and does
 async function otherDevice(fake) {
   const b = await browser.newPage({ intercept: fake.fetch });
   await b.goto(base);
-  await b.click('button.link-btn', 'Use a personal token');
   await b.fill('#pat', 'github_pat_test');
   await b.click('button', 'Continue');
   await b.waitFor('!!document.querySelector("#pp")');
@@ -241,7 +238,6 @@ test('forgot the passphrase: the recovery code sets a new one, on another device
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const a = await browser.newPage({ intercept: fake.fetch });
   await a.goto(base);
-  await a.click('button.link-btn', 'Use a personal token');
   await a.fill('#pat', 'github_pat_test');
   await a.click('button', 'Continue');
   await a.waitFor('!!document.querySelector("#p1")');
@@ -426,8 +422,7 @@ test('another notes repository, typed at sign-in, is used and remembered', { ski
   try {
     await page.goto(base);
     await page.waitFor('document.getElementById("notes-repo")?.value === "serbenda/snowlog-notes"');
-    await page.click('button.link-btn', 'Use a personal token');
-    await page.fill('#notes-repo', 'acme');
+      await page.fill('#notes-repo', 'acme');
     await page.fill('#pat', 'github_pat_test');
     await page.click('button', 'Continue');
     await page.waitFor('/owner\\/name/.test(document.querySelector(".error-text")?.textContent || "")');
@@ -450,4 +445,130 @@ test('another notes repository, typed at sign-in, is used and remembered', { ski
     await page.eval('localStorage.clear()').catch(() => {});
     await page.close();
   }
+});
+
+test('portable file for GitHub: from disk, a personal token opens the encrypted vault; it only talks to the GitHub API', { skip, timeout: 120000 }, async () => {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/build-portable.mjs'), '--github'], { stdio: 'ignore' });
+  const file = join(ROOT, 'dist/snowlog-portable-github.html');
+  const fake = createFakeGitHub({ owner: 'acme', repo: 'work-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  try {
+    await page.goto(`file://${file}`);
+    // Tokens only: no "Sign in with GitHub" (GitHub can't send anyone back to a file on disk).
+    await page.waitFor('!!document.querySelector("#pat") && !document.querySelector("#pat").closest("form").hidden');
+    assert.equal(await page.eval('[...document.querySelectorAll("button")].some((b) => b.textContent === "Sign in with GitHub")'), false);
+    await page.fill('#notes-repo', 'acme/work-notes');
+    await page.fill('#pat', 'github_pat_test');
+    await page.click('button', 'Continue');
+    await page.waitFor('!!document.querySelector("#p1")');
+    await page.fill('#p1', PASS);
+    await page.fill('#p2', PASS);
+    await page.click('button', 'Create encrypted vault');
+    await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+    await page.click('#saved');
+    await page.click('button', 'Enter Snowlog');
+    await page.waitFor('!document.querySelector("#note").hidden');
+    await page.press('N', { ctrl: true });
+    await page.press('Enter');
+    await page.type('meeting at work');
+    await page.press('S', { ctrl: true });
+    await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+    assert.ok(fake.files().has('.snowlog/vault.json'));
+    for (const [path, content] of fake.files()) assert.ok(!path.includes('meeting') && !content.includes('meeting at work'), `${path} in plaintext`);
+    // Opened again from disk, it asks for the passphrase and reads the note back.
+    await page.goto(`file://${file}`);
+    await unlock(page);
+    assert.deepEqual(page.requests.filter((u) => !/^(file|data|blob):/.test(u) && !u.startsWith('https://api.github.com/')), [], 'only the GitHub API');
+    assert.deepEqual(realErrors(page), []);
+  } finally {
+    await page.eval('localStorage.clear()').catch(() => {});
+    await page.close();
+  }
+});
+
+test('settings: what assistants can read is saved, and saving keeps the bookmarks', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  const noteMenu = async () => {
+    await page.eval(`(() => { const r = document.querySelector('.tree-row[data-note]'); const b = r.getBoundingClientRect();
+      r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: b.left + 5, clientY: b.top + 5 })); })()`);
+    await page.waitFor('[...document.querySelectorAll("button")].some((b) => /bookmarks/.test(b.textContent))');
+  };
+  // A bookmark, from the note's menu in the tree.
+  await noteMenu();
+  await page.click('button', 'Add to bookmarks');
+  await page.waitFor('!!document.querySelector("#bookmark-list .bookmark-row")');
+  const openSettings = async () => {
+    await page.click('.ribbon [data-action=settings]');
+    await page.waitFor('!!document.getElementById("st-ai-mode") && !!document.getElementById("st-ai-folders")');
+  };
+  // Fixed snippets: no value is pasted into code that runs in the page.
+  const SET_MODE = {
+    only: `(() => { const m = document.getElementById('st-ai-mode'); m.value = 'only'; m.dispatchEvent(new Event('change')); })()`,
+    none: `(() => { const m = document.getElementById('st-ai-mode'); m.value = 'none'; m.dispatchEvent(new Event('change')); })()`,
+  };
+  const setMode = (v) => page.eval(SET_MODE[v]);
+  await openSettings();
+  assert.equal(await page.eval('document.getElementById("st-ai-mode").value'), 'all');
+  await setMode('only');
+  await page.click('button', 'Save');
+  await page.waitFor('/at least one folder/.test(document.querySelector("#modal-root .error-text")?.textContent || "")');
+  await page.fill('#st-ai-folders', 'Projects\n/Work/Shared/\nProjects');
+  await page.click('button', 'Save');
+  await page.waitFor('!document.querySelector("#modal-root").childElementCount');
+  // After locking and opening again: the choice is there, and the bookmark too.
+  await page.click('.ribbon [data-action=lock]');
+  await unlock(page);
+  await openSettings();
+  await page.waitFor('document.getElementById("st-ai-mode").value === "only"');
+  assert.equal(await page.eval('document.getElementById("st-ai-folders").value'), 'Projects\nWork/Shared');
+  await setMode('none');
+  assert.equal(await page.eval('document.getElementById("st-ai-folders").closest(".field").hidden'), true);
+  await page.press('Escape');
+  await page.waitFor('!document.querySelector("#modal-root").childElementCount');
+  await noteMenu();
+  assert.equal(await page.eval('[...document.querySelectorAll("button")].some((b) => b.textContent === "Remove from bookmarks")'), true, 'saving the settings kept the bookmark');
+  await page.press('Escape');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
+test('the token: GitHub\'s form filled in, classic tokens refused, a reminder before it expires, and changing it', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.waitFor('!!document.getElementById("pat")');
+  const href = () => page.eval('document.querySelector("a[target=_blank]").href');
+  assert.match(await href(), /^https:\/\/github\.com\/settings\/personal-access-tokens\/new\?.*target_name=serbenda.*contents=write/);
+  await page.fill('#notes-repo', 'acme/notes');
+  assert.match(await href(), /target_name=acme&/, 'the link follows the repository owner');
+  await page.fill('#notes-repo', 'serbenda/snowlog-notes');
+  await page.fill('#pat', 'ghp_classic');
+  await page.click('button', 'Continue');
+  await page.waitFor('/classic token/.test(document.querySelector(".error-text")?.textContent || "")');
+  // A fine-grained token that expires in 5 days: once inside, the reminder.
+  await page.fill('#pat', 'github_pat_test');
+  await page.eval(`(() => { const d = new Date(Date.now() + 5 * 86400000); document.getElementById('pat-expires').value = d.toISOString().slice(0, 10); })()`);
+  await page.click('button', 'Continue');
+  await page.waitFor('!!document.querySelector("#p1")');
+  await page.fill('#p1', PASS);
+  await page.fill('#p2', PASS);
+  await page.click('button', 'Create encrypted vault');
+  await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+  await page.click('#saved');
+  await page.click('button', 'Enter Snowlog');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /expires in 5 days/.test(n.textContent))', 10000);
+  // Renewing it from the palette: the new one is checked against the repository before it replaces the old one.
+  await page.click('.ribbon [data-action=palette]');
+  await page.waitFor('!!document.querySelector("#modal-root input")');
+  await page.fill('#modal-root input', 'GitHub token');
+  await page.press('Enter');
+  await page.waitFor('!!document.querySelector("#modal-root #pat")');
+  await page.fill('#pat', 'github_pat_renewed');
+  await page.click('#modal-root button', 'Save');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /Token saved/.test(n.textContent))');
+  assert.deepEqual(realErrors(page), []);
+  await page.eval('localStorage.clear()');
+  await page.close();
 });

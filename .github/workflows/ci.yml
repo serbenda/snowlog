@@ -340,11 +340,15 @@ jobs:
           CHROME_BIN: /usr/bin/google-chrome
 
       - name: Portable version
-        run: node scripts/build-portable.mjs
+        run: |
+          node scripts/build-portable.mjs
+          node scripts/build-portable.mjs --github
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: snowlog-portable
-          path: dist/snowlog-portable.html
+          path: |
+            dist/snowlog-portable.html
+            dist/snowlog-portable-github.html
           if-no-files-found: error
           retention-days: 30

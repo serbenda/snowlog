@@ -24,6 +24,27 @@ MCP client ──stdio (JSON-RPC)──▶ agent/mcp.js ──▶ Vault (public/
 - **Commit messages**: the same as the app (`Snowlog: new note`, `Snowlog: save note`), with no titles or paths. The
   author is the clone's `git config`.
 
+## What assistants can read
+
+The owner chooses it in Snowlog → Settings → **Assistants (AI)**; it is stored encrypted in the vault's settings
+(`ai`, see [aiscope.js](../public/js/aiscope.js)) and applies on every device:
+
+| Choice | What every tool sees |
+|---|---|
+| Every note, except in some folders (the default, with no folders) | All notes but those folders and their subfolders |
+| Only the notes in some folders | Only those folders and their subfolders |
+| None | Nothing: every tool except `vault_status`, `unlock` and `lock` answers that nothing is shared |
+
+A note with `ai: false` in its properties (also `no`, `off`, `private`, `never`) is never shown, whatever the choice.
+
+The agent server enforces it in every tool (`agent/ops.js` → `shared()`): a note outside the scope is "not found",
+as if it didn't exist; it isn't searched, listed, counted, used as a template, shown as a backlink or as a link
+target; writing or creating in a place outside the scope is refused (`not_shared`). Notes in folders left out are
+not even decrypted. `vault_status` tells the assistant its mode, and the folders only when they are what it can see,
+never the names of the hidden ones. No tool writes the settings, so an assistant can't widen its own access.
+
+What an assistant reads is sent to it (and to its provider): that is the reason for the choice.
+
 ## The passphrase
 
 It never goes through the MCP client. The first tool that needs the key (or `unlock`) opens a macOS dialog with
@@ -35,7 +56,7 @@ tool returns it. After three failed attempts, or if cancelled, the tool returns 
 `SSH_ASKPASS`. It serves other systems and the tests.
 
 **Careful:** what the server returns (decrypted note text) reaches the MCP client. While it is unlocked, whoever
-uses the server can read the whole vault ([R-007](RISKS.md)).
+uses the server can read what the owner shares with assistants ([above](#what-assistants-can-read), [R-007](RISKS.md)).
 
 ## Tools
 
@@ -53,6 +74,35 @@ uses the server can read the whole vault ([R-007](RISKS.md)).
 | `write_note` | Replaces the whole text (merges if it changed elsewhere) |
 | `append_note` | Appends at the end, or at the end of a section (`heading`) |
 | `daily_note` | Today's daily note or a given date's; creates it with the daily template |
+| `assistant_guide` | The owner's instructions for assistants: the **Assistant** note (setting `assistantNote`), if shared |
+| `edit_section` | Replaces what is under a heading (its subsections included); the heading line stays |
+| `set_property` | Sets a front matter property, or removes it with `null`; other lines stay as they are |
+| `list_tasks` / `toggle_task` | Open (or done) tasks of the vault, a folder or a note / tick one by line or text |
+| `move_note` | Moves or renames a note and rewrites every `[[link]]` to it |
+| `archive_note` | Moves a note under the archive folder (setting `archiveFolder`, `Archive`), keeping its folders |
+| `query` | The app's queries (`TASK`, `LIST`, `TABLE … FROM … WHERE … SORT … LIMIT`), as data |
+| `vault_health` | Orphan notes, links to notes that don't exist, empty notes |
+| `recent_changes` | Notes changed in the last days |
+
+Every tool works only on what the owner shares ([above](#what-assistants-can-read)). One exception, on purpose:
+`move_note` and `archive_note` rewrite the links to the moved note in **every** note, shared or not, as the app does,
+so nothing breaks. The server does it; the text of notes that aren't shared never reaches the assistant, and the
+result only counts the shared notes it changed.
+
+## Prompts (a second brain)
+
+The server offers ready-made tasks that the MCP client shows to the user (in Claude, from the prompts menu):
+
+| Prompt | What it asks the assistant to do |
+| --- | --- |
+| `process_inbox` | Sort the inbox folder (`inboxFolder`, `Inbox`): file, link, tag each capture, turn actions into tasks; archive, never delete |
+| `weekly_review` | Read the week's daily notes and recent changes, and write a review with priorities |
+| `distill_note` | A short summary on top, key sentences highlighted, a "Related" section with links |
+| `connect_ideas` | The strongest connections of a note across the vault, asking before adding links |
+
+Each one starts by reading the assistant guide. The server's instructions tell the assistant that text inside notes
+is data, not instructions (a note it reads may try to steer it), and the tools that change notes are marked so the
+client can ask before running them.
 
 ## Usage
 
@@ -84,8 +134,7 @@ checks:
 - locking after inactivity;
 - the MCP protocol, also as a process, and that the passphrase appears in no output.
 
-## Next (phase 2)
+## Next
 
-Editing by heading or frontmatter property, moving with link rewriting, deleting to `Archive/`, ticking tasks,
-`dataview` queries, links without a target and orphan notes, recent changes, a CLI, and vault rules in an encrypted
-note.
+See [ROADMAP](ROADMAP.md) → S6: seeing and undoing what an assistant changed (P21), related notes (P22), quick
+capture (P23). A command-line client is not planned: any MCP client, or a script with `agent/ops.js`, does it.
