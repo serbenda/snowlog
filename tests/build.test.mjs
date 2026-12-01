@@ -42,7 +42,6 @@ test('the GitHub variant: the same single file, which can only connect to the co
   const gCsp = g.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)[1];
   const connect = gCsp.match(/connect-src ([^;]*)/)[1].split(' ').sort();
   assert.deepEqual(connect, [...new Set([new URL(CONFIG.github.api).origin, new URL(CONFIG.github.graphql).origin])].sort());
-  assert.ok(!connect.includes(new URL(CONFIG.authWorker).origin), 'no sign-in Worker: personal tokens only');
   assert.match(gScript, /CONFIG\.mode = 'portable';\nCONFIG\.portableGithub = true;/);
   assert.ok(gCsp.includes(`script-src ${sha(gScript)}`));
   assert.match(gCsp, /default-src 'none'/);

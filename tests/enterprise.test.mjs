@@ -28,20 +28,16 @@ test('the three addresses of github.com, GitHub Enterprise Cloud and GitHub Ente
 test('configure-site sets config.js and the CSP together, and the result passes the CSP rule', async () => {
   const configJs = readFileSync(new URL('../public/js/config.js', import.meta.url), 'utf8');
   const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  const out = configure({ configJs, indexHtml }, { github: 'https://git.acme.example', worker: 'https://auth.acme.example/x', clientId: 'Iv23abc', repo: 'acme/alice-notes' });
+  const out = configure({ configJs, indexHtml }, { github: 'https://git.acme.example', repo: 'acme/alice-notes' });
   assert.match(out.configJs, /web: 'https:\/\/git\.acme\.example',\n\s*api: 'https:\/\/git\.acme\.example\/api\/v3',\n\s*graphql: 'https:\/\/git\.acme\.example\/api\/graphql'/);
-  assert.match(out.configJs, /authWorker: 'https:\/\/auth\.acme\.example'/);
-  assert.match(out.configJs, /githubClientId: 'Iv23abc'/);
   assert.match(out.configJs, /notesRepo: \{ owner: 'acme', repo: 'alice-notes', branch: 'main' \}/);
-  assert.match(out.indexHtml, /connect-src https:\/\/git\.acme\.example https:\/\/auth\.acme\.example;/);
+  assert.match(out.indexHtml, /connect-src https:\/\/git\.acme\.example;/);
   // Only connect-src changes in the HTML; everything else in the CSP stays as strict.
   assert.equal(out.indexHtml.replace(/connect-src [^;]*;/, ''), indexHtml.replace(/connect-src [^;]*;/, ''));
-  // Personal tokens only: no Worker in the CSP.
-  const pat = configure({ configJs, indexHtml }, { github: 'https://acme.ghe.com', worker: '', clientId: '' });
-  assert.match(pat.indexHtml, /connect-src https:\/\/api\.acme\.ghe\.com;/);
+  const cloud = configure({ configJs, indexHtml }, { github: 'https://acme.ghe.com' });
+  assert.match(cloud.indexHtml, /connect-src https:\/\/api\.acme\.ghe\.com;/);
   assert.throws(() => configure({ configJs, indexHtml }, { github: 'https://github.com', repo: 'acme/../x' }));
-  assert.throws(() => configure({ configJs, indexHtml }, { github: 'https://github.com', worker: 'http://auth.acme.example' }));
-  assert.throws(() => configure({ configJs, indexHtml }, { github: 'https://github.com', clientId: "x' + alert(1) + '" }));
+  assert.throws(() => configure({ configJs, indexHtml }, { github: 'https://github.com', repo: "x' + alert(1) + '/y" }));
   // Run on the files as they are, it changes nothing.
   const same = configure({ configJs, indexHtml }, { github: CONFIG.github.web });
   assert.equal(same.configJs, configJs);
@@ -97,4 +93,27 @@ test('another repository: the device forgets what belonged to the previous vault
   store.set('snowlog.repo', 'acme/alice-notes');
   Auth.chooseRepo(def);
   assert.equal(store.has('snowlog.repo'), false);
+});
+
+test('the token: GitHub\'s form filled in, its kind, and the reminder', () => {
+  const u = new URL(Auth.tokenUrl('acme'));
+  assert.equal(`${u.origin}${u.pathname}`, `${CONFIG.github.web}/settings/personal-access-tokens/new`);
+  assert.equal(u.searchParams.get('target_name'), 'acme');
+  assert.equal(u.searchParams.get('contents'), 'write');
+  assert.equal(u.searchParams.get('expires_in'), '366');
+  assert.equal(u.searchParams.get('name'), 'Snowlog');
+  assert.equal(Auth.tokenKind('github_pat_11AB'), 'fine');
+  assert.equal(Auth.tokenKind('ghp_abc'), 'classic');
+  const now = Date.UTC(2026, 11, 1);
+  const cred = Auth.patCred('  github_pat_x  ', now + 10 * 86400000);
+  assert.deepEqual(cred, { type: 'pat', token: 'github_pat_x', expiresAt: now + 10 * 86400000 });
+  assert.equal(Auth.daysLeft(cred, now), 10);
+  assert.equal(Auth.daysLeft(cred, now + 10 * 86400000 - 1000), 0, 'its last day');
+  assert.equal(Auth.daysLeft(cred, now + 11 * 86400000), -1);
+  assert.equal(Auth.daysLeft(Auth.patCred('t'), now), null);
+  // A token's date only reminds; a session of the old sign-in with GitHub stops when it expires.
+  assert.equal(Auth.credExpired(Auth.patCred('t', now - 86400000 * 30), now), false);
+  assert.equal(Auth.credExpired({ type: 'oauth', token: 'ghu', expiresAt: now - 1 }, now), true);
+  assert.equal(Auth.credExpired({ type: 'oauth', token: 'ghu', expiresAt: now + 1000 }, now), false);
+  assert.equal(Auth.credExpired(null, now), true);
 });

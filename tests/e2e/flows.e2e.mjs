@@ -52,7 +52,6 @@ const PASS = 'a test passphrase';
 
 async function newVault(page) {
   await page.goto(base);
-  await page.click('button.link-btn', 'Use a personal token');
   await page.fill('#pat', 'github_pat_test');
   await page.click('button', 'Continue');
   await page.waitFor('!!document.querySelector("#p1")');
@@ -187,7 +186,6 @@ test('rotating the key on one device: the other asks for the passphrase and does
   // A second device with the note open.
   const b = await browser.newPage({ intercept: fake.fetch });
   await b.goto(base);
-  await b.click('button.link-btn', 'Use a personal token');
   await b.fill('#pat', 'github_pat_test');
   await b.click('button', 'Continue');
   await unlock(b);
@@ -230,7 +228,6 @@ test('rotating the key on one device: the other asks for the passphrase and does
 async function otherDevice(fake) {
   const b = await browser.newPage({ intercept: fake.fetch });
   await b.goto(base);
-  await b.click('button.link-btn', 'Use a personal token');
   await b.fill('#pat', 'github_pat_test');
   await b.click('button', 'Continue');
   await b.waitFor('!!document.querySelector("#pp")');
@@ -241,7 +238,6 @@ test('forgot the passphrase: the recovery code sets a new one, on another device
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const a = await browser.newPage({ intercept: fake.fetch });
   await a.goto(base);
-  await a.click('button.link-btn', 'Use a personal token');
   await a.fill('#pat', 'github_pat_test');
   await a.click('button', 'Continue');
   await a.waitFor('!!document.querySelector("#p1")');
@@ -426,8 +422,7 @@ test('another notes repository, typed at sign-in, is used and remembered', { ski
   try {
     await page.goto(base);
     await page.waitFor('document.getElementById("notes-repo")?.value === "serbenda/snowlog-notes"');
-    await page.click('button.link-btn', 'Use a personal token');
-    await page.fill('#notes-repo', 'acme');
+      await page.fill('#notes-repo', 'acme');
     await page.fill('#pat', 'github_pat_test');
     await page.click('button', 'Continue');
     await page.waitFor('/owner\\/name/.test(document.querySelector(".error-text")?.textContent || "")');
@@ -536,5 +531,44 @@ test('settings: what assistants can read is saved, and saving keeps the bookmark
   assert.equal(await page.eval('[...document.querySelectorAll("button")].some((b) => b.textContent === "Remove from bookmarks")'), true, 'saving the settings kept the bookmark');
   await page.press('Escape');
   assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
+test('the token: GitHub\'s form filled in, classic tokens refused, a reminder before it expires, and changing it', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.waitFor('!!document.getElementById("pat")');
+  const href = () => page.eval('document.querySelector("a[target=_blank]").href');
+  assert.match(await href(), /^https:\/\/github\.com\/settings\/personal-access-tokens\/new\?.*target_name=serbenda.*contents=write/);
+  await page.fill('#notes-repo', 'acme/notes');
+  assert.match(await href(), /target_name=acme&/, 'the link follows the repository owner');
+  await page.fill('#notes-repo', 'serbenda/snowlog-notes');
+  await page.fill('#pat', 'ghp_classic');
+  await page.click('button', 'Continue');
+  await page.waitFor('/classic token/.test(document.querySelector(".error-text")?.textContent || "")');
+  // A fine-grained token that expires in 5 days: once inside, the reminder.
+  await page.fill('#pat', 'github_pat_test');
+  await page.eval(`(() => { const d = new Date(Date.now() + 5 * 86400000); document.getElementById('pat-expires').value = d.toISOString().slice(0, 10); })()`);
+  await page.click('button', 'Continue');
+  await page.waitFor('!!document.querySelector("#p1")');
+  await page.fill('#p1', PASS);
+  await page.fill('#p2', PASS);
+  await page.click('button', 'Create encrypted vault');
+  await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+  await page.click('#saved');
+  await page.click('button', 'Enter Snowlog');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /expires in 5 days/.test(n.textContent))', 10000);
+  // Renewing it from the palette: the new one is checked against the repository before it replaces the old one.
+  await page.click('.ribbon [data-action=palette]');
+  await page.waitFor('!!document.querySelector("#modal-root input")');
+  await page.fill('#modal-root input', 'GitHub token');
+  await page.press('Enter');
+  await page.waitFor('!!document.querySelector("#modal-root #pat")');
+  await page.fill('#pat', 'github_pat_renewed');
+  await page.click('#modal-root button', 'Save');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /Token saved/.test(n.textContent))');
+  assert.deepEqual(realErrors(page), []);
+  await page.eval('localStorage.clear()');
   await page.close();
 });

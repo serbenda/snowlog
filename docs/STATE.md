@@ -36,14 +36,14 @@ Last updated: 2026-11-26
 1. P02: the agent's part is done (PR #16); the owner tests on real devices (R-004, R-009) to close it.
 2. P03: agent access, phase 2 ([AGENT_ACCESS.md](AGENT_ACCESS.md) → Next).
 3. P04: the first release (`v1.0.0`).
-4. Ideas for later: PKCE in the sign-in ([R-003](RISKS.md)) and a signed index to detect replayed versions ([R-002](RISKS.md)).
+4. Next in S6: see and undo an assistant's changes (P21), related notes (P22), quick capture (P23).
 
 ## Blocked / awaiting decision
 - GitHub Actions doesn't start jobs: "recent account payments have failed or your spending limit needs to be
   increased" (owner: Settings → Billing).
 
 ## Open risks
-- R-001 no independent review of the encryption yet (High impact), R-002 replayed old versions, R-003 no PKCE,
+- R-001 no independent review of the encryption yet (High impact), R-002 replayed old versions, 
   R-004 untested browsers and devices, R-005 unsigned executables, R-007 the MCP client sees what the owner shares (mitigated, P20).
   Details in [RISKS.md](RISKS.md).
 

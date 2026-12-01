@@ -20,8 +20,8 @@ test('the online CSP is strict', () => {
   assert.ok(!html.includes('unsafe-'), 'no unsafe-inline or unsafe-eval');
 });
 
-test('it only connects to the configured GitHub and Worker, nothing else', () => {
-  const allowed = [...new Set([new URL(CONFIG.github.api).origin, new URL(CONFIG.github.graphql).origin, new URL(CONFIG.authWorker).origin])];
+test('it only connects to the configured GitHub, nothing else: no sign-in service', () => {
+  const allowed = [...new Set([new URL(CONFIG.github.api).origin, new URL(CONFIG.github.graphql).origin])];
   assert.deepEqual(csp['connect-src'].sort(), allowed.sort());
   assert.ok(!csp['connect-src'].some((s) => s.includes('*')), 'no wildcards');
 });

@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Access with a personal token only (the Worker removed)
+- **Phase / issue:** [ADR 0011](decisions/0011-token-only-access.md); closes R-003
+- **What:** `auth.js` without OAuth (`tokenUrl`, `tokenKind`, `patCred` with an expiry date, `daysLeft`,
+  `credExpired`); `app.js`: one sign-in screen (repository, the link to GitHub's form filled in, the token, its
+  date), `changeToken()` (menu, palette, and when GitHub answers 401 while the vault is open; the new token is checked
+  against the repository first), `tokenReminder()`; `worker/` and `tests/worker.test.mjs` deleted; `config.js` without
+  `githubClientId`/`authWorker`; CSP `connect-src` only the GitHub API; `configure-site.mjs` without `--worker` and
+  `--client-id`; docs (DEPLOYMENT, SETUP, ARCHITECTURE, THREAT_MODEL, SELF_HOSTING, VISION, AGENTS, RISKS).
+- **Why:** the owner wants no dependency besides GitHub; the Worker was a Cloudflare service with a secret, and
+  `workers.dev` is blocked on some company networks.
+- **Rejected:** keeping the Worker on the owner's domain with PKCE (still a dependency); the device flow (GitHub's
+  endpoints don't allow calls from a page; maybe later for the desktop app).
+- **Tested:** unit tests for the link, the kinds of token, the days left and old sessions; e2e "the token" (link
+  follows the owner, classic refused, reminder, renewing from the palette); `npm test` 203 pass, e2e 18 pass.
+- **Pending:** the owner deletes the Worker in Cloudflare and the GitHub App.
+- **Files:** public/js/{auth,app,config,i18n-*}.js, public/index.html, scripts/configure-site.mjs, worker/ (deleted),
+  tests/{enterprise,csp,build}.test.mjs, tests/worker.test.mjs (deleted), tests/e2e/flows.e2e.mjs, docs, CHANGELOG.md
+
 ## 2026-12-01 — set_property without a RegExp built from the key
 - **Phase / issue:** [P19](phases/P19-assistant-tools.md)
 - **What:** `agent/ops.js` → `setProperty()` finds the `key:` line by comparing text instead of building a `RegExp`

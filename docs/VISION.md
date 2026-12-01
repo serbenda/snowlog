@@ -29,7 +29,7 @@ and paper.
 ## Differentiators
 1. End-to-end encryption with a key derived from the passphrase, which never leaves the device; GitHub only stores
    random file names and ciphertext.
-2. No server of its own: a static site, a private repository and a tiny Worker only for the sign-in.
+2. No server and no service besides GitHub: a static site, a private repository and a personal token.
 3. Works anywhere: the web (also offline, as an installable app), one portable HTML file with no network at all,
    or a desktop app; notes move between them with an encrypted backup.
 4. History, conflict merging between devices and backups come from git, without another service.

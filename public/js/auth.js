@@ -14,73 +14,47 @@ const LS_EPOCH = 'snowlog.epoch';
 const LS_SEQ = 'snowlog.seq';
 // The notes repository this device uses, when it isn't the configured one ("owner/name").
 const LS_REPO = 'snowlog.repo';
-const SS_STATE = 'snowlog.oauthState';
+// Access to GitHub is a fine-grained personal token, limited to the notes repository: no sign-in service, no
+// server (ADR 0011). It is kept on the device encrypted with the vault's key (saveCred).
 
-export const oauthAvailable = () => CONFIG.mode !== 'portable' && Boolean(CONFIG.githubClientId && CONFIG.authWorker);
-
-export const redirectUri = () => `${location.origin}${location.pathname}`;
-
-export function startOAuth() {
-  const state = C.randomId(16);
-  sessionStorage.setItem(SS_STATE, state);
-  const url = new URL('/login/oauth/authorize', CONFIG.github?.web || 'https://github.com');
-  url.searchParams.set('client_id', CONFIG.githubClientId);
-  url.searchParams.set('redirect_uri', redirectUri());
-  url.searchParams.set('state', state);
-  location.assign(url.toString());
+// GitHub's form for a new fine-grained token, filled in as far as GitHub allows: name, owner, one year and
+// "Contents: read and write". The repository itself has to be picked by hand ("Only select repositories").
+export function tokenUrl(owner) {
+  const u = new URL('/settings/personal-access-tokens/new', CONFIG.github?.web || 'https://github.com');
+  u.searchParams.set('name', 'Snowlog');
+  u.searchParams.set('description', 'Snowlog: encrypted notes. Only the notes repository, Contents read and write.');
+  if (owner) u.searchParams.set('target_name', owner);
+  u.searchParams.set('expires_in', String(TOKEN_DAYS));
+  u.searchParams.set('contents', 'write');
+  return u.href;
 }
 
-// When coming back from GitHub with ?code=…, exchanges it for a token. Otherwise returns null.
-export async function finishOAuth() {
-  const params = new URLSearchParams(location.search);
-  const code = params.get('code');
-  const state = params.get('state');
-  if (!code && !params.get('error')) return null;
-  history.replaceState(null, '', redirectUri());
-  const expected = sessionStorage.getItem(SS_STATE);
-  sessionStorage.removeItem(SS_STATE);
-  if (params.get('error')) throw new Error('oauth_denied');
-  if (!expected || expected !== state) throw new Error('bad_state');
-  return toCred(await workerPost('/token', { code, redirect_uri: redirectUri() }));
+export const TOKEN_DAYS = 366;
+
+// What kind of token it is, from its prefix: fine-grained, classic (every repository) or something else.
+export function tokenKind(token) {
+  const t = String(token ?? '').trim();
+  if (t.startsWith('github_pat_')) return 'fine';
+  if (t.startsWith('ghp_')) return 'classic';
+  return 'other';
 }
 
-function toCred(d) {
-  const now = Date.now();
-  return {
-    type: 'oauth',
-    token: d.access_token,
-    expiresAt: d.expires_in ? now + Number(d.expires_in) * 1000 : null,
-    refreshToken: d.refresh_token || null,
-    refreshExpiresAt: d.refresh_token_expires_in ? now + Number(d.refresh_token_expires_in) * 1000 : null,
-  };
+// expiresAt: when the owner says the token expires (GitHub doesn't tell the browser), as a timestamp or null.
+export const patCred = (token, expiresAt = null) => ({ type: 'pat', token: token.trim(), expiresAt: Number.isFinite(expiresAt) ? expiresAt : null });
+
+// Whole days left before the token expires (0 on its last day, negative once expired), or null if unknown.
+export function daysLeft(cred, now = Date.now()) {
+  if (!cred?.expiresAt) return null;
+  return Math.floor((cred.expiresAt - now) / 86400000);
 }
 
-async function workerPost(path, body) {
-  if (!CONFIG.authWorker) throw new Error('no_worker');
-  const res = await fetch(`${CONFIG.authWorker}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error || !data.access_token) throw new Error(data.error || 'auth_failed');
-  return data;
+// Credentials that can't be used any more: none, or a session from the old sign-in with GitHub once it expired (that
+// sign-in was removed, so it can't be renewed). A token's date is only for the reminder: GitHub has the last word.
+export function credExpired(cred, now = Date.now()) {
+  if (!cred?.token) return true;
+  if (cred.type === 'pat') return false;
+  return !cred.expiresAt || now > cred.expiresAt;
 }
-
-export const canRefresh = (cred) => cred?.type === 'oauth'
-  && Boolean(cred.refreshToken)
-  && (!cred.refreshExpiresAt || Date.now() < cred.refreshExpiresAt);
-
-export const needsRefresh = (cred) => cred?.type === 'oauth'
-  && Boolean(cred.expiresAt)
-  && Date.now() > cred.expiresAt - 5 * 60 * 1000;
-
-export async function refresh(cred) {
-  if (!canRefresh(cred)) throw new Error('session_expired');
-  return toCred(await workerPost('/refresh', { refresh_token: cred.refreshToken }));
-}
-
-export const patCred = (token) => ({ type: 'pat', token: token.trim() });
 
 // --- The notes repository ---
 

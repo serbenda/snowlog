@@ -14,8 +14,7 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 | Note content, titles, folder names, attachments and drawings | The owner's private notes | Yes |
 | The data key (DEK) and the passphrase | Whoever has them reads everything | Yes |
 | The recovery code | Can set a new passphrase | Yes |
-| GitHub credentials (OAuth token or personal token) | Write access to the notes repository | Yes |
-| The GitHub App client secret | Lets anyone complete the sign-in as the app | Yes (only in the Worker) |
+| The GitHub token (fine-grained, the notes repository only) | Write access to the notes repository | Yes (stored encrypted with the data key) |
 | Integrity of the code that is served | Malicious code would see the decrypted notes | Yes |
 
 ## Who could attack (actors)
@@ -31,8 +30,6 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 |---|---|---|---|
 | Notes repository files (`vault.json`, `index.enc`, `n/`, `a/`, `keyring.enc`) | Anyone with access to the repository | Ciphertext and the wrapped keys | GitHub token; content authenticated by AES-GCM with the id as AAD |
 | Note text and imports (folder import, `.snowlog`/`.zip` backups, `.excalidraw`/`.sketch`) | The owner, or whoever wrote the file | Markdown, JSON, images, PDFs | No (treated as untrusted) |
-| OAuth redirect (`?code=…&state=…`) | Anyone who sends a link | A code and a state | `state` checked against `sessionStorage` |
-| The Worker (`/token`, `/refresh`) | The internet | A code or a refresh token | Only the configured origin (CORS) |
 | GitHub API responses | GitHub | JSON | HTTPS |
 | MCP server (stdio) | The local MCP client | Tool calls | Local process; the passphrase only through a system dialog |
 
@@ -45,7 +42,7 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 | A stolen device reveals notes or tokens | Device storage | Everything stored is encrypted with the DEK; open folder names encrypted; the DEK only in memory; lock after 10 minutes | Review of what stays on the device (below) |
 | XSS from note content | Note text, imports | `markdown.js` escapes before formatting; CSP without `unsafe-inline`/`unsafe-eval`; Trusted Types policy `snowlog`; only `http(s)`, `mailto` and anchors | `markdown.test.mjs`, `csp.test.mjs`, e2e "safe reading" |
 | Executable attachments | Attachments | Only images and PDFs (no SVG or HTML); images as `data:`, PDFs as `blob:` with `application/pdf` | `vault.test.mjs` (`bad_type`) |
-| Exfiltration after an XSS | CSP | `connect-src` only GitHub and the configured Worker (no wildcards); portable `connect-src 'none'`; the portable file for GitHub only the GitHub API. Limit: CSP can't restrict by path, so injected script could still write to the attacker's own repository or gist through `api.github.com`; what stops it is that no XSS reaches the page (escaping, Trusted Types; a 150,000-case fuzz of the renderer in P02 found none) | `csp.test.mjs`, `build.test.mjs` |
+| Exfiltration after an XSS | CSP | `connect-src` only the GitHub API (no wildcards, no sign-in service); portable `connect-src 'none'`; the portable file for GitHub only the GitHub API. Limit: CSP can't restrict by path, so injected script could still write to the attacker's own repository or gist through `api.github.com`; what stops it is that no XSS reaches the page (escaping, Trusted Types; a 150,000-case fuzz of the renderer in P02 found none) | `csp.test.mjs`, `build.test.mjs` |
 | A hostile or ordinary note freezes the reader | Note text, imports | Every line that starts a code fence is taken by the same rule; every turn of the renderer uses up at least one line (P02, F3) | `markdown.test.mjs` "fences … never hang" |
 | A note's file deleted in the repository looks like an empty note | Repository files | A note the index lists without its file is an error (`missing_note`), not empty text (P02, F4) | `vault.test.mjs` |
 | A stalled save keeps the key in memory after the auto-lock | Network | Locking waits at most 15 s for a save in progress; the text then waits encrypted in the outbox (P02, F5) | Code review (`lock()` in `app.js`) |
@@ -55,7 +52,7 @@ Last reviewed: 2026-11-17 (first written as an internal review on 2026-11-13; an
 | An earlier `vault.json` put back in the repository (after a rotation or a passphrase change) | Repository files | Each key slot carries a seal: the vault's epoch encrypted with that slot's key, raised by every key or passphrase change. The device remembers the highest epoch it has opened and refuses a lower one (or the same one with another key); key changes refuse a `vault.json` that changed since this device opened it (P02, F2) | `crypto.test.mjs` "epochs: …" |
 | An older index, note or attachment put back in the repository (replay) | Repository files | The index carries a sequence raised by every write; a device refuses a lower one than it has seen. Each note and attachment has its encrypted file's SHA-256 in the index for its current version; a file that doesn't match is refused (`note_replaced`, `file_replaced`) | `vault.test.mjs` "replays: …" |
 | A known passphrase or key keeps opening new notes | Key compromise | "Change the encryption key" re-encrypts everything with a new DEK and renews the recovery code | `vault.test.mjs`, e2e |
-| Leaked secrets | Code, history | No secrets in the code; the client secret only as a Worker secret | Gitleaks pre-commit and CI |
+| Leaked secrets | Code, history | No secrets in the code (there is no client secret: access is each person's token) | Gitleaks pre-commit and CI |
 | Vulnerable dependency | Supply chain | No runtime dependencies; actions pinned to a SHA; Dependabot with cooldown | Dependencies job (OSV), Dependabot |
 | The MCP client learns the passphrase | MCP server | The passphrase only via a system dialog (or `SNOWLOG_ASKPASS`), never in arguments, environment, files or errors | `agent.test.mjs` |
 
@@ -90,8 +87,9 @@ tags, notices, open dialogs, breadcrumbs, the tab title and the attachments' `bl
 - **Old versions after a key rotation:** they stay in git history encrypted with the old key; whoever has the old
   passphrase and repository access could read those (not new ones). Removing them means rewriting the repository
   history, outside the app.
-- **Sign-in without PKCE:** uses `state` but not PKCE; low severity because the code only works with the client
-  secret, which stays in the Worker ([R-003](RISKS.md)).
+- **A token pasted by hand:** it lives in the browser encrypted with the data key; a classic token (every
+  repository) is refused, but GitHub doesn't tell the browser a fine-grained token's scope or expiry, so the owner's
+  choices on GitHub's form count ([ADR 0011](decisions/0011-token-only-access.md)).
 - **Metadata visible on GitHub:** number of files, approximate sizes and commit times.
 - **A compromised browser or extensions with access to the page:** they can read what is on screen.
 - **The portable and local versions do not encrypt:** notes are plain `.md` files protected by the computer account,

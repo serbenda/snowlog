@@ -10,6 +10,12 @@ and versions follow [SemVer](https://semver.org/).
   only goes up, and each note and attachment has its file's fingerprint in it. A device refuses an index older than
   the one it saw, and a file that isn't the version the index expects (R-002).
 
+### Changed
+- **Access to GitHub is a personal token only: no sign-in service.** "Sign in with GitHub" and its Cloudflare Worker
+  are gone; Snowlog talks only to GitHub. The sign-in screen opens GitHub's form already filled in (one year,
+  *Contents: read and write*), refuses classic tokens, and Snowlog reminds you two weeks before the token expires;
+  ⋯ → **Change the GitHub token…** renews it, checking the new one first ([ADR 0011](docs/decisions/0011-token-only-access.md)).
+
 ### Added
 - **The assistant as the vault's helper** (agent server): edit a section or a property, list and tick tasks, move or
   archive a note with its links rewritten, run queries, find orphan notes and broken links, recent changes, the

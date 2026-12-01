@@ -1,7 +1,7 @@
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
-// Snowlog configuration. Nothing here is secret:
-// the GitHub App client secret lives only in the Worker.
+// Snowlog configuration. Nothing here is secret. Access to GitHub is a personal token typed by each person
+// (ADR 0011): there is no sign-in service.
 export const CONFIG = {
   // 'online': encrypted notes on GitHub. 'portable': the single-file build (set by the bundler).
   mode: 'online',
@@ -19,13 +19,6 @@ export const CONFIG = {
     api: 'https://api.github.com',
     graphql: 'https://api.github.com/graphql',
   },
-
-  // GitHub App client ID (starts with "Iv"). Empty = personal token sign-in only.
-  githubClientId: 'Iv23li5tmgS4GIWdO2HH',
-
-  // URL of the Cloudflare Worker that completes the sign-in, without a trailing slash.
-  // Example: 'https://snowlog-auth.serbenda.workers.dev'
-  authWorker: 'https://snowlog-auth.serbenda.workers.dev',
 
   // Day-to-day organization: a dashboard note and a daily note.
   // These are the defaults: each vault can change them in "Settings" inside the app.

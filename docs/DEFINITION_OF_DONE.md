@@ -40,13 +40,12 @@ work + worklog → /close-phase (1–5) → /prepare-pr (1–6, three reviewers)
 - [ ] Accessible: real buttons, `aria-label` on icon-only ones, sufficient contrast, keyboard navigable.
 - [ ] If the interface changes: tried on desktop and mobile, in light and dark themes, with no console errors.
 - [ ] Note text reaches the page only through `markdown.js` (or `editor.js`/`query.js`), and every `innerHTML` through the `snowlog` Trusted Types policy.
-- [ ] The CSP in `index.html` is not relaxed: no external scripts or styles (no CDN), no `unsafe-inline`/`unsafe-eval`; `connect-src` only GitHub and the configured Worker.
+- [ ] The CSP in `index.html` is not relaxed: no external scripts or styles (no CDN), no `unsafe-inline`/`unsafe-eval`; `connect-src` only the GitHub API.
 - [ ] Nothing in plaintext in the notes repository: content, titles, paths and credentials go through `crypto.js` (the vault and agent tests check it). A new file type is encrypted with its id as AAD.
 - [ ] The key and the passphrase only in memory: never in `localStorage`, logs or errors.
 - [ ] New tests for any change to `crypto.js`, `vault.js`, `localvault.js` or `markdown.js`.
 - [ ] The portable file still builds with `connect-src 'none'` and hashes, and its e2e walkthrough passes (`npm run test:e2e`).
 - [ ] Existing vaults keep working: stored data (folder names, settings files, query words) is read as before or migrated, with a test.
-- [ ] The Worker keeps CORS limited to the configured origin and never returns the client secret (`worker.test.mjs`).
 
 ## 5. Documentation
 - [ ] README updated if usage, configuration or data sources change.
