@@ -120,6 +120,20 @@ export class GitHubRepo {
     return list.map((c) => ({ sha: c.sha, date: c.commit?.committer?.date || c.commit?.author?.date || '' }));
   }
 
+  // The branch's last commits, newest first: [{ sha, parent, date, message }].
+  async commits({ perPage = 100 } = {}) {
+    if (!this.head) await this.fetchHead();
+    if (!this.head) return [];
+    const list = await this.request('GET', `/commits?sha=${encodeURIComponent(this.head)}&per_page=${perPage}`);
+    return list.map((c) => ({ sha: c.sha, parent: c.parents?.[0]?.sha || null, date: c.commit?.committer?.date || c.commit?.author?.date || '', message: c.commit?.message || '' }));
+  }
+
+  // The paths a commit changed.
+  async commitFiles(sha) {
+    const c = await this.request('GET', `/commits/${encodeURIComponent(sha)}`);
+    return (c.files || []).map((f) => f.filename);
+  }
+
   // First commit of an empty repository.
   async createFirstFile(path, text, message) {
     const res = await this.request('PUT', `/contents/${encodePath(path)}`, {

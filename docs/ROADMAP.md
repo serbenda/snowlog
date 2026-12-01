@@ -67,6 +67,6 @@ of its own, since VISION rules out third parties in the page.
 |---|---|---|
 | P20 | [What assistants can read](phases/P20-ai-scope.md): all but some folders, only some folders, or nothing; a note hides itself with `ai: false`; enforced by the agent server | ✅ |
 | P19 | [The assistant as the vault's helper](phases/P19-assistant-tools.md): edit by section and properties, move with link rewriting, archive, tick tasks, run queries, orphans and unresolved links, recent changes; a note of instructions for assistants; ready-made prompts (process the inbox, weekly review, distill a note, connect ideas) | ✅ |
-| P21 | See and undo what an assistant changed: its commits marked as its own, a list in the app with "undo" | ⬜ |
+| P21 | [See and undo what an assistant changed](phases/P21-assistant-undo.md): its commits marked as its own, a list in the app with "undo" | ✅ |
 | P22 | Related notes and suggested links, computed in the browser with no AI and no network (works in the portable file too) | ⬜ |
 | P23 | Quick capture: an inbox, a capture shortcut, share to Snowlog from the phone | ⬜ |

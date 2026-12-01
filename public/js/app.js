@@ -2870,6 +2870,7 @@ function commands() {
     !S.local && ['export', tr('Export unencrypted (.zip)'), '', () => exportZip()],
     !S.local && ['security', tr('Passphrase and recovery'), '', () => securityModal()],
     !S.local && ['key', tr('Change the GitHub token'), '', () => changeToken()],
+    !S.local && ['history', tr('Changes by assistants'), '', () => assistantChangesModal()],
     ['lock', S.local ? tr('Close folder') : tr('Lock'), '', () => lock()],
   ];
   return list.filter(Boolean).map(([id, label, keys, run]) => ({ id, label, keys, run }));
@@ -3260,6 +3261,76 @@ async function renewRecoveryModal() {
     });
   if (!code) return;
   await showNewRecoveryCode(code);
+}
+
+// --- What assistants changed (P21) ---
+const ASSISTANT_ACTIONS = {
+  'save note': 'Edited', 'new note': 'Created', 'rename note': 'Moved or renamed', 'update links': 'Updated links',
+  'delete note': 'Deleted', 'settings': 'Changed the settings',
+};
+
+async function assistantChangesModal(done = new Set()) {
+  if (S.local || !S.vault?.assistantChanges) return;
+  await saveNow();
+  const vault = S.vault;
+  const picked = await modal((close) => {
+    const list = h('div', { class: 'assistant-list' }, h('p', { class: 'search-empty' }, tr('Loading…')));
+    const row = (c) => {
+      const undone = done.has(c.sha);
+      const undo = h('button', { class: 'btn', type: 'button', disabled: undone || !c.notes.some((n) => n.exists), onclick: () => close(c) }, undone ? tr('Undone') : tr('Undo'));
+      const notes = c.notes.length
+        ? h('ul', { class: 'assistant-notes' }, ...c.notes.map((n) => h('li', {},
+          n.movedFrom ? trf('{from} → {to}', { from: n.movedFrom, to: n.movedTo }) : n.path,
+          n.created ? h('span', { class: 'badge' }, tr('new')) : null,
+          !n.exists ? h('span', { class: 'badge' }, tr('no longer exists')) : null)))
+        : h('p', { class: 'sub' }, tr('No notes (settings or folders).'));
+      return h('div', { class: 'assistant-change' },
+        h('div', { class: 'assistant-head' },
+          h('strong', {}, tr(ASSISTANT_ACTIONS[c.action.replace(/ \(\d+ notes\)$/, '')] || c.action)),
+          h('span', { class: 'sub' }, `${whenText(c.date)} · ${dateFmt.format(new Date(c.date))}`),
+          undo),
+        notes);
+    };
+    vault.assistantChanges().then((cs) => {
+      list.replaceChildren(...(cs.length ? cs.map(row) : [h('p', { class: 'search-empty' }, tr('No assistant has changed anything in the last 100 changes.'))]));
+    }).catch((e) => list.replaceChildren(h('p', { class: 'embed-missing' }, errText(e))));
+    return h('div', { class: 'modal assistant-changes', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Changes by assistants') },
+      h('h2', {}, tr('Changes by assistants')),
+      h('p', { class: 'field-hint' }, tr('What AI assistants changed through Snowlog\'s agent server, newest first. Undo the newest first.')),
+      list,
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close'))));
+  });
+  if (!picked || S.vault !== vault) return;
+  const names = picked.notes.filter((n) => n.exists).map((n) => n.path).join(', ');
+  if (await confirmModal(tr('Undo this change?'), trf('This puts back {notes} as they were before the assistant\'s change. A note the assistant created is deleted (it stays in the repository\'s history).', { notes: names }), tr('Undo'))) {
+    try {
+      const allPaths = vault.notes().map((n) => n.path);
+      let res = await vault.undoAssistantChange(picked);
+      if (res.changedSince.length && await confirmModal(tr('Changed since'), trf('{notes} changed after the assistant\'s change. Undoing it loses those later changes too (they stay in the history). Undo anyway?', { notes: res.changedSince.join(', ') }), tr('Undo anyway'))) {
+        res = await vault.undoAssistantChange(picked, { force: true });
+      }
+      if (!res.changedSince.length || res.restored || res.deleted || res.moved.length) {
+        if (res.moved.length) await updateLinks(res.moved, allPaths);
+        done.add(picked.sha);
+        afterAssistantUndo(picked);
+        notice(tr('Change undone.'));
+      }
+    } catch (e) {
+      notice(errText(e), 'error');
+    }
+  }
+  return assistantChangesModal(done);
+}
+
+// After undoing: the tree, and the open note if it was one of them (unless it has unsaved typing).
+function afterAssistantUndo(change) {
+  renderTree();
+  syncIndex();
+  refreshBacklinks();
+  if (S.current && change.notes.some((n) => n.id === S.current)) {
+    if (!S.vault.index.notes[S.current]) showEmpty();
+    else if (!S.dirty) openNote(S.current);
+  }
 }
 
 // --- Version history ---
@@ -3819,7 +3890,7 @@ function noteMenu(x, y) {
   items.push(['import', tr('Import a backup (.snowlog or .zip)…'), () => $('backup-input').click()]);
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
-  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['key', tr('Change the GitHub token…'), () => changeToken()]);
+  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);
   if (S.current) items.push(null, ['trash', 'Delete note', () => deleteNote(S.current), 'danger']);
   items.push(null,
     ['lock', S.local ? tr('Close folder') : tr('Lock'), () => lock()],

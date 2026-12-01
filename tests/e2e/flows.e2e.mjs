@@ -572,3 +572,53 @@ test('the token: GitHub\'s form filled in, classic tokens refused, a reminder be
   await page.eval('localStorage.clear()');
   await page.close();
 });
+
+test('changes by assistants: listed in the app and undone, newest first', { skip, timeout: 180000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  const welcome = await page.eval('document.querySelector(".tree-row[data-note]").textContent.trim()');
+  // An assistant (the agent server's vault, marked as such) edits the welcome note and creates one.
+  const prev = globalThis.fetch;
+  globalThis.fetch = fake.fetch;
+  try {
+    const C = await import('../../public/js/crypto.js');
+    const { GitHubRepo } = await import('../../public/js/github.js');
+    const { Vault } = await import('../../public/js/vault.js');
+    const repo = new GitHubRepo({ owner: 'serbenda', repo: 'snowlog-notes', branch: 'main' }, async () => 'token');
+    const ai = new Vault(repo, await C.unlockVault(await Vault.fetchVaultFile(repo), PASS), { author: 'assistant' });
+    await ai.loadIndex();
+    const w = ai.notes()[0];
+    await ai.saveNote(w.id, 'Rewritten by the assistant');
+    await ai.createNote('From the assistant', 'made by AI');
+  } finally {
+    globalThis.fetch = prev;
+  }
+  await page.click('.ribbon [data-action=lock]');
+  await unlock(page);
+  await page.waitFor('[...document.querySelectorAll(".tree-row")].some((r) => /From the assistant/.test(r.textContent))');
+  const openChanges = async () => {
+    await page.click('.ribbon [data-action=palette]');
+    await page.waitFor('!!document.querySelector("#modal-root input")');
+    await page.fill('#modal-root input', 'Changes by assistants');
+    await page.press('Enter');
+    await page.waitFor('document.querySelectorAll(".assistant-change").length === 2', 15000);
+  };
+  await openChanges();
+  assert.deepEqual(await page.eval('[...document.querySelectorAll(".assistant-head strong")].map((s) => s.textContent)'), ['Created', 'Edited']);
+  // The newest: the note it created goes away.
+  await page.click('.assistant-change button', 'Undo');
+  await page.click('#modal-root .btn.danger', 'Undo');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /Change undone/.test(n.textContent))');
+  await page.waitFor('document.querySelectorAll(".assistant-change").length === 2 && document.querySelector(".assistant-change button").textContent === "Undone"');
+  assert.equal(await page.eval('[...document.querySelectorAll(".tree-row")].some((r) => /From the assistant/.test(r.textContent))'), false);
+  // Then the edit: the welcome note is back.
+  await page.eval('[...document.querySelectorAll(".assistant-change button")][1].click()');
+  await page.click('#modal-root .btn.danger', 'Undo');
+  await page.waitFor('[...document.querySelectorAll(".assistant-change button")][1]?.textContent === "Undone"');
+  await page.press('Escape');
+  await page.click('.tree-row', welcome);
+  await page.waitFor('!!document.getElementById("editor").value && !document.getElementById("editor").value.includes("Rewritten by the assistant")');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});

@@ -56,7 +56,7 @@ export class Session {
       }
     }
     if (!dek) throw new SessionError('bad_secret', 'Wrong passphrase.');
-    const vault = new Vault(this.repo, dek);
+    const vault = new Vault(this.repo, dek, { author: 'assistant' });
     await vault.loadIndex();
     this.vault = vault;
     this.freshAt = Date.now();
