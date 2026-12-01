@@ -69,6 +69,17 @@ export class Session {
     return vault;
   }
 
+  // Runs an operation; the idle lock waits for it to finish.
+  async hold(fn) {
+    this.busy = (this.busy || 0) + 1;
+    try {
+      return await fn();
+    } finally {
+      this.busy -= 1;
+      if (this.vault) this.touch();
+    }
+  }
+
   lock(reason = 'manual') {
     this.vault = null; // the DEK and the decrypted notes are left without references
     this.parsed.clear();
@@ -82,7 +93,8 @@ export class Session {
   touch() {
     if (this.timer) clearTimeout(this.timer);
     if (!this.lockAfterMs) return;
-    this.timer = setTimeout(() => this.lock('idle'), this.lockAfterMs);
+    // Never in the middle of an operation: it waits for it to end and counts from there.
+    this.timer = setTimeout(() => (this.busy ? this.touch() : this.lock('idle')), this.lockAfterMs);
     this.timer.unref?.();
   }
 

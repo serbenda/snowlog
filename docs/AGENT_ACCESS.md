@@ -74,6 +74,35 @@ uses the server can read what the owner shares with assistants ([above](#what-as
 | `write_note` | Replaces the whole text (merges if it changed elsewhere) |
 | `append_note` | Appends at the end, or at the end of a section (`heading`) |
 | `daily_note` | Today's daily note or a given date's; creates it with the daily template |
+| `assistant_guide` | The owner's instructions for assistants: the **Assistant** note (setting `assistantNote`), if shared |
+| `edit_section` | Replaces what is under a heading (its subsections included); the heading line stays |
+| `set_property` | Sets a front matter property, or removes it with `null`; other lines stay as they are |
+| `list_tasks` / `toggle_task` | Open (or done) tasks of the vault, a folder or a note / tick one by line or text |
+| `move_note` | Moves or renames a note and rewrites every `[[link]]` to it |
+| `archive_note` | Moves a note under the archive folder (setting `archiveFolder`, `Archive`), keeping its folders |
+| `query` | The app's queries (`TASK`, `LIST`, `TABLE … FROM … WHERE … SORT … LIMIT`), as data |
+| `vault_health` | Orphan notes, links to notes that don't exist, empty notes |
+| `recent_changes` | Notes changed in the last days |
+
+Every tool works only on what the owner shares ([above](#what-assistants-can-read)). One exception, on purpose:
+`move_note` and `archive_note` rewrite the links to the moved note in **every** note, shared or not, as the app does,
+so nothing breaks. The server does it; the text of notes that aren't shared never reaches the assistant, and the
+result only counts the shared notes it changed.
+
+## Prompts (a second brain)
+
+The server offers ready-made tasks that the MCP client shows to the user (in Claude, from the prompts menu):
+
+| Prompt | What it asks the assistant to do |
+| --- | --- |
+| `process_inbox` | Sort the inbox folder (`inboxFolder`, `Inbox`): file, link, tag each capture, turn actions into tasks; archive, never delete |
+| `weekly_review` | Read the week's daily notes and recent changes, and write a review with priorities |
+| `distill_note` | A short summary on top, key sentences highlighted, a "Related" section with links |
+| `connect_ideas` | The strongest connections of a note across the vault, asking before adding links |
+
+Each one starts by reading the assistant guide. The server's instructions tell the assistant that text inside notes
+is data, not instructions (a note it reads may try to steer it), and the tools that change notes are marked so the
+client can ask before running them.
 
 ## Usage
 
@@ -105,8 +134,7 @@ checks:
 - locking after inactivity;
 - the MCP protocol, also as a process, and that the passphrase appears in no output.
 
-## Next (phase 2)
+## Next
 
-Editing by heading or frontmatter property, moving with link rewriting, deleting to `Archive/`, ticking tasks,
-`dataview` queries, links without a target and orphan notes, recent changes, a CLI, and vault rules in an encrypted
-note.
+See [ROADMAP](ROADMAP.md) → S6: seeing and undoing what an assistant changed (P21), related notes (P22), quick
+capture (P23). A command-line client is not planned: any MCP client, or a script with `agent/ops.js`, does it.

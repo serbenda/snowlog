@@ -5,7 +5,10 @@
 // Every write is a commit with the same message the app uses (no titles or paths).
 
 import { normalizePath, baseName, parentPath, validName } from '../public/js/vault.js';
-import { contentLines } from '../public/js/noteindex.js';
+import { contentLines, toggleTaskLine, parseNote } from '../public/js/noteindex.js';
+import { parseFrontmatter } from '../public/js/markdown.js';
+import { rewriteLinks, linkChanges } from '../public/js/links.js';
+import { parseQuery, runQuery, QueryError } from '../public/js/query.js';
 import { searchNotes, tagCounts } from '../public/js/search.js';
 import { applyTemplate, dailyPath, isoDate, parseIsoDate, DAILY_TEMPLATE } from '../public/js/templates.js';
 import { aiScope, aiPathAllowed, aiFolderVisible, aiHiddenByNote } from '../public/js/aiscope.js';
@@ -49,7 +52,11 @@ const NO_ACCESS = 'The owner shares no notes with assistants (Snowlog → Settin
 const notShared = () => new SessionError('not_shared', 'The owner does not share that place with assistants.');
 
 // The vault, the scope and the shared notes (decrypted and parsed).
-async function shared(s, { refresh = false } = {}) {
+function shared(s, opts) {
+  return s.hold ? s.hold(() => sharedNow(s, opts)) : sharedNow(s, opts);
+}
+
+async function sharedNow(s, { refresh = false } = {}) {
   const v = await s.open({ refresh });
   const sc = aiScope(v.getSettings());
   if (sc.mode === 'none') throw new SessionError('no_access', NO_ACCESS);
@@ -221,16 +228,10 @@ export async function writeNote(s, { path, text, create = false }) {
   return { path: hit.path, saved: true, ...saveInfo(v, res) };
 }
 
-// Appends text at the end of the note or at the end of the `heading` section, which runs until the
-// next heading of the same or a higher level (its subsections included).
-export function appendText(doc, text, heading) {
-  const add = text.replace(/\s+$/, '');
-  if (!heading) {
-    const base = doc.replace(/\s+$/, '');
-    return base ? `${base}\n${add}\n` : `${add}\n`;
-  }
+// Where the `heading` section is: from its heading line to the next heading of the same or a higher level (its
+// subsections included). Headings inside code blocks don't count.
+function sectionRange(lines, heading) {
   const want = heading.replace(/^#+\s*/, '').trim().toLowerCase();
-  const lines = doc.split('\n');
   const inCode = new Set();
   let fence = null;
   lines.forEach((l, i) => {
@@ -258,12 +259,59 @@ export function appendText(doc, text, heading) {
       break;
     }
   }
+  return { start, end };
+}
+
+// Appends text at the end of the note or at the end of the `heading` section.
+export function appendText(doc, text, heading) {
+  const add = text.replace(/\s+$/, '');
+  if (!heading) {
+    const base = doc.replace(/\s+$/, '');
+    return base ? `${base}\n${add}\n` : `${add}\n`;
+  }
+  const lines = doc.split('\n');
+  const { start, end } = sectionRange(lines, heading);
   let at = end;
   while (at > start + 1 && !lines[at - 1].trim()) at -= 1;
   const tail = lines.slice(end);
   const before = lines.slice(0, at);
   const sep = end < lines.length ? [''] : [];
   return [...before, add, ...sep, ...tail].join('\n').replace(/\n*$/, '\n');
+}
+
+// Replaces what is under the `heading` section (its heading line stays).
+export function replaceSection(doc, heading, text) {
+  const lines = doc.split('\n');
+  const { start, end } = sectionRange(lines, heading);
+  const body = text.replace(/^\n+|\s+$/g, '');
+  const tail = lines.slice(end);
+  return [...lines.slice(0, start + 1), ...(body ? [body] : []), ...(tail.length ? ['', ...tail] : [])].join('\n').replace(/\n*$/, '\n');
+}
+
+const PROP_KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_ -]{0,63}$/;
+const yamlValue = (v) => {
+  if (Array.isArray(v)) return `[${v.map((x) => yamlValue(x)).join(', ')}]`;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  const t = String(v).replace(/[\r\n]+/g, ' ').trim();
+  return /^[\w][\w ./#@+-]*$/.test(t) && !/^(true|false|yes|no|null|~|-?\d+(\.\d+)?)$/i.test(t) ? t : JSON.stringify(t);
+};
+
+// Sets a front matter property (or removes it with value null), keeping the other lines as they are.
+export function setProperty(doc, key, value) {
+  if (!PROP_KEY_RE.test(String(key ?? '')) || /\s$/.test(key)) throw new SessionError('bad_property', 'Property names use letters, digits, spaces, - and _.');
+  const text = doc.replace(/\r\n?/g, '\n');
+  const m = text.match(/^---\n([\s\S]*?)\n?---[ \t]*(?:\n|$)/);
+  const lines = m ? (m[1] ? m[1].split('\n') : []) : [];
+  const body = m ? text.slice(m[0].length) : text;
+  const keyRe = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'i');
+  const at = lines.findIndex((l) => keyRe.test(l));
+  let endAt = at;
+  if (at !== -1) while (endAt + 1 < lines.length && /^\s+-\s|^-\s/.test(lines[endAt + 1])) endAt += 1;
+  const line = value == null ? [] : [`${key}: ${yamlValue(value)}`];
+  if (at === -1) lines.push(...line);
+  else lines.splice(at, endAt - at + 1, ...line);
+  if (!lines.length) return body;
+  return `---\n${lines.join('\n')}\n---\n${body}`;
 }
 
 export async function appendNote(s, { path, text, heading, create = false }) {
@@ -300,4 +348,157 @@ export async function dailyNote(s, { date, create = true } = {}) {
   await v.createNote(p, text);
   s.assertSaved();
   return { path: p, created: true, text };
+}
+
+// --- The vault's helper (P19) ---
+
+async function saveText(s, v, hit, text) {
+  await v.read(hit.id);
+  const res = await v.saveNote(hit.id, text);
+  s.assertSaved();
+  return { path: hit.path, saved: true, ...saveInfo(v, res) };
+}
+
+export async function editSection(s, { path, heading, text }) {
+  if (typeof text !== 'string') throw new SessionError('bad_text', 'The section text is missing.');
+  if (!heading) throw new SessionError('bad_heading', 'The heading is missing.');
+  const { v, notes } = await shared(s, { refresh: true });
+  const hit = sharedMust(notes, path);
+  return saveText(s, v, hit, replaceSection(await v.read(hit.id), heading, text));
+}
+
+export async function setNoteProperty(s, { path, key, value = null }) {
+  const { v, notes } = await shared(s, { refresh: true });
+  const hit = sharedMust(notes, path);
+  const next = setProperty(await v.read(hit.id), String(key ?? '').trim(), value);
+  return { ...(await saveText(s, v, hit, next)), properties: parseFrontmatter(next).data || {} };
+}
+
+// Ticks (or unticks) a task, by its line number (1-based, as list_tasks and search give it) or by its text.
+export async function toggleTask(s, { path, line, text, done = true }) {
+  const { v, notes } = await shared(s, { refresh: true });
+  const hit = sharedMust(notes, path);
+  const doc = await v.read(hit.id);
+  const n = parseNote({ id: hit.id, path: hit.path, text: doc });
+  let task = null;
+  if (Number.isInteger(line)) task = n.tasks.find((t) => t.line === line - 1);
+  else if (typeof text === 'string' && text.trim()) {
+    const want = text.trim().toLowerCase();
+    const found = n.tasks.filter((t) => t.text.toLowerCase().includes(want));
+    if (found.length > 1) throw new SessionError('ambiguous', `${found.length} tasks match; give the line instead.`);
+    [task] = found;
+  }
+  if (!task) throw new SessionError('task_not_found', 'There is no such task in the note.');
+  const next = toggleTaskLine(doc, task.line, Boolean(done));
+  if (next === doc) return { path: hit.path, line: task.line + 1, done: Boolean(done), saved: false };
+  return { ...(await saveText(s, v, hit, next)), line: task.line + 1, done: Boolean(done) };
+}
+
+// Tasks of the shared notes: open by default, optionally in one folder or note.
+export async function listTasks(s, { folder = '', path, done = false, limit = 100 } = {}) {
+  const { notes } = await shared(s);
+  const f = normalizePath(folder || '').toLowerCase();
+  const pool = path ? [sharedMust(notes, path)] : notes.filter((n) => !f || n.path.toLowerCase().startsWith(`${f}/`));
+  const out = [];
+  for (const n of pool) {
+    for (const t of n.tasks) {
+      if (t.empty || t.completed !== Boolean(done)) continue;
+      out.push({ path: n.path, line: t.line + 1, text: t.text, done: t.completed });
+    }
+  }
+  out.sort((a, b) => a.path.localeCompare(b.path, 'en') || a.line - b.line);
+  return { total: out.length, tasks: out.slice(0, limit) };
+}
+
+// Moves or renames a note and rewrites the links that pointed to it in every note, as the app does. Links in notes
+// that aren't shared are rewritten too, by this server, so they keep working: their text never reaches the assistant.
+export async function moveNote(s, { path, to }) {
+  const { v, sc, notes } = await shared(s, { refresh: true });
+  const hit = sharedMust(notes, path);
+  const dest = cleanRef(to);
+  checkPath(dest);
+  if (!aiPathAllowed(sc, dest)) throw notShared();
+  if (dest.toLowerCase() === hit.path.toLowerCase()) return { path: hit.path, moved: false };
+  const there = v.findByPath(dest);
+  if (there) throw notes.some((n) => n.id === there.id) ? new SessionError('exists', `The note “${dest}” already exists.`) : notShared();
+  const allPaths = v.notes().map((n) => n.path);
+  const from = hit.path;
+  await v.renameNote(hit.id, dest);
+  s.assertSaved();
+  const changes = linkChanges([{ from, to: dest }], allPaths);
+  const updates = [];
+  for (const n of v.notes()) {
+    const next = rewriteLinks(await v.read(n.id), changes);
+    if (next != null) updates.push({ id: n.id, text: next });
+  }
+  if (updates.length) {
+    await v.saveMany(updates, 'update links');
+    s.assertSaved();
+  }
+  const visible = new Set(notes.map((n) => n.id));
+  return { from, path: dest, moved: true, linksUpdatedIn: updates.filter((u) => visible.has(u.id)).length };
+}
+
+// Moves a note into the archive folder, keeping its folders (Projects/Old → Archive/Projects/Old).
+export async function archiveNote(s, { path }) {
+  const { notes } = await shared(s);
+  const hit = sharedMust(notes, path);
+  const archive = s.settings().archiveFolder || 'Archive';
+  if (hit.path.toLowerCase().startsWith(`${archive.toLowerCase()}/`)) throw new SessionError('archived', 'That note is already archived.');
+  return moveNote(s, { path: hit.path, to: `${archive}/${hit.path}` });
+}
+
+// A query in the app's language (TASK, LIST or TABLE … FROM … WHERE … SORT … LIMIT), over the shared notes.
+export async function query(s, { query: src }) {
+  const { notes } = await shared(s);
+  let q;
+  try {
+    q = parseQuery(String(src || ''));
+  } catch (e) {
+    if (e instanceof QueryError) throw new SessionError('bad_query', e.message);
+    throw e;
+  }
+  const res = runQuery(q, notes, { exclude: [s.settings().templatesFolder], now: new Date() });
+  const val = (x) => (x && typeof x === 'object' && x.link ? x.link.path : Array.isArray(x) ? x.map(val) : x);
+  if (res.type === 'TASK') {
+    return { type: 'TASK', count: res.count, groups: res.groups.map((g) => ({ key: g.key, path: g.note.path, tasks: g.tasks.map((t) => ({ line: t.line + 1, text: t.text, done: t.completed })) })) };
+  }
+  if (res.type === 'LIST') return { type: 'LIST', count: res.count, notes: res.notes.map((n) => n.path) };
+  return { type: 'TABLE', count: res.count, headers: res.headers, rows: res.rows.map((r) => ({ path: r.note.path, values: r.values.map(val) })) };
+}
+
+// Notes nobody links to, links to notes that don't exist, and empty notes (among the shared ones).
+export async function vaultHealth(s, { limit = 50 } = {}) {
+  const { notes } = await shared(s);
+  const ws = s.settings();
+  const skip = [ws.templatesFolder, ws.dailyFolder].filter(Boolean).map((f) => `${f.toLowerCase()}/`);
+  const linked = new Set();
+  const unresolved = [];
+  for (const n of notes) {
+    for (const target of n.links) {
+      const hit = resolveTarget(notes, target);
+      if (hit) linked.add(hit.id);
+      else unresolved.push({ from: n.path, target });
+    }
+  }
+  const ordinary = (n) => !skip.some((f) => n.path.toLowerCase().startsWith(f)) && n.path.toLowerCase() !== String(ws.home || '').toLowerCase();
+  const orphans = notes.filter((n) => ordinary(n) && !linked.has(n.id) && !n.links.size).map((n) => n.path).sort();
+  const empty = notes.filter((n) => ordinary(n) && !(parseFrontmatter(n.text).body || '').trim()).map((n) => n.path).sort();
+  return { orphans: orphans.slice(0, limit), orphanCount: orphans.length, unresolved: unresolved.slice(0, limit), unresolvedCount: unresolved.length, empty: empty.slice(0, limit) };
+}
+
+export async function recentChanges(s, { days = 7, limit = 30 } = {}) {
+  const { notes } = await shared(s);
+  const since = Date.now() - Math.max(0, Number(days) || 0) * 86400000;
+  const out = notes.filter((n) => Date.parse(n.mtime) >= since).sort((a, b) => b.mtime.localeCompare(a.mtime));
+  return { days, total: out.length, notes: out.slice(0, limit).map((n) => ({ path: n.path, updated: n.mtime, created: n.ctime })) };
+}
+
+// The owner's instructions for assistants: a note (“Assistant” by default) that says how the vault is organized.
+export async function assistantGuide(s) {
+  const { notes } = await shared(s);
+  const name = s.settings().assistantNote || 'Assistant';
+  const n = sharedFind(notes, name);
+  if (!n) return { exists: false, path: name, hint: `There is no “${name}” note shared with assistants. The owner can write one with how the vault is organized.` };
+  return { exists: true, path: n.path, text: n.text };
 }

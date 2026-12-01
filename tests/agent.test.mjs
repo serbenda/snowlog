@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { GitDirRepo } from '../agent/gitdir.js';
 import { Session } from '../agent/session.js';
 import * as ops from '../agent/ops.js';
+import { replaceSection, setProperty } from '../agent/ops.js';
 import { createServer } from '../agent/mcp.js';
 import { askPassphrase } from '../agent/askpass.js';
 import { Vault } from '../public/js/vault.js';
@@ -356,4 +357,95 @@ test('assistants only see what the owner shares: folders left out, "only these",
     await share({ mode: 'all', folders: [] });
     session.lock();
   }
+});
+
+test('sections and properties are edited in place, the rest of the note stays as it was', () => {
+  const doc = '---\ntitle: X\ntags:\n  - a\n  - b\n---\n# Plan\nintro\n## Steps\nold 1\n### Detail\nold 2\n## Notes\nkeep\n```\n## Steps\n```\n';
+  assert.equal(replaceSection(doc, 'Steps', 'new 1\nnew 2\n'), '---\ntitle: X\ntags:\n  - a\n  - b\n---\n# Plan\nintro\n## Steps\nnew 1\nnew 2\n\n## Notes\nkeep\n```\n## Steps\n```\n');
+  assert.throws(() => replaceSection(doc, 'Missing', 'x'), (e) => e.code === 'heading_not_found');
+  assert.equal(setProperty(doc, 'status', 'in progress'), doc.replace('---\n# Plan', 'status: in progress\n---\n# Plan'));
+  assert.equal(setProperty(doc, 'tags', ['x', 'y z']), doc.replace('tags:\n  - a\n  - b\n', 'tags: [x, y z]\n'));
+  assert.equal(setProperty(doc, 'title', null), doc.replace('title: X\n', ''));
+  assert.equal(setProperty('just text\n', 'due', '2026-12-31'), '---\ndue: 2026-12-31\n---\njust text\n');
+  assert.equal(setProperty('just text\n', 'note', 'a: b'), '---\nnote: "a: b"\n---\njust text\n');
+  assert.equal(setProperty('just text\n', 'flag', 'true'), '---\nflag: "true"\n---\njust text\n', 'text that looks like another type stays text');
+  assert.equal(setProperty('---\nonly: 1\n---\nbody\n', 'only', null), 'body\n');
+  for (const bad of ['', 'a:b', 'x\ny', ' lead', 'trail ']) assert.throws(() => setProperty(doc, bad, 1), (e) => e.code === 'bad_property', JSON.stringify(bad));
+});
+
+test('the vault\'s helper: tasks, moving and archiving with links, queries, health, recent changes and the guide', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await app.loadIndex();
+  await app.saveSettings({ ...app.getSettings(), ai: { mode: 'all', folders: ['Private'] } });
+  await app.createNote('Helper/Alpha', '---\nstatus: active\ndue: 2026-12-20\n---\n# Alpha\n## Tasks\n- [ ] call Ana\n- [ ] write plan\n- [x] done one\n');
+  await app.createNote('Helper/Beta', '---\nstatus: done\n---\nsee [[Alpha]] and [[Helper/Alpha#Tasks]] and [[Nowhere]]');
+  await app.createNote('Private/Links', 'secret note pointing to [[Helper/Alpha]]');
+  await app.createNote('Helper/Lonely', 'nobody links here');
+  const { session } = newSession(agentDir);
+  try {
+    assert.deepEqual((await ops.assistantGuide(session)).exists, false);
+    await ops.createNote(session, { path: 'Assistant', text: 'Projects live in Helper/. Be brief.' });
+    assert.match((await ops.assistantGuide(session)).text, /Be brief/);
+
+    const open = await ops.listTasks(session, { folder: 'Helper' });
+    assert.deepEqual(open.tasks.map((t) => t.text), ['call Ana', 'write plan']);
+    const r = await ops.toggleTask(session, { path: 'Alpha', text: 'call ana' });
+    assert.equal(r.done, true);
+    await assert.rejects(ops.toggleTask(session, { path: 'Alpha', text: 'nothing like it' }), (e) => e.code === 'task_not_found');
+    await ops.toggleTask(session, { path: 'Alpha', line: open.tasks[1].line });
+    assert.deepEqual((await ops.listTasks(session, { path: 'Alpha' })).tasks, []);
+
+    await ops.editSection(session, { path: 'Alpha', heading: 'Tasks', text: '- [ ] new task' });
+    await ops.setNoteProperty(session, { path: 'Alpha', key: 'status', value: 'paused' });
+    assert.equal((await ops.readNote(session, { path: 'Alpha' })).text, '---\nstatus: paused\ndue: 2026-12-20\n---\n# Alpha\n## Tasks\n- [ ] new task\n');
+
+    const q = await ops.query(session, { query: 'TABLE status, due FROM "Helper" WHERE status SORT file.name' });
+    assert.deepEqual(q.rows.map((x) => [x.path, x.values[0]]), [['Helper/Alpha', 'paused'], ['Helper/Beta', 'done']]);
+    assert.equal(String(q.rows[0].values[1]).slice(0, 10), '2026-12-20');
+    await assert.rejects(ops.query(session, { query: 'SELECT *' }), (e) => e.code === 'bad_query');
+
+    const health = await ops.vaultHealth(session);
+    assert.ok(health.orphans.includes('Helper/Lonely'));
+    assert.ok(health.unresolved.some((u) => u.from === 'Helper/Beta' && u.target === 'nowhere'));
+    assert.ok(!JSON.stringify(health).includes('Private'), 'hidden notes are not in the report');
+    assert.ok((await ops.recentChanges(session, { days: 1 })).notes.some((n) => n.path === 'Helper/Alpha'));
+
+    // Moving rewrites links everywhere (also in notes the assistant can't see), but only counts the visible ones.
+    await assert.rejects(ops.moveNote(session, { path: 'Alpha', to: 'Private/Alpha' }), (e) => e.code === 'not_shared');
+    const mv = await ops.moveNote(session, { path: 'Helper/Alpha', to: 'Projects/Alpha 2' });
+    assert.deepEqual([mv.path, mv.linksUpdatedIn], ['Projects/Alpha 2', 1]);
+    assert.match((await ops.readNote(session, { path: 'Helper/Beta' })).text, /\[\[Alpha 2\]\] and \[\[Projects\/Alpha 2#Tasks\]\]/);
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    assert.equal(await app.read(app.findByPath('Private/Links').id), 'secret note pointing to [[Projects/Alpha 2]]');
+    const ar = await ops.archiveNote(session, { path: 'Helper/Lonely' });
+    assert.equal(ar.path, 'Archive/Helper/Lonely');
+    await assert.rejects(ops.archiveNote(session, { path: 'Archive/Helper/Lonely' }), (e) => e.code === 'archived');
+  } finally {
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    await app.saveSettings({ ...app.getSettings(), ai: { mode: 'all', folders: [] } });
+    session.lock();
+  }
+});
+
+test('MCP prompts for a second brain', async () => {
+  const out = [];
+  const { session } = newSession(agentDir);
+  const handle = createServer(session, (m) => out.push(m));
+  await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } });
+  await handle({ jsonrpc: '2.0', id: 2, method: 'prompts/list' });
+  await handle({ jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name: 'distill_note', arguments: { path: 'Projects/Alpha 2' } } });
+  await handle({ jsonrpc: '2.0', id: 4, method: 'prompts/get', params: { name: 'nope' } });
+  await handle({ jsonrpc: '2.0', id: 5, method: 'tools/list' });
+  const byId = Object.fromEntries(out.map((m) => [m.id, m]));
+  assert.ok(byId[1].result.capabilities.prompts);
+  assert.deepEqual(byId[2].result.prompts.map((p) => p.name), ['process_inbox', 'weekly_review', 'distill_note', 'connect_ideas']);
+  assert.match(byId[3].result.messages[0].content.text, /Distill the Snowlog note "Projects\/Alpha 2"/);
+  assert.equal(byId[4].error.code, -32602);
+  const names = byId[5].result.tools.map((t) => t.name);
+  for (const n of ['assistant_guide', 'edit_section', 'set_property', 'list_tasks', 'toggle_task', 'move_note', 'archive_note', 'query', 'vault_health', 'recent_changes']) assert.ok(names.includes(n), n);
+  assert.equal(Object.fromEntries(byId[5].result.tools.map((t) => [t.name, t.annotations])).edit_section.destructiveHint, true);
+  session.lock();
 });

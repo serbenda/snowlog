@@ -38,6 +38,9 @@ export const CONFIG = {
     drawingsFolder: 'Drawings', // where drawings (sketch) are created
     dailyTemplate: 'Templates/Daily note',
     openDailyOnStart: true, // open today's note on start, if the daily folder exists
+    inboxFolder: 'Inbox', // where quick captures land, to be sorted later
+    archiveFolder: 'Archive', // where archived notes go, keeping their folders
+    assistantNote: 'Assistant', // the owner's instructions for AI assistants (agent/ops.js → assistantGuide)
   },
 
   // Minutes of inactivity before locking and wiping the key from memory.

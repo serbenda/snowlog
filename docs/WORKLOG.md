@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — P19: the assistant as the vault's helper
+- **Phase / issue:** [P19](phases/P19-assistant-tools.md) (stage S6; replaces P03)
+- **What:** new tools in `agent/ops.js` and `agent/mcp.js` (`assistant_guide`, `edit_section`, `set_property`,
+  `list_tasks`, `toggle_task`, `move_note`, `archive_note`, `query`, `vault_health`, `recent_changes`); section and
+  property helpers (`replaceSection`, `setProperty`); MCP prompts; server instructions; settings `inboxFolder`,
+  `archiveFolder`, `assistantNote`; `Session.hold()` so the idle lock waits for an operation in progress.
+- **Why:** Snowlog as the owner's second brain: the assistant has to garden the vault, not only read and append.
+- **Rejected:** a delete tool (archive keeps everything); leaving links in hidden notes broken when moving (the
+  server rewrites them without showing them); a CLI (any MCP client or `agent/ops.js` does it).
+- **Tested:** `tests/agent.test.mjs` (sections and properties in place, tasks, move with links in hidden notes,
+  archive, queries, health, recent changes, the guide, prompts); the idle-lock race found by the lock test.
+- **Pending:** P21 (see and undo an assistant's changes), P22, P23.
+- **Files:** agent/{ops,mcp,session}.js, public/js/config.js, tests/agent.test.mjs, docs (AGENT_ACCESS, ROADMAP, P19),
+  CHANGELOG.md
+
 ## 2026-12-01 — P20: what assistants can read
 - **Phase / issue:** [P20](phases/P20-ai-scope.md), new stage S6 (a second brain)
 - **What:** `public/js/aiscope.js` (`all` / `only` / `none` plus folders, and `ai: false` in a note);

@@ -11,6 +11,10 @@ and versions follow [SemVer](https://semver.org/).
   the one it saw, and a file that isn't the version the index expects (R-002).
 
 ### Added
+- **The assistant as the vault's helper** (agent server): edit a section or a property, list and tick tasks, move or
+  archive a note with its links rewritten, run queries, find orphan notes and broken links, recent changes, the
+  owner's **Assistant** note of instructions, and ready-made prompts (process the inbox, weekly review, distill a
+  note, connect ideas).
 - **What AI assistants can read** (Settings → Assistants): every note except some folders, only some folders, or
   nothing; a note with `ai: false` in its properties is never shown. The agent server enforces it in every tool and
   no tool can change it ([AGENT_ACCESS.md](docs/AGENT_ACCESS.md)).
@@ -29,6 +33,7 @@ and versions follow [SemVer](https://semver.org/).
   code, offline, links and tasks, backups) and every keyboard shortcut.
 
 ### Fixed
+- The agent server's idle lock no longer fires in the middle of a long operation.
 - Locking right after saving the settings no longer shows the previous settings when unlocking: the lock waits for
   every write in flight.
 - Accessibility (axe-core on the unlocked app): the calendar is a labelled group of day buttons instead of an
