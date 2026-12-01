@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — The Desktop workflow also builds and attests both portable files
+- **Phase / issue:** P04 (first release)
+- **What:** `.github/workflows/desktop.yml`: the Linux job builds `snowlog-portable.html` and
+  `snowlog-portable-github.html` into `out/` before the provenance step, so they are attested and uploaded with the
+  executables; the workflow also runs when `scripts/build-portable.mjs` changes (committed by the owner: guardrail).
+- **Why:** the release attaches both portable files, and each file must have signed provenance.
+- **Rejected:** a separate workflow for them (one run per release is simpler for the release script).
+- **Tested:** the next Desktop run on development (the files appear in the Linux artifact and in the attestations).
+- **Pending:** nothing.
+- **Files:** .github/workflows/desktop.yml, docs/WORKLOG.md
+
 ## 2026-12-01 — P04: ready to release
 - **Phase / issue:** P04 (first release), R-002's vault fixture
 - **What:** `tests/fixtures/vaults/2026-12-01-pr24.json` (a vault made by PR #24's merge: the index's sequence and

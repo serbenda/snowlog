@@ -2,7 +2,7 @@
 # Builds an executable for each system and leaves them as artifacts of the run:
 #   Windows: snowlog-windows.exe (opens without installing; uses the Edge engine that comes with Windows)
 #   macOS:   snowlog-macos.zip with Snowlog.app for Intel and Apple Silicon (unsigned)
-#   Linux:   snowlog-linux.AppImage
+#   Linux:   snowlog-linux.AppImage, and the two portable files (snowlog-portable.html, snowlog-portable-github.html)
 name: Desktop
 
 on:
@@ -11,6 +11,7 @@ on:
     paths:
       - 'desktop/**'
       - 'public/**'
+      - 'scripts/build-portable.mjs'
       - '.github/workflows/desktop.yml'
   workflow_dispatch:
 
@@ -111,7 +112,14 @@ jobs:
             node desktop/smoke-test.mjs "$PWD/desktop/src-tauri/target/release/snowlog" "$0" || { cat driver.log; exit 1; }' \
             '!document.getElementById("lock").hidden || !document.getElementById("app").hidden'
 
-      # Signed provenance for each executable (gh attestation verify <file> -R serbenda/snowlog).
+      # The two portable files go with the release too, so they get the same signed provenance.
+      - name: Portable files (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          node scripts/build-portable.mjs out/snowlog-portable.html
+          node scripts/build-portable.mjs --github out/snowlog-portable-github.html
+
+      # Signed provenance for each file (gh attestation verify <file> -R serbenda/snowlog).
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: out/*
