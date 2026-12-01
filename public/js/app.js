@@ -335,6 +335,8 @@ const recallHandle = () => idb('readonly', (st) => st.get('localHandle')).catch(
 const forgetHandle = () => idb('readwrite', (st) => st.delete('localHandle')).catch(() => {});
 
 const canPickFolder = () => typeof window.showDirectoryPicker === 'function';
+// The desktop app (Tauri) serves the page from its own scheme: tauri://localhost, or http(s)://tauri.localhost.
+const inDesktop = () => location.protocol === 'tauri:' || location.hostname === 'tauri.localhost';
 // Browser storage does not exist for files opened from disk (file://).
 async function canUseBrowser() {
   if (!(navigator.storage && navigator.storage.getDirectory)) return false;
@@ -420,7 +422,9 @@ async function showLocalStart(message) {
     h('h1', {}, tr('Your notes, on this computer')),
     h('p', {}, canPickFolder()
       ? tr('Choose a folder: each note is a plain .md file. Nothing leaves your computer.')
-      : tr('This browser does not let you pick folders (use Chrome or Edge for that). You can store notes inside the browser and export them as a .zip whenever you want.')),
+      : inDesktop()
+        ? tr('The desktop app on this system cannot open folders. Notes are stored inside the app, on this computer, and you can export them as a .zip whenever you want.')
+        : tr('This browser does not let you pick folders (use Chrome or Edge for that). You can store notes inside the browser and export them as a .zip whenever you want.')),
     again || null,
     canPickFolder() ? pick : null,
     browserOk ? browser : inside,
@@ -1024,7 +1028,7 @@ async function enterApp() {
   updatePlace();
   for (const [action, label] of [['lock', S.local ? 'Close folder' : 'Lock'], ['logout', S.local ? 'Forget this folder' : 'Sign out']]) {
     const b = document.querySelector(`.ribbon [data-action=${action}]`);
-    if (b) { b.title = label; b.setAttribute('aria-label', label); }
+    if (b) { b.title = tr(label); b.setAttribute('aria-label', tr(label)); }
   }
   renderTree();
   setTimeout(backupReminder, 4000);

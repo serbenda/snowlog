@@ -519,4 +519,5 @@ export const PT = {
   "Board": "Quadro",
   "Switch to editing (Ctrl+E)": "Passar a edição (Ctrl+E)",
   "{day} · has a note": "{day} · tem nota",
+  "The desktop app on this system cannot open folders. Notes are stored inside the app, on this computer, and you can export them as a .zip whenever you want.": "A app de secretária neste sistema não pode abrir pastas. As notas ficam guardadas dentro da app, neste computador, e pode exportá-las como .zip quando quiser.",
 };

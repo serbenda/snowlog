@@ -24,7 +24,7 @@
 | **Every day** | <https://snowlog.bendi.dev> (installable as an app) with a fine-grained personal token; the repository is typed at sign-in | Your private GitHub repository, encrypted |
 | **A computer where nothing can be installed** | `snowlog-portable-github.html`, opened from disk: repository + token; it only talks to the GitHub API | The same encrypted vault on GitHub |
 | **No network, no GitHub** | `snowlog-portable.html` → *Open a folder* (or inside the browser on Firefox and Safari) | Plain `.md` files on that computer |
-| **Desktop app** | The executable for Windows, macOS or Linux (unsigned), attached to each release | A local folder |
+| **Desktop app** | The executable for Windows, macOS or Linux (unsigned), attached to each release | Inside the app, on that computer (a folder only where the system's web engine allows it); export as `.zip` |
 | **With an AI assistant** | `claude mcp add snowlog -- node agent/mcp.js --dir <clone of the notes repository>`; Settings → Assistants chooses what it can read; ⋯ → Changes by assistants undoes its changes | Your GitHub repository |
 | **A company's own copy** | `node scripts/configure-site.mjs --github https://…` and publish `public/` ([SELF_HOSTING.md](docs/SELF_HOSTING.md)) | The company's GitHub, one repository per person |
 

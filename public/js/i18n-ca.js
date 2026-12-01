@@ -519,4 +519,5 @@ export const CA = {
   "Board": "Tauler",
   "Switch to editing (Ctrl+E)": "Passa a edició (Ctrl+E)",
   "{day} · has a note": "{day} · té nota",
+  "The desktop app on this system cannot open folders. Notes are stored inside the app, on this computer, and you can export them as a .zip whenever you want.": "L’app d’escriptori en aquest sistema no pot obrir carpetes. Les notes es desen dins de l’app, en aquest ordinador, i les pots exportar com a .zip quan vulguis.",
 };

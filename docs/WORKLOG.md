@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — Device checks D6–D8, and the desktop app's messages
+- **Phase / issue:** P02 (the owner's device checklist)
+- **What:** D6 (the macOS app from CI, provenance verified: opens in Spanish, notes inside the app survive quitting),
+  D7 (the MCP server as a process over a test vault: hidden folder and `ai: false` note not seen, read, searched or
+  written; Claude's change listed and undone) and D8 (covered by the e2e) pass; results in P02. Fixed: the ribbon's
+  lock and sign-out labels were English (`tr()`); in the desktop app, where folders can't be opened (WebKit), the
+  message no longer says "use Chrome or Edge" (`inDesktop()`); README's desktop row; the e2e language scan also looks
+  for Lock, Sign out and Forget.
+- **Why:** the owner asked the agent to run the device checks it can.
+- **Rejected:** a native folder picker for the desktop app (needs Tauri commands exposed to the page: a separate
+  decision); typing into the app in the background (macOS's web view doesn't take it; not needed for the check).
+- **Tested:** `npm test` 207 pass; e2e language tests 4 pass.
+- **Pending:** D1 seen from another device, D3–D5 (the owner).
+- **Files:** public/js/{app,i18n-*}.js, tests/e2e/flows.e2e.mjs, README.md, CHANGELOG.md, docs (P02, WORKLOG)
+
 ## 2026-12-01 — Device checks D1–D2 and what was left in English
 - **Phase / issue:** P02 (the owner's device checklist)
 - **What:** D2 (the token's link filled in; a classic token refused) and D1 (the portable file for GitHub from the

@@ -128,7 +128,10 @@ and versions follow [SemVer](https://semver.org/).
 ### Fixed
 - **Things left in English in the other languages** (found in the owner's device checks, D1): a new note was called
   "Untitled", the calendar showed "December 2026" and English day names, the edit button's label and the dates in
-  the history were English; also "Recovered", "Board" and new drawings' names. Now in the interface's language.
+  the history were English; also "Recovered", "Board" and new drawings' names, and the lock and sign-out buttons'
+  labels. Now in the interface's language.
+- The desktop app on macOS (and Linux) can't open folders; its message no longer tells you to use Chrome or Edge, and
+  says the notes stay inside the app.
 - The agent server's idle lock no longer fires in the middle of a long operation.
 - Locking right after saving the settings no longer shows the previous settings when unlocking: the lock waits for
   every write in flight.
