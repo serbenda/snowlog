@@ -17,6 +17,10 @@ and versions follow [SemVer](https://semver.org/).
   ⋯ → **Change the GitHub token…** renews it, checking the new one first ([ADR 0011](docs/decisions/0011-token-only-access.md)).
 
 ### Added
+- **Ready to release:** [SUPPORT.md](SUPPORT.md) (only the latest version gets fixes; every vault keeps opening),
+  `scripts/set-version.mjs` (the version everywhere at once) and [RELEASING.md](docs/RELEASING.md); the release carries
+  the three executables and both portable files, each with its signed provenance. A vault made by this version is in
+  the compatibility tests.
 - **See and undo what an assistant changed:** the agent server marks its commits as an assistant's, and ⋯ →
   **Changes by assistants…** lists them with the notes they touched and undoes each one (asking first if a note
   changed since).

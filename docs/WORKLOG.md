@@ -16,6 +16,44 @@
 - **Pending:**
 -->
 
+## 2026-12-01 — set-version without a pattern built from the version
+- **Phase / issue:** P04
+- **What:** `scripts/set-version.mjs` checks whether CHANGELOG already has the version by comparing lines as text,
+  instead of building a `RegExp` from it.
+- **Why:** Semgrep (SAST) and CodeQL (incomplete escaping) block a pattern made from a value; the version was already
+  validated, but text comparison needs no escaping at all.
+- **Rejected:** escaping every special character (still a pattern from a value).
+- **Tested:** `tests/set-version.test.mjs` (including a version already in the changelog), 2 pass.
+- **Pending:** nothing.
+- **Files:** scripts/set-version.mjs, docs/WORKLOG.md
+
+## 2026-12-01 — The Desktop workflow also builds and attests both portable files
+- **Phase / issue:** P04 (first release)
+- **What:** `.github/workflows/desktop.yml`: the Linux job builds `snowlog-portable.html` and
+  `snowlog-portable-github.html` into `out/` before the provenance step, so they are attested and uploaded with the
+  executables; the workflow also runs when `scripts/build-portable.mjs` changes (committed by the owner: guardrail).
+- **Why:** the release attaches both portable files, and each file must have signed provenance.
+- **Rejected:** a separate workflow for them (one run per release is simpler for the release script).
+- **Tested:** the next Desktop run on development (the files appear in the Linux artifact and in the attestations).
+- **Pending:** nothing.
+- **Files:** .github/workflows/desktop.yml, docs/WORKLOG.md
+
+## 2026-12-01 — P04: ready to release
+- **Phase / issue:** P04 (first release), R-002's vault fixture
+- **What:** `tests/fixtures/vaults/2026-12-01-pr24.json` (a vault made by PR #24's merge: the index's sequence and
+  file fingerprints) and its line in `scripts/make-vault-fixtures.mjs`; `scripts/set-version.mjs` with
+  `tests/set-version.test.mjs`; `SUPPORT.md`; `docs/RELEASING.md`; the owner's `~/workspace/claude/snowlog-release.sh`
+  (outside the repository, like bsketch's).
+- **Why:** the owner asked for the release preparation; the format promise needs a vault from every version that
+  changed the vault code (R-002 did).
+- **Rejected:** bumping the version now (main would say 1.0.0 before the device checks); building the portable
+  files on the owner's computer for the release (no provenance: CI builds and attests them instead).
+- **Tested:** `tests/vault-compat.test.mjs` with the new vault, `tests/set-version.test.mjs`; the release script
+  checked with `bash -n` (it runs once, by the owner).
+- **Pending:** the owner's device checks (P02), then `node scripts/set-version.mjs 1.0.0`, the PR, and the release.
+- **Files:** scripts/{make-vault-fixtures,set-version}.mjs, tests/{set-version.test.mjs,fixtures/vaults/2026-12-01-pr24.json},
+  SUPPORT.md, docs (RELEASING, ROADMAP, STATE), CHANGELOG.md
+
 ## 2026-12-01 — P21: see and undo what an assistant changed
 - **Phase / issue:** [P21](phases/P21-assistant-undo.md)
 - **What:** `vault.js`: option `author` and `commit()` (messages `Snowlog (assistant): …`), `indexAt()`,
