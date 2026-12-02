@@ -25,9 +25,9 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 | Phase | What | Status |
 |---|---|---|
 | P01 | [Adopt project-template 1.0.0, everything in English](phases/P01-adopt-project-template.md) | ✅ |
-| P02 | [Independent security review and fixes; tests on real Firefox, Safari, phones, macOS and Windows](phases/P02-security-review.md) | ⏳ |
+| P02 | [Independent security review and fixes; tests on real Firefox, Safari, phones, macOS and Windows](phases/P02-security-review.md) | ✅ |
 | P03 | Agent access, phase 2: moved to [S6](#s6--a-second-brain) as P19 | ⛔ |
-| P04 | First release (`v1.0.0`), no phase file: [RELEASING.md](RELEASING.md), SUPPORT.md, the version script and the release script ready; waiting for P02's device checks | ⏳ |
+| P04 | First release (`v1.0.0`), no phase file: [RELEASING.md](RELEASING.md), SUPPORT.md, the version script and the release script ready; the release PR | ⏳ |
 | P05 | [The vault format written down and tested with a vault from each version](phases/P05-vault-format.md) | ✅ |
 | P06 | [Fuzzing and a big vault (5,000 notes)](phases/P06-fuzz-and-performance.md) | ✅ |
 

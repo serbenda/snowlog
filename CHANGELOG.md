@@ -5,9 +5,7 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-### Removed
-- **Catalan** is no longer offered: the languages are English, Spanish, French and Portuguese, with German and
-  Italian, then Chinese and Japanese, planned. A Catalan browser gets its next language.
+## [1.0.0] - 2026-12-02
 
 ### Added
 - **Ready to release:** [SUPPORT.md](SUPPORT.md) (only the latest version gets fixes; every vault keeps opening),
@@ -128,6 +126,10 @@ and versions follow [SemVer](https://semver.org/).
 - The outline and the word count ignore the frontmatter.
 - Lists nest by the real indentation (2 or 4 spaces, or tabs).
 - Links and tags written inside `code` no longer count as links or tags.
+
+### Removed
+- **Catalan** is no longer offered: the languages are English, Spanish, French and Portuguese, with German and
+  Italian, then Chinese and Japanese, planned. A Catalan browser gets its next language.
 
 ### Fixed
 - **Things left in English in the other languages** (found in the owner's device checks, D1): a new note was called

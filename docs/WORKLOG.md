@@ -16,6 +16,53 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Snowlog 1.0.0
+- **Phase / issue:** P04 (first release); P02 closed
+- **What:** `node scripts/set-version.mjs 1.0.0 --date 2026-12-02`: package.json, the desktop app (tauri.conf.json,
+  Cargo.toml, Cargo.lock), the MCP server and CHANGELOG's `[1.0.0]` (sections in Keep a Changelog's order). P02 done;
+  RISKS: R-004 and R-009 mitigated by the device checks, R-005 accepted (the owner chose not to sign); ROADMAP, STATE
+  and the phases index up to date. The vault code hasn't changed since the 2026-12-01-pr24 fixture, so no new one.
+- **Why:** the owner said "Sí, sube a 1.0.0" after the device checks passed.
+- **Rejected:** a new vault fixture (no vault code changed since PR #24).
+- **Tested:** `npm test`, `npm run test:e2e`.
+- **Pending:** after the merge, the owner runs `~/workspace/claude/snowlog-release.sh 1.0.0`.
+- **Files:** package.json, desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock}, agent/mcp.js, CHANGELOG.md,
+  tests/set-version.test.mjs (it no longer needs unreleased lines in the real changelog),
+  docs (RISKS, ROADMAP, STATE, phases/README.md, phases/P02-security-review.md, WORKLOG)
+
+## 2026-12-02 — Device check D3 in Firefox
+- **Phase / issue:** P02
+- **What:** Firefox 132 from Playwright's Docker image (Linux, OrbStack), the same script as D4 and D5: the web flow
+  and the offline portable file pass; P02's D3 is ✅.
+- **Why:** Firefox doesn't start on the Mac from the agent's environment; in a container it does, with the same
+  Gecko engine.
+- **Rejected:** leaving D3 to the owner (he asked the agent to run it).
+- **Tested:** the script is outside the repository; no code changed.
+- **Pending:** D1 seen from home (the owner); then 1.0.0.
+- **Files:** docs (phases/P02-security-review.md, WORKLOG.md)
+
+## 2026-12-02 — Device checks D4 and D5 in WebKit
+- **Phase / issue:** P02
+- **What:** with Playwright's WebKit (Safari's engine) and an emulated iPhone, against a local fake GitHub (the app
+  served with its API address pointed at it): the web flow and the offline portable file pass; results in P02.
+  Firefox doesn't start in the agent's environment (its process sandbox is refused), so D3 stays with the owner.
+- **Why:** the owner asked the agent to run the device checks it can.
+- **Rejected:** intercepting requests to api.github.com (in WebKit one slipped through to the real API with the made-up
+  token); a waitForFunction poll (it needs eval, which the CSP rightly refuses).
+- **Tested:** the script is outside the repository (the agent's scratch folder); no code changed.
+- **Pending:** D3 (Firefox) and D1 seen from home: the owner.
+- **Files:** docs (phases/P02-security-review.md, WORKLOG.md)
+
+## 2026-12-01 — Drawing engine from bsketch ff02d30 (templates without stray spaces)
+- **Phase / issue:** — (R-008)
+- **What:** `node scripts/update-sketch.mjs ../sketch`: the templates no longer have the five lines with only spaces
+  that removing Catalan left.
+- **Why:** keep Snowlog's copy of the engine the same as bsketch's, and the formatting check clean.
+- **Rejected:** nothing.
+- **Tested:** `npm test`.
+- **Pending:** nothing.
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, docs/WORKLOG.md
+
 ## 2026-12-01 — Catalan removed; German, Italian, Chinese and Japanese planned
 - **Phase / issue:** P24, P25 (planned)
 - **What:** `i18n-ca.js` deleted; `ca` out of `LANGS`, `LANG_NAMES`, the dictionaries and the welcome notes; the
