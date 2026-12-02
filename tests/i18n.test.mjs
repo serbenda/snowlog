@@ -17,7 +17,9 @@ const inSource = (s) => app.includes(`'${s.replace(/\\/g, '\\\\').replace(/'/g, 
 test('the language: the chosen one, else the browser\'s, else English', () => {
   assert.equal(pickLang('ca', ['fr-FR']), 'fr', 'a language no longer offered (Catalan): the browser\'s');
   assert.equal(pickLang('auto', ['pt-PT', 'en']), 'pt');
-  assert.equal(pickLang('auto', ['de-DE']), 'en');
+  assert.equal(pickLang('auto', ['ru-RU']), 'en');
+  assert.equal(pickLang('auto', ['de-DE']), 'de');
+  assert.equal(pickLang('auto', ['it-IT', 'en']), 'it');
   assert.equal(pickLang('auto', ['ca-ES', 'es']), 'es');
   assert.equal(pickLang('xx'), 'en');
   assert.equal(translator('en')('Unlock'), 'Unlock');

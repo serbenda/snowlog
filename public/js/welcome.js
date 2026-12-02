@@ -127,4 +127,66 @@ const pt = {
 `,
 };
 
-export const WELCOMES = { en, es, fr, pt };
+const de = {
+  title: 'Willkommen',
+  text: `Dein persönliches Notizbuch, Ende-zu-Ende-verschlüsselt.
+
+## Das Wichtigste
+- Notizen speichern sich von selbst, sobald du aufhörst zu tippen.
+- **Strg+E** wechselt zwischen Bearbeiten und Lesen.
+- **Strg+O** öffnet den Schnellwechsler für Notizen.
+- **Strg+N** erstellt eine neue Notiz.
+- Drücke **?** für die Hilfe und alle Tastenkürzel.
+- Verknüpfe Notizen mit [[Andere Notiz]]: Wenn sie noch nicht existiert, wird sie beim Anklicken erstellt.
+
+## Formatierung
+- [x] Aufgabenlisten
+- **Fett**, *kursiv*, ~~durchgestrichen~~ und ==hervorgehoben==
+- \`Inline-Code\` und Codeblöcke
+
+| Format | So schreibst du es |
+| --- | --- |
+| Tabelle | \`| a | b |\` und darunter \`|---|---|\` |
+| Hinweisbox | \`> [!tip] Titel\` |
+| Tag | #idee |
+
+> [!tip] Hinweisboxen
+> Verwende [!note], [!info], [!warning], [!danger], [!example]… und füge - hinzu, um sie einklappbar zu machen.
+
+> [!info] Wirklich privat
+> Das Repository enthält nur unlesbare Dateien. Ohne deine Passphrase kann niemand das hier lesen.
+`,
+};
+
+const it = {
+  title: 'Benvenuto',
+  text: `Il tuo taccuino personale, cifrato end-to-end.
+
+## Le basi
+- Le note si salvano da sole quando smetti di scrivere.
+- **Ctrl+E** passa tra modifica e lettura.
+- **Ctrl+O** apre il selettore rapido delle note.
+- **Ctrl+N** crea una nuova nota.
+- Premi **?** per la guida e tutte le scorciatoie da tastiera.
+- Collega le note con [[Un'altra nota]]: se non esiste, viene creata quando ci fai clic.
+
+## Formattazione
+- [x] Elenchi di attività
+- **Grassetto**, *corsivo*, ~~barrato~~ ed ==evidenziato==
+- \`codice in linea\` e blocchi di codice
+
+| Formato | Come si scrive |
+| --- | --- |
+| Tabella | \`| a | b |\` e sotto \`|---|---|\` |
+| Riquadro | \`> [!tip] Titolo\` |
+| Tag | #idea |
+
+> [!tip] Riquadri
+> Usa [!note], [!info], [!warning], [!danger], [!example]… e aggiungi - per comprimerli.
+
+> [!info] Davvero privato
+> Il repository contiene solo file illeggibili. Senza la tua passphrase, nessuno può leggere questo testo.
+`,
+};
+
+export const WELCOMES = { en, es, fr, pt, de, it };
