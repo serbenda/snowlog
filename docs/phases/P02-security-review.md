@@ -49,7 +49,7 @@ Mark each line ✅ or ❌ (with what happened). Any ❌ is fixed before `v1.0.0`
 |---|---|---|
 | D1 | ✅ | The portable file for GitHub in a Chromium browser: new vault, a note saved, only random names and ciphertext on GitHub, only `api.github.com` contacted. The note seen from another device: the owner |
 | D2 | ✅ | The link to GitHub's form filled in; a classic token refused |
-| D3 | — | Firefox: the owner (Firefox doesn't start in the agent's environment) |
+| D3 | ✅ (Gecko) | Firefox 132 (Playwright's image in a Linux container: the same Gecko engine) against a local fake GitHub: new vault, a note saved, nothing in plaintext, lock and unlock, Spanish, no console errors; the offline portable file stores inside the browser and the note is there when the file is opened again |
 | D4 | ✅ (WebKit) | Safari's engine (WebKit 18.2, Playwright) against a local fake GitHub: new vault, a note saved, nothing in plaintext, lock and unlock, Spanish, no console errors; the offline portable file from disk stores inside the browser and the note is there when the file is opened again. A real Safari: the owner, if he wants |
 | D5 | ✅ (emulated) | An iPhone 13 emulated in WebKit (screen, touch, user agent): new vault, today's note, a note saved, nothing in plaintext, lock and unlock, Spanish, no console errors. A real phone: the owner, if he wants |
 | D6 | ✅ | The macOS app opens (provenance verified), in Spanish; notes kept inside the app survive quitting. It can't open folders on macOS (WebKit): its message no longer says "use Chrome or Edge" |

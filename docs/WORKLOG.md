@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Device check D3 in Firefox
+- **Phase / issue:** P02
+- **What:** Firefox 132 from Playwright's Docker image (Linux, OrbStack), the same script as D4 and D5: the web flow
+  and the offline portable file pass; P02's D3 is ✅.
+- **Why:** Firefox doesn't start on the Mac from the agent's environment; in a container it does, with the same
+  Gecko engine.
+- **Rejected:** leaving D3 to the owner (he asked the agent to run it).
+- **Tested:** the script is outside the repository; no code changed.
+- **Pending:** D1 seen from home (the owner); then 1.0.0.
+- **Files:** docs (phases/P02-security-review.md, WORKLOG.md)
+
 ## 2026-12-02 — Device checks D4 and D5 in WebKit
 - **Phase / issue:** P02
 - **What:** with Playwright's WebKit (Safari's engine) and an emulated iPhone, against a local fake GitHub (the app
