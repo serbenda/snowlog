@@ -49,4 +49,21 @@ export const CONFIG = {
   localSaveDelayMs: 1000,
   // Days without a backup before a reminder (0 = never).
   backupReminderDays: 7,
+
+  // Company rules for this copy (policy.js, docs/SELF_HOSTING.md → "Company rules"). Left out or empty, everything is
+  // allowed. They shape what this copy offers; GitHub's own settings and the managed computers stay the real limits.
+  policy: {
+    // Owners (people or organizations) whose repositories can hold notes, e.g. ['acme']. [] = any.
+    allowedOwners: [],
+    // The longest lock (minutes unused) a person can choose. 0 = up to 240.
+    maxLockMinutes: 0,
+    // Notes in a folder on the computer or in the browser, without GitHub.
+    localFolders: true,
+    // The portable files: download links on the sign-in screen, and building them from this copy.
+    portable: true,
+    // 'all', 'encrypted' (encrypted backups only, no unencrypted export) or 'none'.
+    backups: 'all',
+    // Snowlog's agent server for AI assistants (agent/mcp.js).
+    agentAccess: true,
+  },
 };

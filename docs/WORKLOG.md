@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Company rules (P13)
+- **Phase / issue:** P13
+- **What:** `config.js` → `policy` (policy.js): allowed repository owners (sign-in, start, agent server's remote),
+  the longest lock (app and agent), local folders, portable files (links and build), backups (all, encrypted, none)
+  and the agent server on or off. SELF_HOSTING "Company rules", THREAT_MODEL row, P13 file.
+- **Why:** S5, after S4 (the owner's "empieza con S4, S5").
+- **Rejected:** rules fetched from a server or per person (the copy is the rule); presenting them as enforcement
+  against someone running another copy (a web page can't; GitHub and the managed computers are the limits).
+- **Files:** public/js/policy.js, public/js/app.js, public/js/config.js, public/js/i18n-*.js, public/sw.js,
+  agent/mcp.js, agent/gitdir.js, scripts/build-portable.mjs, tests/policy.test.mjs, docs, CHANGELOG
+- **Commits:** feat: company rules (P13)
+- **Tested:** `npm test` 232; in the browser with test rules (links gone, another owner refused).
+- **Pending:** P16, then P14's design.
+
 ## 2026-12-02 — Tabs and a second pane (P09)
 - **Phase / issue:** P09
 - **What:** a tab bar of the notes opened lately; a reading pane beside the editor (Ctrl+click on a link or tab),

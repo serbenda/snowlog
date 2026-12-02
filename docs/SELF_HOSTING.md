@@ -28,6 +28,24 @@ run ([ADR 0011](decisions/0011-token-only-access.md)).
    `node scripts/build-portable.mjs --github` (its CSP comes from `config.js`) and hand out
    `dist/snowlog-portable-github.html`.
 
+## Company rules
+`config.js` → `policy` says what this copy offers ([P13](phases/P13-company-rules.md)). Left out, everything is
+allowed.
+
+| Rule | What it does |
+|---|---|
+| `allowedOwners: ['acme']` | Only repositories of these owners (people or organizations) at sign-in and in the agent server. `[]` = any. |
+| `maxLockMinutes: 15` | The longest lock a person can choose (the app and the agent server). `0` = up to 240. |
+| `localFolders: false` | No notes in a folder or in the browser without GitHub. |
+| `portable: false` | No portable files: no download links, and `build-portable.mjs` builds nothing. |
+| `backups: 'encrypted'` | `'all'`, `'encrypted'` (no unencrypted export) or `'none'`. |
+| `agentAccess: false` | The agent server for AI assistants does not start. |
+
+`npm test` checks that the proposed repository and `lockAfterMinutes` keep these rules. They shape this copy; a
+person who runs another copy, or changes their own browser, is not stopped by them. The limits that hold are on
+GitHub (who may create repositories, the organization's fine-grained token policy, Enterprise IP allow lists) and on
+the managed computers (which sites and files they may open).
+
 ## What a security team should know
 - The site makes requests only to the GitHub API (CSP `connect-src`); no analytics, third parties or sign-in service.
 - GitHub only ever stores random file names and ciphertext ([FORMAT.md](FORMAT.md), [THREAT_MODEL.md](THREAT_MODEL.md)).

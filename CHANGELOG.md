@@ -21,6 +21,8 @@ and versions follow [SemVer](https://semver.org/).
 - **On the phone**: a Markdown toolbar above the keyboard while writing, and swipes from the edges for the panels.
 - **Quick capture** (Ctrl+Shift+Space, a ribbon button or the palette): a new note in the inbox folder with the time
   it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
+- **Company rules** for a company's own copy (`config.js` → `policy`): whose repositories can hold notes, the
+  longest lock, notes outside GitHub, the portable files, backups (all, encrypted only, none) and the agent server.
 
 ### Fixed
 - A query's own words ("Note", "No results.") are shown in the interface's language.

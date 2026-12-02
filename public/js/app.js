@@ -26,6 +26,7 @@ import { textToElements } from './sketch-textdiagram.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
 import { merge3 } from './merge.js';
 import { aiScope, AI_MODES } from './aiscope.js';
+import { policyOf, ownerAllowed, lockMinutes } from './policy.js';
 import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
@@ -138,6 +139,10 @@ const S = {
 // Settings in force: config.js as the base, the vault's own ("Settings" in the app) on top.
 const DEFAULTS = { ...(CONFIG.workspace || {}), lockAfterMinutes: CONFIG.lockAfterMinutes, backupReminderDays: CONFIG.backupReminderDays };
 const WS = { ...DEFAULTS };
+// The company's rules for this copy (policy.js): what it offers, whatever each vault's settings say.
+const POLICY = policyOf(CONFIG);
+const canExportPlain = () => !S.local && POLICY.backups === 'all';
+const canBackUp = () => POLICY.backups !== 'none';
 function applySettings() {
   for (const k of Object.keys(WS)) delete WS[k];
   Object.assign(WS, workspaceSettings(DEFAULTS, S.vault?.getSettings?.() || {}, S.vault?.index));
@@ -252,6 +257,11 @@ function showLogin(message) {
       repoInput.focus();
       return false;
     }
+    if (!ownerAllowed(POLICY, r.owner)) {
+      showError(err, trf('This copy of Snowlog only opens repositories of: {owners}.', { owners: POLICY.allowedOwners.join(', ') }));
+      repoInput.focus();
+      return false;
+    }
     CONFIG.notesRepo = Auth.chooseRepo(r);
     return true;
   };
@@ -275,9 +285,9 @@ function showLogin(message) {
     repoField,
     tokenForm,
     h('div', { class: 'lock-links' },
-      h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub')),
-      portable() ? null : h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version')),
-      portable() ? null : h('a', { class: 'link-btn', href: 'snowlog-portable-github.html', download: 'snowlog-portable-github.html' }, tr('Download the portable version for GitHub (for computers where nothing can be installed)'))),
+      POLICY.localFolders ? h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub')) : null,
+      portable() || !POLICY.portable ? null : h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version')),
+      portable() || !POLICY.portable ? null : h('a', { class: 'link-btn', href: 'snowlog-portable-github.html', download: 'snowlog-portable-github.html' }, tr('Download the portable version for GitHub (for computers where nothing can be installed)'))),
     err,
   );
 }
@@ -355,6 +365,8 @@ async function canUseBrowser() {
 }
 
 async function showLocalStart(message) {
+  // The company's rules may leave out notes on the computer (policy.localFolders): GitHub only.
+  if (!POLICY.localFolders) return showLogin(message);
   const err = errorLine();
   if (message) showError(err, message);
   const remembered = canPickFolder() ? await recallHandle() : null;
@@ -498,7 +510,7 @@ function saveBackupState(st) {
 
 function backupReminder() {
   const days = Number(WS.backupReminderDays) || 0;
-  if (!days || !S.vault || !S.vault.notes().length) return;
+  if (!days || !canBackUp() || !S.vault || !S.vault.notes().length) return;
   const st = backupState();
   const now = Date.now();
   if (!st.since) saveBackupState({ ...st, since: now });
@@ -515,7 +527,7 @@ function backupReminder() {
 
 // Online: an encrypted .snowlog file (opens with the passphrase or the code). Local: a .zip with the .md files.
 async function backupNow() {
-  if (!S.vault) return;
+  if (!S.vault || !canBackUp()) return;
   if (S.local) return exportZip();
   await saveNow();
   setStatus('');
@@ -605,7 +617,7 @@ async function restoreBackup(file) {
 }
 
 async function exportZip() {
-  if (!S.vault) return;
+  if (!S.vault || (!S.local && !canExportPlain()) || !canBackUp()) return;
   if (!S.local) {
     const ok = await confirmModal(tr('Export unencrypted copy'),
       tr('The .zip will hold all your notes in plaintext. Keep it somewhere safe.'), tr('Export'), false);
@@ -1021,7 +1033,7 @@ function trackActivity() {
   const mark = () => { S.lastActivity = Date.now(); };
   for (const ev of ['keydown', 'pointerdown', 'wheel', 'touchstart']) addEventListener(ev, mark, { passive: true });
   setInterval(() => {
-    if (S.vault && !S.local && Date.now() - S.lastActivity > (Number(WS.lockAfterMinutes) || 10) * 60000) lock();
+    if (S.vault && !S.local && Date.now() - S.lastActivity > lockMinutes(POLICY, WS.lockAfterMinutes) * 60000) lock();
   }, 15000);
 }
 
@@ -3133,9 +3145,9 @@ function commands() {
     ['setup', tr('Set up my space'), '', () => setupSpace()],
     ['examples', tr('Load examples'), '', () => loadExamples()],
     ['import', tr('Import a Markdown folder'), '', () => ACTIONS.import()],
-    ['backup', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), '', () => backupNow()],
+    canBackUp() && ['backup', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), '', () => backupNow()],
     ['restore', tr('Import a backup (.snowlog or .zip)'), '', () => $('backup-input').click()],
-    !S.local && ['export', tr('Export unencrypted (.zip)'), '', () => exportZip()],
+    canExportPlain() && ['export', tr('Export unencrypted (.zip)'), '', () => exportZip()],
     !S.local && ['security', tr('Passphrase and recovery'), '', () => securityModal()],
     !S.local && ['key', tr('Change the GitHub token'), '', () => changeToken()],
     !S.local && ['history', tr('Changes by assistants'), '', () => assistantChangesModal()],
@@ -3297,7 +3309,7 @@ async function settingsModal() {
     const [fTpls, iTpls] = text('st-tpls', 'Templates folder', cur.templatesFolder, 'dl-folders', 'What is here does not show up in queries.');
     const [fAtt, iAtt] = text('st-att', 'Attachments folder', cur.attachmentsFolder, 'dl-folders');
     const openDaily = h('input', { type: 'checkbox', id: 'st-open', checked: !!cur.openDailyOnStart });
-    const [fLock, iLock] = num('st-lock', 'Lock after this many minutes unused', cur.lockAfterMinutes, 1, 240);
+    const [fLock, iLock] = num('st-lock', 'Lock after this many minutes unused', lockMinutes(POLICY, cur.lockAfterMinutes), 1, POLICY.maxLockMinutes);
     const [fBk, iBk] = num('st-bk', 'Backup reminder every (days)', cur.backupReminderDays, 0, 365, '0 = no reminder.');
     const themeSel = h('select', { class: 'input', id: 'st-theme' },
       ...[['auto', 'Automatic (the system\'s)'], ['light', 'Light'], ['dark', 'Dark']]
@@ -3325,11 +3337,11 @@ async function settingsModal() {
       h('h3', {}, tr('Day to day')), fHome, fDaily, fTpl,
       h('label', { class: 'check', for: 'st-open' }, openDaily, tr('Open today\'s note on start')),
       h('h3', {}, tr('Folders')), fTpls, fAtt,
-      h('h3', {}, tr('Security and backups')), S.local ? null : fLock, fBk,
-      S.local ? null : h('h3', {}, tr('Assistants (AI)')),
-      S.local ? null : h('div', { class: 'field' }, h('label', { for: 'st-ai-mode' }, tr('What assistants can read')), aiMode),
-      S.local ? null : aiFoldersField,
-      S.local ? null : h('p', { class: 'field-hint', id: 'st-ai-hint' }, tr('Assistants (Claude and others) only reach your notes through Snowlog\'s agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.')),
+      h('h3', {}, tr('Security and backups')), S.local ? null : fLock, canBackUp() ? fBk : null,
+      S.local || !POLICY.agentAccess ? null : h('h3', {}, tr('Assistants (AI)')),
+      S.local || !POLICY.agentAccess ? null : h('div', { class: 'field' }, h('label', { for: 'st-ai-mode' }, tr('What assistants can read')), aiMode),
+      S.local || !POLICY.agentAccess ? null : aiFoldersField,
+      S.local || !POLICY.agentAccess ? null : h('p', { class: 'field-hint', id: 'st-ai-hint' }, tr('Assistants (Claude and others) only reach your notes through Snowlog\'s agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.')),
       h('h3', {}, tr('This device')), h('div', { class: 'field' }, h('label', { for: 'st-theme' }, tr('Theme')), themeSel),
       h('div', { class: 'field' }, h('label', { for: 'st-lang' }, tr('Language')), langSel),
       h('p', { class: 'field-hint' }, S.local ? tr('Settings are stored in the folder (.snowlog/settings.json).') : tr('Settings are stored encrypted in your vault and apply on all your devices. The theme and the language are for this device only.')),
@@ -3342,7 +3354,7 @@ async function settingsModal() {
       const clean = (v) => normalizePath(v || '');
       const lockMin = Math.round(Number(iLock.value));
       const bkDays = Math.round(Number(iBk.value));
-      if (!S.local && !(lockMin >= 1 && lockMin <= 240)) return showError(err, tr('The lock must be between 1 and 240 minutes.'));
+      if (!S.local && !(lockMin >= 1 && lockMin <= POLICY.maxLockMinutes)) return showError(err, trf('The lock must be between 1 and {max} minutes.', { max: POLICY.maxLockMinutes }));
       if (!(bkDays >= 0 && bkDays <= 365)) return showError(err, tr('The reminder must be between 0 and 365 days.'));
       const aiList = [...new Set(aiFolders.value.split('\n').map(clean).filter(Boolean))];
       if (aiMode.value === 'only' && !aiList.length) return showError(err, tr('Write at least one folder that assistants can read, or choose “None”.'));
@@ -3360,7 +3372,7 @@ async function settingsModal() {
           openDailyOnStart: openDaily.checked,
           ...(S.local ? {} : { lockAfterMinutes: lockMin }),
           backupReminderDays: bkDays,
-          ...(S.local ? {} : { ai: aiSetting }),
+          ...(S.local || !POLICY.agentAccess ? {} : { ai: aiSetting }),
         },
       });
     });
@@ -4370,9 +4382,9 @@ function noteMenu(x, y) {
     ['setup', tr('Set up my space…'), () => setupSpace()],
     ['example', tr('Load examples…'), () => loadExamples()],
     ['import', tr('Import folder…'), () => ACTIONS.import()],
-    ['download', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), () => backupNow()],
   );
-  if (!S.local) items.push(['download', tr('Export unencrypted (.zip)'), () => exportZip()]);
+  if (canBackUp()) items.push(['download', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), () => backupNow()]);
+  if (canExportPlain()) items.push(['download', tr('Export unencrypted (.zip)'), () => exportZip()]);
   items.push(['import', tr('Import a backup (.snowlog or .zip)…'), () => $('backup-input').click()]);
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
@@ -4612,7 +4624,9 @@ async function boot() {
     showLocalStart();
     return undefined;
   }
-  CONFIG.notesRepo = Auth.chosenRepo();
+  // A repository remembered from before the company's rules (or from another copy) is dropped if they don't allow it.
+  const chosen = Auth.chosenRepo();
+  CONFIG.notesRepo = ownerAllowed(POLICY, chosen.owner) ? chosen : Auth.chooseRepo({ ...CONFIG.notesRepo });
   // Coming back from the sign-in with GitHub that existed before (?code=…): the address is cleaned up.
   if (/[?&](code|state|error)=/.test(location.search)) history.replaceState(null, '', `${location.origin}${location.pathname}`);
   const cached = Auth.cachedVault();

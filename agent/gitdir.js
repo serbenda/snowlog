@@ -84,6 +84,12 @@ export class GitDirRepo {
     return git(this.dir, args, opts);
   }
 
+  // The remote's address (to check its owner against the company's rules), or null without a remote.
+  async remoteUrl() {
+    if (!this.remote) return null;
+    return (await this.git(['remote', 'get-url', this.remote])).trim() || null;
+  }
+
   // sha of the remote branch's last commit (after fetching it), or null if it is empty.
   async fetchHead() {
     if (this.remote) {
