@@ -16,6 +16,19 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Snowlog 1.0.0 released
+- **Phase / issue:** P04 done; S3 done
+- **What:** the owner ran `~/workspace/claude/snowlog-release.sh 1.0.0`: the Desktop workflow on main (`908b42b`),
+  the tag `v1.0.0`, and the release with snowlog-windows.exe, snowlog-macos.zip, snowlog-linux.AppImage,
+  snowlog-portable.html and snowlog-portable-github.html, each with its `.intoto.jsonl` (one checked again from the
+  release with `gh attestation verify`). The release script now uses `origin/main` detached (main is checked out in
+  another worktree, ~/workspace/github/snowlog). ROADMAP and STATE up to date.
+- **Why:** the first release, after the device checks.
+- **Rejected:** checking out the main branch in this worktree (git refuses: it is in use elsewhere).
+- **Tested:** the workflow's three builds passed; provenance verified by the script and again from the release.
+- **Pending:** the next phases (P24 German and Italian first).
+- **Files:** docs (ROADMAP, STATE, WORKLOG)
+
 ## 2026-12-02 — Snowlog 1.0.0
 - **Phase / issue:** P04 (first release); P02 closed
 - **What:** `node scripts/set-version.mjs 1.0.0 --date 2026-12-02`: package.json, the desktop app (tauri.conf.json,

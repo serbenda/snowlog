@@ -7,16 +7,16 @@ Last updated: 2026-12-02
 
 ## Where we are
 - **Mode:** full
-- **Current stage:** S3 — Release (see [ROADMAP](ROADMAP.md)); S5 and S6 started
-- **Phase in progress:** [P04](RELEASING.md): `v1.0.0` (P02 done, 2026-12-02)
+- **Current stage:** S3 done (**v1.0.0 released**, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
+- **Phase in progress:** none; next P24 (German and Italian)
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
   artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
   token only ([ADR 0011](decisions/0011-token-only-access.md))
 - **Working branch:** `development`
 
 ## Current work
-- `v1.0.0`: the version PR (`node scripts/set-version.mjs 1.0.0`); once merged, the owner releases with
-  `~/workspace/claude/snowlog-release.sh 1.0.0`.
+- **Snowlog 1.0.0 is out:** https://github.com/serbenda/snowlog/releases/tag/v1.0.0 (tag on `908b42b`), the web at
+  https://snowlog.bendi.dev, the three executables and both portable files with signed provenance.
 
 ## Recently done (2026-12-01 → 12-02)
 - P02 closed: the device checks D1–D8 pass (Firefox, Safari's engine and an emulated iPhone with Playwright, the
@@ -30,8 +30,7 @@ Last updated: 2026-12-02
 - Access with a personal token only (ADR 0011); R-002 (older versions put back) mitigated.
 
 ## Next
-1. P04: release `v1.0.0`.
-2. After 1.0, one at a time: P24 German and Italian, P25 Chinese and Japanese, P22 related notes, P23 quick capture,
+1. One at a time: P24 German and Italian, P25 Chinese and Japanese, P22 related notes, P23 quick capture,
    then S4 (P08–P12) and S5 (P13–P16).
 
 ## Blocked / awaiting decision
