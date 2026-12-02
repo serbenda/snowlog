@@ -32,6 +32,7 @@ the token-only access, the portable file for GitHub and the assistants' scope)
 | Note text and imports (folder import, `.snowlog`/`.zip` backups, `.excalidraw`/`.sketch`) | The owner, or whoever wrote the file | Markdown, JSON, images, PDFs | No (treated as untrusted) |
 | GitHub API responses | GitHub | JSON | HTTPS |
 | MCP server (stdio) | The local MCP client | Tool calls | Local process; the passphrase only through a system dialog |
+| Share to Snowlog (manifest `share_target`, P23) | Any app on the device, through the system's share sheet | Title, text and link | No (treated as untrusted text the owner then saves) |
 
 ## Threats and controls
 | Threat | Entry point | Control | How it is checked |
@@ -48,6 +49,7 @@ the token-only access, the portable file for GitHub and the assistants' scope)
 | A stalled save keeps the key in memory after the auto-lock | Network | Locking waits at most 15 s for a save in progress; the text then waits encrypted in the outbox (P02, F5) | Code review (`lock()` in `app.js`) |
 | An assistant reads notes the owner didn't share | MCP server | Settings → Assistants (all but some folders, only some, none) and `ai: false` in a note, enforced in `agent/ops.js → shared()`; notes in hidden folders aren't decrypted; no tool changes the setting (P20) | `aiscope.test.mjs`, `agent.test.mjs` |
 | An agent steered by a note it reads (prompt injection) changes notes | MCP server | Tool annotations (`readOnlyHint`, `destructiveHint` on `write_note`) so clients ask before writing; every change is a commit the owner can undo from ⋯ → Changes by assistants (P21); no delete tool (moves and archives only); the vault locks 8 hours after unlocking however busy the agent keeps it (P02, F8) | `agent.test.mjs` |
+| Shared content leaks or runs | Share to Snowlog | The service worker turns the POST into a redirect to `./#share=…`: the fragment is never sent to a server and nothing is stored; the page cleans the address at once, keeps it only in memory (wiped on lock) and puts it in the capture dialog as plain text; the note it becomes is rendered by the same escaping renderer (P23) | `capture.test.mjs` |
 | Clickjacking | Framing | Snowlog does not start inside an iframe (GitHub Pages cannot send `frame-ancestors`) | Code review (`boot()` in `app.js`) |
 | A passphrase changed or key rotated elsewhere keeps the old one valid here | `vault.json` cached | On unlock the cached `vault.json` is compared with the repository's; rotation makes other devices ask again | `vault.test.mjs`, e2e "rotating the key" |
 | An earlier `vault.json` put back in the repository (after a rotation or a passphrase change) | Repository files | Each key slot carries a seal: the vault's epoch encrypted with that slot's key, raised by every key or passphrase change. The device remembers the highest epoch it has opened and refuses a lower one (or the same one with another key); key changes refuse a `vault.json` that changed since this device opened it (P02, F2) | `crypto.test.mjs` "epochs: …" |
@@ -65,7 +67,7 @@ the token-only access, the portable file for GitHub and the assistants' scope)
 | Service worker cache | The web app itself (HTML, CSS, JS, icon) | Yes, but no data |
 | Memory | DEK, decrypted notes | Wiped on lock |
 
-On lock (by hand or after 10 minutes) the editor, reading view, highlighting, tree, outline, backlinks, search,
+On lock (by hand or after 10 minutes) the editor, reading view, highlighting, tree, outline, backlinks, related notes, suggested links, search,
 tags, notices, open dialogs, breadcrumbs, the tab title and the attachments' `blob:` URLs are emptied.
 
 ## Findings of the internal review (2026-11-13)

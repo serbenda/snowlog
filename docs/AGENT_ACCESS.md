@@ -148,4 +148,4 @@ checks:
 
 ## Next
 
-See [ROADMAP](ROADMAP.md) → S6: related notes (P22) and quick capture (P23). A command-line client is not planned: any MCP client, or a script with `agent/ops.js`, does it.
+In the app, related notes and suggested links (P22) and quick capture to the inbox (P23) work without an assistant; `process_inbox` sorts what was captured. A command-line client is not planned: any MCP client, or a script with `agent/ops.js`, does it.

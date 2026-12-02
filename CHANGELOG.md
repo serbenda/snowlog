@@ -5,6 +5,13 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Related notes and suggested links** in the right panel: the notes closest to the open one (shared tags, links
+  and rare words) and the titles it mentions without a link, with "Add link". Worked out in the browser, with no AI
+  and no network.
+- **Quick capture** (Ctrl+Shift+Space, a ribbon button or the palette): a new note in the inbox folder with the time
+  it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

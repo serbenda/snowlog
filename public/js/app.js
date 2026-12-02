@@ -28,6 +28,8 @@ import { aiScope, AI_MODES } from './aiscope.js';
 import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
+import { relatedNotes, suggestedLinks, linkMention } from './related.js';
+import { captureNote, sharedFromHash } from './capture.js';
 import { parseQuery, runQuery, renderResult } from './query.js';
 import { applyTemplate, dailyPath, isoDate, parseIsoDate, DAILY_TEMPLATE, starterSpace, workspaceSettings } from './templates.js';
 
@@ -77,6 +79,7 @@ const ICONS = {
   settings: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
   settings: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
   key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20 M17 17l2-2',
+  inbox: 'M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -935,7 +938,10 @@ function wipe() {
   $('tree').replaceChildren();
   $('outline').replaceChildren();
   $('backlinks').replaceChildren();
+  $('related').replaceChildren();
+  $('suggested').replaceChildren();
   $('calendar').replaceChildren();
+  S.shared = null;
   S.notesIdx.clear();
   S.drawText.clear();
   S.indexReady = null;
@@ -1038,6 +1044,12 @@ async function enterApp() {
     refreshBacklinks();
     if (S.mode === 'read' && S.current) runQueries();
   }).catch(() => {});
+  // Something shared from another app (the phone's share sheet) waits for the vault to be open.
+  if (S.shared) {
+    const shared = S.shared;
+    S.shared = null;
+    setTimeout(() => captureModal(shared), 300);
+  }
   if (WS.openDailyOnStart && WS.dailyFolder && S.vault.index.folders.includes(WS.dailyFolder)) {
     openDaily();
     return;
@@ -1104,6 +1116,8 @@ function showEmpty() {
   $('breadcrumb').replaceChildren();
   $('outline').replaceChildren(h('p', { class: 'outline-empty' }, tr('No note open')));
   $('backlinks').replaceChildren();
+  $('related').replaceChildren();
+  $('suggested').replaceChildren();
   setStatus('');
   $('st-words').textContent = '';
   $('st-chars').textContent = '';
@@ -2228,6 +2242,88 @@ function refreshBacklinks() {
       class: 'outline-item', type: 'button', title: n.path, onclick: () => openNote(n.id),
     }, n.name))
     : [h('p', { class: 'outline-empty' }, tr('No notes link here'))]));
+  refreshRelated(me);
+}
+
+// --- Related notes and suggested links (related.js: in the browser, no AI, no network) ---
+function refreshRelated(me) {
+  const rel = $('related');
+  const sug = $('suggested');
+  if (!rel || !sug) return;
+  if (!S.current || !me || !S.indexReady) {
+    rel.replaceChildren();
+    sug.replaceChildren();
+    return;
+  }
+  const notes = indexedNotes();
+  const related = relatedNotes(me, notes);
+  rel.replaceChildren(...(related.length
+    ? related.map(({ note, tags }) => h('button', {
+      class: 'outline-item', type: 'button', onclick: () => openNote(note.id),
+      title: tags.length ? `${note.path} · ${tags.map((t) => `#${t}`).join(' ')}` : note.path,
+    }, note.name))
+    : [h('p', { class: 'outline-empty' }, tr('No related notes yet'))]));
+  const suggested = suggestedLinks(me, notes);
+  sug.replaceChildren(...(suggested.length
+    ? suggested.map((n) => h('div', { class: 'suggest-row' },
+      h('button', { class: 'outline-item', type: 'button', title: n.path, onclick: () => openNote(n.id) }, n.name),
+      h('button', {
+        class: 'btn small', type: 'button', 'aria-label': trf('Link “{name}”', { name: n.name }), onclick: () => linkSuggested(n),
+      }, tr('Add link'))))
+    : [h('p', { class: 'outline-empty' }, tr('Nothing to link'))]));
+}
+
+async function linkSuggested(n) {
+  if (!S.current) return;
+  // A title that more than one note has is linked by its path, so the link is not mistaken.
+  const same = indexedNotes().filter((x) => x.name.toLowerCase() === n.name.toLowerCase()).length;
+  const text = linkMention($('editor').value, n.name, same > 1 ? n.path : n.name);
+  if (text == null) return;
+  $('editor').value = text;
+  autosize();
+  S.dirty = true;
+  await saveNow();
+  syncIndex();
+  if (S.mode === 'read') setMode('read');
+  refreshBacklinks();
+}
+
+// --- Quick capture: a new note in the inbox folder, to sort later ---
+function captureModal(prefill = null) {
+  if (!S.vault) return Promise.resolve();
+  const folder = WS.inboxFolder || 'Inbox';
+  return modal((close) => {
+    const box = h('textarea', { class: 'input capture-text', id: 'cap-text', rows: '6', 'aria-label': tr('What do you want to keep?'), placeholder: tr('What do you want to keep?') });
+    if (prefill) box.value = [prefill.title, prefill.text, prefill.url].filter(Boolean).join('\n');
+    const err = errorLine();
+    const form = h('form', { class: 'modal capture', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Quick capture') },
+      h('h2', {}, tr('Quick capture')),
+      box,
+      h('small', { class: 'field-hint' }, trf('Saved as a new note in “{folder}”, to sort later. Ctrl+Enter saves.', { folder })),
+      err,
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Cancel')),
+        h('button', { class: 'btn primary', type: 'submit' }, tr('Save'))));
+    const save = async () => {
+      if (!box.value.trim()) return showError(err, tr('Write something first.'));
+      const { name, body } = captureNote(prefill && box.value === [prefill.title, prefill.text, prefill.url].filter(Boolean).join('\n')
+        ? prefill : { text: box.value });
+      if (S.dirty) await saveNow();
+      const id = await run(() => S.vault.createNote(S.vault.freePath(folder, name), body));
+      if (!id) return undefined;
+      close(id);
+      syncIndex();
+      renderTree();
+      notice(trf('Saved in “{folder}”', { folder }));
+      return undefined;
+    };
+    box.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); save(); }
+    });
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); save(); });
+    setTimeout(() => box.focus(), 0);
+    return form;
+  });
 }
 
 // --- Calendar ---
@@ -2855,6 +2951,7 @@ function commands() {
     cur && ['history', tr('Version history'), '', () => historyModal(cur)],
     cur && ['delete', tr('Delete note'), '', () => deleteNote(cur)],
     ['graph', tr('Graph view'), 'Ctrl+G', () => graphView()],
+    ['capture', tr('Quick capture'), 'Ctrl+Shift+Space', () => captureModal()],
     ['help', tr('Help and keyboard shortcuts'), '?', () => helpModal()],
     cur && ['graph-local', tr('Graph of this note'), '', () => graphView(cur)],
     ['board', tr('New Kanban board'), '', () => newBoard()],
@@ -2903,7 +3000,7 @@ const HELP_GUIDE = [
 const HELP_KEYS = [
   ['Notes', [
     ['Open a note', ['Ctrl', 'O']], ['Search all notes', ['Ctrl', 'Shift', 'F']], ['New note', ['Ctrl', 'N']],
-    ['Today\'s note', ['Ctrl', 'D']], ['Switch between editing and reading', ['Ctrl', 'E']], ['Save now', ['Ctrl', 'S']],
+    ['Today\'s note', ['Ctrl', 'D']], ['Quick capture', ['Ctrl', 'Shift', 'Space']], ['Switch between editing and reading', ['Ctrl', 'E']], ['Save now', ['Ctrl', 'S']],
     ['Command palette', ['Ctrl', 'P']], ['Graph view', ['Ctrl', 'G']], ['This help', ['?']],
   ]],
   ['Writing', [
@@ -3918,6 +4015,7 @@ const ACTIONS = {
   'toggle-right': () => togglePanel('right'),
   switcher: () => quickSwitcher(),
   'new-note': () => newNote(),
+  capture: () => captureModal(),
   'new-folder': () => newFolder(''),
   import: () => { if (S.vault) $('import-input').click(); },
   today: () => openDaily(),
@@ -3930,7 +4028,7 @@ const ACTIONS = {
 };
 
 const BUTTON_ICONS = {
-  'toggle-left': 'files', switcher: 'search', 'new-note': 'filePlus', 'new-folder': 'folderPlus', 'collapse-all': 'collapse', import: 'import', today: 'today', home: 'home',
+  'toggle-left': 'files', switcher: 'search', 'new-note': 'filePlus', capture: 'inbox', 'new-folder': 'folderPlus', 'collapse-all': 'collapse', import: 'import', today: 'today', home: 'home',
   lock: 'lock', logout: 'logout', settings: 'settings', palette: 'command', graph: 'graph', 'note-menu': 'more', 'toggle-right': 'sidebarRight', 'toggle-mode': 'read',
 };
 
@@ -4045,6 +4143,7 @@ function setupUi() {
     if (!mod || ev.altKey) return;
     const k = ev.key.toLowerCase();
     if (k === 'f' && ev.shiftKey) { ev.preventDefault(); openSearch(); return; }
+    if (ev.code === 'Space' && ev.shiftKey) { ev.preventDefault(); captureModal(); return; }
     if (k === 'e') { ev.preventDefault(); ACTIONS['toggle-mode'](); }
     else if (k === 'o') { ev.preventDefault(); quickSwitcher(); }
     else if (k === 'p') { ev.preventDefault(); commandPalette(); }
@@ -4108,6 +4207,10 @@ async function boot() {
     return undefined;
   }
   registerServiceWorker();
+  // Shared from another app (sw.js hands it over after "#"): kept in memory until the vault is open, and the address
+  // is cleaned at once so it stays out of the history.
+  S.shared = sharedFromHash(location.hash);
+  if (S.shared) history.replaceState(null, '', `${location.origin}${location.pathname}`);
   setupUi();
   trackActivity();
   if (offlineOnly()) {

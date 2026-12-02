@@ -17,6 +17,9 @@
   merged line by line; only clashing lines keep a copy.
 - Works offline once opened (installable app), with encrypted backups (`.snowlog`) and import of a Markdown folder.
 - Search across all notes, a command palette (Ctrl+P), bookmarks, link previews and settings inside the app.
+- **Connections without AI:** each note shows related notes and the titles it mentions without a link, worked out
+  in the browser.
+- **Quick capture** (Ctrl+Shift+Space, or share from the phone) into an inbox, to sort later.
 
 ## Ways to use it
 | Case | What you open | Where the notes are |

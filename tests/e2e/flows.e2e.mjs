@@ -357,6 +357,34 @@ test('help: "?" or the palette open a short guide and every shortcut; not while 
   await page.close();
 });
 
+test('quick capture lands in the inbox; a note suggests linking the titles it mentions', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  // Ctrl+Shift+Space, from anywhere.
+  await page.eval('document.activeElement.blur(); document.body.focus()');
+  await page.press('Space', { ctrl: true, shift: true });
+  await page.waitFor('!!document.querySelector(".modal.capture, #modal-root .capture-text")');
+  await page.fill('#cap-text', 'Kitchen renovation plan\nTiles and paint');
+  await page.eval('document.querySelector("#modal-root form").requestSubmit()');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => n.textContent.includes("Inbox"))', 30000);
+  assert.equal(await page.eval('document.getElementById("modal-root").childElementCount'), 0);
+  // The ribbon's button opens it too; Esc closes it without saving.
+  await page.click('.ribbon [data-action=capture]');
+  await page.waitFor('!!document.querySelector("#cap-text")');
+  await page.press('Escape');
+  // Writing its title in another note offers a link to it.
+  await page.eval('const e = document.getElementById("editor"); e.focus(); e.setSelectionRange(e.value.length, e.value.length)');
+  await page.type('\nNext week: the kitchen renovation plan.');
+  await page.press('S', { ctrl: true });
+  await page.waitFor('[...document.querySelectorAll("#suggested .outline-item")].some((b) => b.textContent === "Kitchen renovation plan")', 30000);
+  await page.click('#suggested .btn', 'Add link');
+  await page.waitFor('document.getElementById("editor").value.includes("[[Kitchen renovation plan|kitchen renovation plan]]")', 15000);
+  await page.waitFor('![...document.querySelectorAll("#suggested .outline-item")].some((b) => b.textContent === "Kitchen renovation plan")', 15000);
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 // The interface in each language: nothing of it is left in English (the notes are the user's, not the interface's).
 for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['fr', 'Déverrouiller'], ['pt', 'Desbloquear'], ['de', 'Entsperren'], ['it', 'Sblocca'], ['zh', '解锁'], ['ja', 'ロック解除']]) {
   test(`the interface in ${lang}: unlock, the app, the palette, settings and help, with no English left`, { skip, timeout: 180000 }, async () => {

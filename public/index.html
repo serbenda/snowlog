@@ -28,6 +28,7 @@
     <button class="ribbon-btn" data-action="switcher" aria-label="Open note (Ctrl+O)" title="Open note (Ctrl+O)"></button>
     <button class="ribbon-btn" data-action="palette" aria-label="Command palette (Ctrl+P)" title="Command palette (Ctrl+P)"></button>
     <button class="ribbon-btn" data-action="new-note" aria-label="New note (Ctrl+N)" title="New note (Ctrl+N)"></button>
+    <button class="ribbon-btn" data-action="capture" aria-label="Quick capture (Ctrl+Shift+Space)" title="Quick capture (Ctrl+Shift+Space)"></button>
     <button class="ribbon-btn" data-action="today" aria-label="Today's note (Ctrl+D)" title="Today's note (Ctrl+D)"></button>
     <button class="ribbon-btn" data-action="home" aria-label="Dashboard" title="Dashboard"></button>
     <button class="ribbon-btn" data-action="graph" aria-label="Graph view (Ctrl+G)" title="Graph view (Ctrl+G)"></button>
@@ -118,6 +119,14 @@
       <section class="side-section">
         <div class="sidebar-header"><span class="sidebar-title">Backlinks</span></div>
         <nav class="outline" id="backlinks" aria-label="Backlinks"></nav>
+      </section>
+      <section class="side-section">
+        <div class="sidebar-header"><span class="sidebar-title">Related notes</span></div>
+        <nav class="outline" id="related" aria-label="Related notes"></nav>
+      </section>
+      <section class="side-section">
+        <div class="sidebar-header"><span class="sidebar-title">Suggested links</span></div>
+        <div class="outline" id="suggested" aria-label="Suggested links" role="group"></div>
       </section>
     </div>
   </aside>

@@ -18,6 +18,8 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P19](P19-assistant-tools.md) | S6 | The assistant as the vault's helper | ✅ |
 | [P20](P20-ai-scope.md) | S6 | What assistants can read | ✅ |
 | [P21](P21-assistant-undo.md) | S6 | See and undo what an assistant changed | ✅ |
+| [P22](P22-related-notes.md) | S6 | Related notes and suggested links | ✅ |
+| [P23](P23-quick-capture.md) | S6 | Quick capture | ✅ |
 
 P03 moved to P19; P04 (the first release) follows [RELEASING.md](../RELEASING.md); P18 was dropped (see the
 [ROADMAP](../ROADMAP.md)); the other phases have no file until they start.

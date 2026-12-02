@@ -12,7 +12,7 @@
 | S3 | Release | Independent security review with no open High findings; portable file tested on real Firefox and Safari; the repo on the template's guardrails; no High risks open | ✅ |
 | S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ⬜ |
 | S5 | Company use | A company runs its own copy against its own GitHub (Enterprise Cloud or Server) with its own rules; colleagues share a vault without anyone else reading it; signed installers for managed computers; the documents a security team asks for | ⏳ |
-| S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ⏳ |
+| S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ✅ |
 
 Legend: ⬜ not started · ⏳ in progress · ✅ done
 
@@ -70,5 +70,5 @@ of its own, since VISION rules out third parties in the page.
 | P20 | [What assistants can read](phases/P20-ai-scope.md): all but some folders, only some folders, or nothing; a note hides itself with `ai: false`; enforced by the agent server | ✅ |
 | P19 | [The assistant as the vault's helper](phases/P19-assistant-tools.md): edit by section and properties, move with link rewriting, archive, tick tasks, run queries, orphans and unresolved links, recent changes; a note of instructions for assistants; ready-made prompts (process the inbox, weekly review, distill a note, connect ideas) | ✅ |
 | P21 | [See and undo what an assistant changed](phases/P21-assistant-undo.md): its commits marked as its own, a list in the app with "undo" | ✅ |
-| P22 | Related notes and suggested links, computed in the browser with no AI and no network (works in the portable file too) | ⬜ |
-| P23 | Quick capture: an inbox, a capture shortcut, share to Snowlog from the phone | ⬜ |
+| P22 | [Related notes and suggested links](phases/P22-related-notes.md), computed in the browser with no AI and no network (works in the portable file too) | ✅ |
+| P23 | [Quick capture](phases/P23-quick-capture.md): an inbox, a capture shortcut, share to Snowlog from the phone | ✅ |

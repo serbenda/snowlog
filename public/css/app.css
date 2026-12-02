@@ -601,6 +601,10 @@ button { cursor: pointer; }
 }
 .outline-item:hover { background: var(--hover); color: var(--text-normal); }
 .outline-empty { padding: 8px 14px; color: var(--text-faint); font-size: 13px; }
+.suggest-row { display: flex; align-items: center; gap: 6px; padding-right: 10px; }
+.suggest-row .outline-item { flex: 1; min-width: 0; }
+.btn.small { padding: 2px 8px; font-size: 12px; min-height: 24px; flex: none; }
+.capture-text { width: 100%; min-height: 8em; resize: vertical; font: inherit; }
 
 /* ---------- Context menu, modals, notices ---------- */
 .menu {
