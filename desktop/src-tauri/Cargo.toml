@@ -2,7 +2,7 @@
 # GitHub Actions builds it (.github/workflows/desktop.yml) for Windows, macOS and Linux.
 [package]
 name = "snowlog"
-version = "1.1.0"
+version = "1.2.0"
 description = "Encrypted notebook"
 authors = ["Sergio Santiago Bendaña Quesada"]
 license-file = "../../LICENSE"
