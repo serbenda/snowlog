@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Device checks D4 and D5 in WebKit
+- **Phase / issue:** P02
+- **What:** with Playwright's WebKit (Safari's engine) and an emulated iPhone, against a local fake GitHub (the app
+  served with its API address pointed at it): the web flow and the offline portable file pass; results in P02.
+  Firefox doesn't start in the agent's environment (its process sandbox is refused), so D3 stays with the owner.
+- **Why:** the owner asked the agent to run the device checks it can.
+- **Rejected:** intercepting requests to api.github.com (in WebKit one slipped through to the real API with the made-up
+  token); a waitForFunction poll (it needs eval, which the CSP rightly refuses).
+- **Tested:** the script is outside the repository (the agent's scratch folder); no code changed.
+- **Pending:** D3 (Firefox) and D1 seen from home: the owner.
+- **Files:** docs (phases/P02-security-review.md, WORKLOG.md)
+
 ## 2026-12-01 — Drawing engine from bsketch ff02d30 (templates without stray spaces)
 - **Phase / issue:** — (R-008)
 - **What:** `node scripts/update-sketch.mjs ../sketch`: the templates no longer have the five lines with only spaces
