@@ -16,6 +16,16 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Snowlog 1.2.0
+- **Phase / issue:** P25 released
+- **What:** `node scripts/set-version.mjs 1.2.0 --date 2026-12-02` (package.json, the desktop app, the MCP server,
+  CHANGELOG's `[1.2.0]`: Chinese and Japanese). The vault code hasn't changed since 1.0.0: no new fixture.
+- **Why:** the owner's plan: 1.2 with Chinese and Japanese.
+- **Rejected:** nothing.
+- **Tested:** `npm test`.
+- **Pending:** after the merge, the owner runs `~/workspace/claude/snowlog-release.sh 1.2.0`.
+- **Files:** package.json, desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock}, agent/mcp.js, CHANGELOG.md, docs/WORKLOG.md
+
 ## 2026-12-02 — Chinese and Japanese (P25)
 - **Phase / issue:** P25
 - **What:** `i18n-zh.js` and `i18n-ja.js` (518 strings each), `LANGS` and `LANG_NAMES` (简体中文, 日本語), the welcome

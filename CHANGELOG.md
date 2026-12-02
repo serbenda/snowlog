@@ -5,6 +5,8 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
 ### Added
 - **Chinese (simplified) and Japanese**: the whole interface, the help, the welcome note and the drawing templates.
   Search finds their words without spaces, tags work in them, and the word count counts each character, as word
