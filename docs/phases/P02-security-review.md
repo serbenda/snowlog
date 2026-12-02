@@ -1,10 +1,10 @@
 # P02 — Independent security review, and tests on real devices
 
 - **Stage:** S3
-- **Status:** ⏳ in progress
+- **Status:** ✅ done
 - **Issue:** —
-- **Dates:** 2026-11-26 → —
-- **Owner approvals:** 2026-11-26 "empieza tú"
+- **Dates:** 2026-11-26 → 2026-12-02
+- **Owner approvals:** 2026-11-26 "empieza tú"; 2026-12-01 "Todas D1–D8", "No firmar"; 2026-12-02 "Sí, sube a 1.0.0"
 
 ## Goal
 Snowlog's first release ships with no known High security finding ([R-001](../RISKS.md)) and is known to work on the
@@ -28,7 +28,7 @@ browsers and devices people use ([R-004](../RISKS.md)).
 - [x] axe-core: no violation on the sign-in screen and the portable file, light and dark (the unlocked app needs a
   vault: checked by the owner with P02's device tests).
 - [x] `npm test` and `npm run test:e2e` pass.
-- [ ] The owner's tests on real devices (R-004): the checklist below, D1–D8.
+- [x] The owner's tests on real devices (R-004): the checklist below, D1–D8 (run by the agent where it could, with the owner's token on the work computer's browser).
 
 ## The owner's checklist on real devices
 Mark each line ✅ or ❌ (with what happened). Any ❌ is fixed before `v1.0.0`.

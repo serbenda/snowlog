@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Snowlog 1.0.0
+- **Phase / issue:** P04 (first release); P02 closed
+- **What:** `node scripts/set-version.mjs 1.0.0 --date 2026-12-02`: package.json, the desktop app (tauri.conf.json,
+  Cargo.toml, Cargo.lock), the MCP server and CHANGELOG's `[1.0.0]` (sections in Keep a Changelog's order). P02 done;
+  RISKS: R-004 and R-009 mitigated by the device checks, R-005 accepted (the owner chose not to sign); ROADMAP, STATE
+  and the phases index up to date. The vault code hasn't changed since the 2026-12-01-pr24 fixture, so no new one.
+- **Why:** the owner said "Sí, sube a 1.0.0" after the device checks passed.
+- **Rejected:** a new vault fixture (no vault code changed since PR #24).
+- **Tested:** `npm test`, `npm run test:e2e`.
+- **Pending:** after the merge, the owner runs `~/workspace/claude/snowlog-release.sh 1.0.0`.
+- **Files:** package.json, desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock}, agent/mcp.js, CHANGELOG.md,
+  tests/set-version.test.mjs (it no longer needs unreleased lines in the real changelog),
+  docs (RISKS, ROADMAP, STATE, phases/README.md, phases/P02-security-review.md, WORKLOG)
+
 ## 2026-12-02 — Device check D3 in Firefox
 - **Phase / issue:** P02
 - **What:** Firefox 132 from Playwright's Docker image (Linux, OrbStack), the same script as D4 and D5: the web flow

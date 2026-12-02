@@ -10,7 +10,7 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | Phase | Stage | Title | Status |
 |---|---|---|---|
 | [P01](P01-adopt-project-template.md) | S3 | Adopt project-template 1.0.0, everything in English | ✅ |
-| [P02](P02-security-review.md) | S3 | Independent security review; tests on real devices | ⏳ |
+| [P02](P02-security-review.md) | S3 | Independent security review; tests on real devices | ✅ |
 | [P05](P05-vault-format.md) | S3 | The vault format, written down and tested | ✅ |
 | [P06](P06-fuzz-and-performance.md) | S3 | Fuzzing and a big vault | ✅ |
 | [P07](P07-any-github.md) | S5 | Any GitHub and any repository | ✅ |

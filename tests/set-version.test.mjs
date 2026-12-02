@@ -12,7 +12,8 @@ const files = {
   cargoToml: read('desktop/src-tauri/Cargo.toml'),
   cargoLock: read('desktop/src-tauri/Cargo.lock'),
   mcpJs: read('agent/mcp.js'),
-  changelog: read('CHANGELOG.md'),
+  // The real changelog right after a release has nothing unreleased: one line is added, as work would.
+  changelog: read('CHANGELOG.md').replace('## [Unreleased]\n', '## [Unreleased]\n\n### Added\n- Something new.\n'),
 };
 
 test('the version is set everywhere at once, and the changelog gets its section', () => {
