@@ -7,17 +7,17 @@ Last updated: 2026-12-02
 
 ## Where we are
 - **Mode:** full
-- **Current stage:** S3 done (**v1.0.0** and **v1.1.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none; P25 (Chinese and Japanese) done on development, for 1.2
+- **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
+- **Phase in progress:** none; next P22 (related notes) and P23 (quick capture)
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
   artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
   token only ([ADR 0011](decisions/0011-token-only-access.md))
 - **Working branch:** `development`
 
 ## Current work
-- **Snowlog 1.1.0 is out** (German and Italian): https://github.com/serbenda/snowlog/releases/tag/v1.1.0 (tag on
-  `31131c4`); 1.0.0 on `908b42b`. The web at https://snowlog.bendi.dev, the three executables and both portable files
-  with signed provenance.
+- **Snowlog 1.2.0 is out** (Chinese and Japanese): https://github.com/serbenda/snowlog/releases/tag/v1.2.0 (tag on
+  `46bed97`); 1.1.0 (German and Italian) on `31131c4`, 1.0.0 on `908b42b`. The web at https://snowlog.bendi.dev, the
+  three executables and both portable files with signed provenance.
 
 ## Recently done (2026-12-01 → 12-02)
 - P02 closed: the device checks D1–D8 pass (Firefox, Safari's engine and an emulated iPhone with Playwright, the

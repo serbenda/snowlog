@@ -16,6 +16,16 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Snowlog 1.2.0 released
+- **Phase / issue:** P25
+- **What:** `snowlog-release.sh 1.2.0`: tag `v1.2.0` on `46bed97`, the release with the five files and their
+  provenance (all three builds passed the first time).
+- **Why:** Chinese and Japanese for everyone.
+- **Rejected:** nothing.
+- **Tested:** the three builds; provenance verified by the release script.
+- **Pending:** P22, P23.
+- **Files:** docs (STATE, WORKLOG)
+
 ## 2026-12-02 — Snowlog 1.2.0
 - **Phase / issue:** P25 released
 - **What:** `node scripts/set-version.mjs 1.2.0 --date 2026-12-02` (package.json, the desktop app, the MCP server,
