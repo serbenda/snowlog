@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Related notes: titles found without a RegExp (Semgrep)
+- **Phase / issue:** P22
+- **What:** `related.js` finds a title in a line with a plain, accent-folding text search and checks the letters
+  around it, instead of a regular expression built from the title.
+- **Why:** Semgrep's ReDoS rule (a RegExp built from a variable) failed the SAST check of PR #37.
+- **Rejected:** escaping the title and keeping the RegExp (the rule still flags it).
+- **Files:** public/js/related.js, docs/WORKLOG.md
+- **Commits:** fix(related): find titles with a text search, not a RegExp built from them (Semgrep)
+- **Tested:** `npm test` 219 pass; the e2e flow "quick capture … suggests linking".
+- **Pending:** nothing.
+
 ## 2026-12-02 — Related notes and quick capture (P22, P23)
 - **Phase / issue:** P22, P23
 - **What:** `related.js` (related notes by tags, links and rare words; suggested links for titles mentioned without
