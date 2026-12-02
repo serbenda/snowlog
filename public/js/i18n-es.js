@@ -554,4 +554,11 @@ export const ES = {
   "Toggle task": "Marcar o desmarcar la tarea",
   "Diagram: {n} boxes and {m} arrows": "Diagrama: {n} cajas y {m} flechas",
   "Source": "Código",
+  "Formatting": "Formato",
+  "Heading": "Encabezado",
+  "Link to a note": "Enlazar a una nota",
+  "Tag": "Etiqueta",
+  "Task": "Tarea",
+  "Outdent": "Reducir sangría",
+  "Indent": "Sangría",
 };

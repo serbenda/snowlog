@@ -554,4 +554,11 @@ export const FR = {
   "Toggle task": "Cocher ou décocher la tâche",
   "Diagram: {n} boxes and {m} arrows": "Diagramme : {n} boîtes et {m} flèches",
   "Source": "Source",
+  "Formatting": "Mise en forme",
+  "Heading": "Titre",
+  "Link to a note": "Lien vers une note",
+  "Tag": "Étiquette",
+  "Task": "Tâche",
+  "Outdent": "Diminuer le retrait",
+  "Indent": "Augmenter le retrait",
 };

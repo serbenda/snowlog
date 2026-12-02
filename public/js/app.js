@@ -4123,6 +4123,71 @@ async function renderTags() {
     : [h('p', { class: 'search-empty' }, tr('No tags yet. Write #something in a note.'))]));
 }
 
+// --- The phone: a Markdown toolbar above the keyboard while writing, and swipes for the side panels ---
+const MD_ACTIONS = {
+  heading: (v, s) => Ed.cycleHeading(v, s),
+  bold: (v, s, e) => Ed.toggleWrap(v, s, e, '**'),
+  italic: (v, s, e) => Ed.toggleWrap(v, s, e, '*'),
+  link: (v, s, e) => Ed.surround(v, s, e, '[[', ']]'),
+  tag: (v, s, e) => Ed.surround(v, s, e, '#'),
+  task: (v, s) => Ed.toggleTask(v, s),
+  bullet: (v, s) => Ed.toggleBullet(v, s),
+  indent: (v, s, e) => Ed.indentLines(v, s, e, false),
+  outdent: (v, s, e) => Ed.indentLines(v, s, e, true),
+};
+const touchScreen = () => matchMedia('(pointer: coarse)').matches;
+
+function setupPhone() {
+  const bar = $('md-toolbar');
+  const ed = $('editor');
+  // Above the on-screen keyboard: the visual viewport is what is left of the screen.
+  const place = () => {
+    const vv = window.visualViewport;
+    bar.style.bottom = vv ? `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px` : '0px';
+  };
+  const show = (on) => {
+    bar.hidden = !(on && touchScreen() && S.current && S.mode === 'edit');
+    $('app').classList.toggle('md-toolbar-on', !bar.hidden);
+    if (!bar.hidden) place();
+  };
+  ed.addEventListener('focus', () => show(true));
+  ed.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ed) show(false); }, 150));
+  window.visualViewport?.addEventListener('resize', place);
+  window.visualViewport?.addEventListener('scroll', place);
+  // pointerdown keeps the focus (and the keyboard) in the editor.
+  bar.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  bar.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-md]');
+    if (!btn) return;
+    const { value, selectionStart: s, selectionEnd: e } = ed;
+    const edit = MD_ACTIONS[btn.dataset.md]?.(value, s, e);
+    if (edit) applyEdit(edit);
+    ed.focus();
+  });
+
+  // Swipes: from the left edge opens the files, from the right edge the side panel; the other way closes them.
+  let start = null;
+  document.addEventListener('touchstart', (ev) => {
+    if (!isMobile() || ev.touches.length !== 1 || !S.vault || $('modal-root').childElementCount) { start = null; return; }
+    const t = ev.touches[0];
+    start = { x: t.clientX, y: t.clientY, edge: t.clientX < 24 ? 'left' : (t.clientX > innerWidth - 24 ? 'right' : null) };
+  }, { passive: true });
+  document.addEventListener('touchend', (ev) => {
+    if (!start) return;
+    const t = ev.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    const from = start;
+    start = null;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    const app = $('app');
+    if (app.classList.contains('mobile-left') && dx < 0) closeMobilePanels();
+    else if (app.classList.contains('mobile-right') && dx > 0) closeMobilePanels();
+    else if (from.edge === 'left' && dx > 0 && !app.classList.contains('mobile-left')) togglePanel('left');
+    else if (from.edge === 'right' && dx < 0 && !app.classList.contains('mobile-right')) togglePanel('right');
+  }, { passive: true });
+}
+
 function closeMobilePanels() {
   $('app').classList.remove('mobile-left', 'mobile-right');
   $('backdrop').hidden = true;
@@ -4242,6 +4307,7 @@ function setupUi() {
     sideTimer = setTimeout(refreshSide, 300);
   });
   editor.addEventListener('keydown', editorKeydown);
+  setupPhone();
   editor.addEventListener('paste', (ev) => {
     const files = [...(ev.clipboardData?.files || [])];
     if (!files.length) return;

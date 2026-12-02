@@ -99,6 +99,41 @@ export function insertLink(text, start, end) {
   return { start, end, insert, selStart: urlAt, selEnd: urlAt + 8 };
 }
 
+// The phone's toolbar: the line's heading goes none → # → ## → ### → none.
+export function cycleHeading(text, start) {
+  const ls = lineStart(text, start);
+  const le = lineEnd(text, start);
+  const line = text.slice(ls, le);
+  const m = line.match(/^(#{1,6})\s+/);
+  const level = m ? m[1].length : 0;
+  const rest = m ? line.slice(m[0].length) : line;
+  const next = level >= 3 ? rest : `${'#'.repeat(level + 1)} ${rest}`;
+  const delta = next.length - line.length;
+  const at = Math.max(ls, start + delta);
+  return { start: ls, end: le, insert: next, selStart: at, selEnd: at };
+}
+
+// The phone's toolbar: the line becomes a list item ("- "), or stops being one.
+export function toggleBullet(text, start) {
+  const ls = lineStart(text, start);
+  const le = lineEnd(text, start);
+  const line = text.slice(ls, le);
+  const task = line.match(/^(\s*[-*+]\s+)\[[ xX]\]\s*/);
+  const m = line.match(/^(\s*)[-*+]\s+/);
+  // A task becomes a plain item; an item stops being one; anything else becomes one.
+  const next = task ? task[1] + line.slice(task[0].length)
+    : m ? line.slice(0, m[1].length) + line.slice(m[0].length) : line.replace(/^(\s*)/, '$1- ');
+  const delta = next.length - line.length;
+  const at = Math.max(ls, start + delta);
+  return { start: ls, end: le, insert: next, selStart: at, selEnd: at };
+}
+
+// Types `before` and `after` around the selection (the cursor between them when nothing is selected).
+export function surround(text, start, end, before, after = '') {
+  const sel = text.slice(start, end);
+  return { start, end, insert: `${before}${sel}${after}`, selStart: start + before.length, selEnd: start + before.length + sel.length };
+}
+
 // Ctrl+Enter: ticks or unticks the line's task; if it is not a task, turns it into one.
 export function toggleTask(text, start) {
   const ls = lineStart(text, start);

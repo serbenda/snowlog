@@ -16,6 +16,7 @@ and versions follow [SemVer](https://semver.org/).
   only what changes is written. **Tables sort** by a column with a click, in reading and in query results.
 - **Diagrams from text**: a ` ```diagram ` block (a list, `A -> B` lines) or a ` ```mermaid ` flowchart is drawn in
   reading, hand-drawn like the drawings, offline.
+- **On the phone**: a Markdown toolbar above the keyboard while writing, and swipes from the edges for the panels.
 - **Quick capture** (Ctrl+Shift+Space, a ribbon button or the palette): a new note in the inbox folder with the time
   it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
 

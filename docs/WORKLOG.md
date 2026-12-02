@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — The phone: Markdown toolbar and swipes (P12)
+- **Phase / issue:** P12
+- **What:** a toolbar on touch screens while editing (above the keyboard), swipes from the edges for the panels,
+  `cycleHeading`, `toggleBullet` and `surround` in `editor.js`.
+- **Why:** the owner's "empieza con S4, S5".
+- **Rejected:** the toolbar on desktop (shortcuts cover it).
+- **Files:** public/js/editor.js, public/js/app.js, public/index.html, public/css/app.css, public/js/i18n-*.js,
+  tests/editor.test.mjs, docs (P12, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat: the phone's Markdown toolbar and swipes (P12)
+- **Tested:** `npm test`; in the browser with the phone preset.
+- **Pending:** nothing.
+
 ## 2026-12-02 — Diagrams from text inside notes (P11)
 - **Phase / issue:** P11
 - **What:** reading view draws ` ```diagram ` blocks and ` ```mermaid ` flowcharts with the sketch engine's

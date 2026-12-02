@@ -554,4 +554,11 @@ export const ZH = {
   "Toggle task": "勾选或取消任务",
   "Diagram: {n} boxes and {m} arrows": "图表：{n} 个框和 {m} 个箭头",
   "Source": "源代码",
+  "Formatting": "格式",
+  "Heading": "标题",
+  "Link to a note": "链接到笔记",
+  "Tag": "标签",
+  "Task": "任务",
+  "Outdent": "减少缩进",
+  "Indent": "增加缩进",
 };

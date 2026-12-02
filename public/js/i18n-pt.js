@@ -554,4 +554,11 @@ export const PT = {
   "Toggle task": "Marcar ou desmarcar a tarefa",
   "Diagram: {n} boxes and {m} arrows": "Diagrama: {n} caixas e {m} setas",
   "Source": "Código",
+  "Formatting": "Formatação",
+  "Heading": "Título",
+  "Link to a note": "Ligar a uma nota",
+  "Tag": "Etiqueta",
+  "Task": "Tarefa",
+  "Outdent": "Diminuir recuo",
+  "Indent": "Aumentar recuo",
 };

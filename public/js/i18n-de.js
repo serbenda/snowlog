@@ -554,4 +554,11 @@ export const DE = {
   "Toggle task": "Aufgabe abhaken oder zurücksetzen",
   "Diagram: {n} boxes and {m} arrows": "Diagramm: {n} Kästen und {m} Pfeile",
   "Source": "Quelltext",
+  "Formatting": "Formatierung",
+  "Heading": "Überschrift",
+  "Link to a note": "Link zu einer Notiz",
+  "Tag": "Tag",
+  "Task": "Aufgabe",
+  "Outdent": "Ausrücken",
+  "Indent": "Einrücken",
 };

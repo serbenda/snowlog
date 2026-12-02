@@ -554,4 +554,11 @@ export const IT = {
   "Toggle task": "Spunta o togli la spunta",
   "Diagram: {n} boxes and {m} arrows": "Diagramma: {n} riquadri e {m} frecce",
   "Source": "Sorgente",
+  "Formatting": "Formattazione",
+  "Heading": "Titolo",
+  "Link to a note": "Collegamento a una nota",
+  "Tag": "Tag",
+  "Task": "Attività",
+  "Outdent": "Riduci rientro",
+  "Indent": "Aumenta rientro",
 };

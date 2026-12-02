@@ -107,3 +107,21 @@ test('highlighting escapes HTML and keeps the exact text', () => {
   assert.ok(html.includes('class="hl-heading"'));
   assert.ok(!html.includes('hl-strong">no'), 'there is no formatting inside a code block');
 });
+
+test('the phone toolbar: headings cycle, bullets toggle, links and tags wrap the selection', () => {
+  const apply = (text, e) => text.slice(0, e.start) + e.insert + text.slice(e.end);
+  let t = 'Title\nnext';
+  for (const want of ['# Title', '## Title', '### Title', 'Title']) {
+    const e = Ed.cycleHeading(t, 2);
+    t = apply(t, e);
+    assert.equal(t.split('\n')[0], want);
+    assert.ok(e.selStart >= 0 && e.selStart <= t.indexOf('\n'));
+  }
+  assert.equal(apply('  item', Ed.toggleBullet('  item', 3)), '  - item');
+  assert.equal(apply('  - item', Ed.toggleBullet('  - item', 5)), '  item');
+  assert.equal(apply('- [ ] task', Ed.toggleBullet('- [ ] task', 3)), '- task');
+  const link = Ed.surround('see Plan now', 4, 8, '[[', ']]');
+  assert.equal(apply('see Plan now', link), 'see [[Plan]] now');
+  assert.deepEqual([link.selStart, link.selEnd], [6, 10]);
+  assert.equal(apply('x ', Ed.surround('x ', 2, 2, '#')), 'x #');
+});

@@ -554,4 +554,11 @@ export const JA = {
   "Toggle task": "タスクの完了を切り替え",
   "Diagram: {n} boxes and {m} arrows": "図：ボックス {n} 個、矢印 {m} 本",
   "Source": "ソース",
+  "Formatting": "書式",
+  "Heading": "見出し",
+  "Link to a note": "ノートへのリンク",
+  "Tag": "タグ",
+  "Task": "タスク",
+  "Outdent": "インデントを戻す",
+  "Indent": "インデント",
 };
