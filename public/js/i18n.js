@@ -8,10 +8,12 @@ import { FR } from './i18n-fr.js';
 import { PT } from './i18n-pt.js';
 import { DE } from './i18n-de.js';
 import { IT } from './i18n-it.js';
+import { ZH } from './i18n-zh.js';
+import { JA } from './i18n-ja.js';
 
-export const LANGS = ['en', 'es', 'fr', 'pt', 'de', 'it'];
-export const LANG_NAMES = { en: 'English', es: 'Español', fr: 'Français', pt: 'Português', de: 'Deutsch', it: 'Italiano' };
-const DICTS = { en: {}, es: ES, fr: FR, pt: PT, de: DE, it: IT };
+export const LANGS = ['en', 'es', 'fr', 'pt', 'de', 'it', 'zh', 'ja'];
+export const LANG_NAMES = { en: 'English', es: 'Español', fr: 'Français', pt: 'Português', de: 'Deutsch', it: 'Italiano', zh: '简体中文', ja: '日本語' };
+const DICTS = { en: {}, es: ES, fr: FR, pt: PT, de: DE, it: IT, zh: ZH, ja: JA };
 
 // The language to use: the one chosen, or the browser's when it is "auto" (English if it isn't one we have).
 export function pickLang(choice, navigatorLangs = []) {

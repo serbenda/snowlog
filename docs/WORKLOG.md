@@ -16,6 +16,31 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Chinese and Japanese (P25)
+- **Phase / issue:** P25
+- **What:** `i18n-zh.js` and `i18n-ja.js` (518 strings each), `LANGS` and `LANG_NAMES` (简体中文, 日本語), the welcome
+  notes, the service worker's list (cache `snowlog-v23`); `markdown.js` → `wordCount` counts each Chinese or Japanese
+  character as a word; tests that search finds their words without spaces, by tag and by folder; the drawing engine
+  from bsketch 0990462 (wrapping between characters, fonts with their characters, templates).
+- **Why:** the owner's languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese.
+- **Rejected:** a word segmenter for search (search already matches inside the text, so words without spaces are found).
+- **Tested:** `npm test` 208 pass, `npm run test:e2e` 22 pass (the language walkthroughs in Chinese and Japanese).
+- **Pending:** a native speaker's read; version 1.2.0 when the owner wants it.
+- **Files:** public/js/{i18n,i18n-zh,i18n-ja,welcome,markdown,sketch-*}.js, public/css/sketch.css, public/sw.js,
+  tests/{i18n,markdown,search}.test.mjs, tests/e2e/flows.e2e.mjs, CHANGELOG.md, docs (ROADMAP, STATE, WORKLOG)
+
+## 2026-12-02 — Snowlog 1.1.0 released
+- **Phase / issue:** P24
+- **What:** `snowlog-release.sh 1.1.0`: tag `v1.1.0` on `31131c4`, the release with the five files and their provenance.
+  The macOS build failed once on npm's optional-dependency bug (the Tauri CLI's darwin binary not installed) and
+  passed when rerun; the lockfile hasn't changed.
+- **Why:** German and Italian for everyone.
+- **Rejected:** changing the lockfile (it has the darwin packages; the same build passed on development minutes
+  before).
+- **Tested:** the three builds; provenance verified by the release script.
+- **Pending:** P25 (Chinese and Japanese).
+- **Files:** docs (STATE, WORKLOG)
+
 ## 2026-12-02 — Snowlog 1.1.0
 - **Phase / issue:** P24 released
 - **What:** `node scripts/set-version.mjs 1.1.0 --date 2026-12-02` (package.json, the desktop app, the MCP server,

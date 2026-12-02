@@ -1,4 +1,4 @@
-// Copied from serbenda/bsketch (js/scene.js, commit 3e2ef65) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/scene.js, commit 0990462) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // A drawing's scene: a list of elements with their style. Pure functions (no DOM) to create, measure,
@@ -27,12 +27,14 @@ export const FORMAT = 'sketch';
 export const VERSION = 1;
 export const LINE_HEIGHT = 1.25;
 export const FONT_NAME = 'Sketch Hand';
-export const FONT = `"${FONT_NAME}", "Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive`;
+// After the Latin ones, fonts with Chinese and Japanese characters (the handwriting font has none), from each system.
+const CJK = '"Hiragino Maru Gothic ProN", "PingFang SC", "Yu Gothic", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans CJK JP"';
+export const FONT = `"${FONT_NAME}", "Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", ${CJK}, cursive`;
 // Text fonts: the handwriting one (the default, not stored) and two from the system, so nothing more is
 // downloaded and the site still works offline.
 export const FONTS = {
   hand: FONT,
-  normal: 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+  normal: `system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, ${CJK}, sans-serif`,
   code: 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
 };
 export const fontOf = (el) => FONTS[el.font] || FONT;
@@ -198,7 +200,13 @@ export const isFrame = (el) => el.type === 'frame';
 // --- Text: measuring and lines ---
 // The real measure comes from the renderer (canvas.measureText); without a DOM it is estimated.
 // measure(text, fontSize, family): `family` is one of FONTS.
-let measure = (text, fontSize, family = FONT) => text.length * fontSize * (family === FONTS.code ? 0.6 : family === FONTS.normal ? 0.55 : 0.5);
+// Chinese, Japanese and Korean characters: each one a word of its own, and as wide as the font size.
+const CJK_CHAR = /[\u2e80-\u303f\u3040-\u30ff\u3100-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/u;
+const CJK_ALL = new RegExp(CJK_CHAR.source, 'gu');
+let measure = (text, fontSize, family = FONT) => {
+  const wide = (text.match(CJK_ALL) || []).length;
+  return (text.length - wide) * fontSize * (family === FONTS.code ? 0.6 : family === FONTS.normal ? 0.55 : 0.5) + wide * fontSize;
+};
 // Elements are never changed in place (every change creates a new one), so their box can be cached per
 // object. A new text measurer starts the cache again.
 let boxes = new WeakMap();
@@ -216,7 +224,9 @@ function wrap(line, width, fontSize, family) {
   if (measure(line, fontSize, family) <= width) return [line];
   const out = [];
   let cur = '';
-  for (const word of line.split(/(\s+)/)) {
+  // Spaces separate words; in Chinese and Japanese, which don't use them, a line may break between any two characters.
+  const tokens = line.match(new RegExp(`\\s+|${CJK_CHAR.source}|[^\\s${CJK_CHAR.source.slice(1, -1)}]+`, 'gu')) || [];
+  for (const word of tokens) {
     if (!word) continue;
     const next = cur + word;
     if (measure(next, fontSize, family) <= width || !cur.trim()) {

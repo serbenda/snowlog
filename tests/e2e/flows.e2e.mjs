@@ -358,7 +358,7 @@ test('help: "?" or the palette open a short guide and every shortcut; not while 
 });
 
 // The interface in each language: nothing of it is left in English (the notes are the user's, not the interface's).
-for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['fr', 'Déverrouiller'], ['pt', 'Desbloquear'], ['de', 'Entsperren'], ['it', 'Sblocca']]) {
+for (const [lang, unlockWord] of [['es', 'Desbloquear'], ['fr', 'Déverrouiller'], ['pt', 'Desbloquear'], ['de', 'Entsperren'], ['it', 'Sblocca'], ['zh', '解锁'], ['ja', 'ロック解除']]) {
   test(`the interface in ${lang}: unlock, the app, the palette, settings and help, with no English left`, { skip, timeout: 180000 }, async () => {
     const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
     const page = await browser.newPage({ intercept: fake.fetch });

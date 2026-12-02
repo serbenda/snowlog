@@ -366,7 +366,11 @@ export function outline(md) {
   return heads;
 }
 
+// Words, counted as word processors do: Chinese and Japanese characters (written without spaces) one by one.
+const CJK_CHAR_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 export function wordCount(md) {
-  const words = parseFrontmatter(md).body.trim().match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
-  return words ? words.length : 0;
+  const body = parseFrontmatter(md).body;
+  const cjk = (body.match(CJK_CHAR_RE) || []).length;
+  const words = body.replace(CJK_CHAR_RE, ' ').trim().match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
+  return cjk + (words ? words.length : 0);
 }
