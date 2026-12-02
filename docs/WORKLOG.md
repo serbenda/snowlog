@@ -24,7 +24,8 @@
   `share_target`, handed by the service worker to the page after `#`. 13 strings in the 7 languages.
 - **Why:** the owner's "continua" after the list of what was left (P22 and P23 first).
 - **Rejected:** embeddings or AI in the page (VISION); keeping shared content in the service worker's cache (the
-  `#` redirect stores nothing); a note per day for captures (one note per capture is what `process_inbox` expects).
+  `#` redirect stores nothing); a note per day for captures (one note per capture is what `process_inbox` expects); a regular expression built from a
+  title (Semgrep's ReDoS rule): titles are found with a plain, accent-folding text search.
 - **Files:** public/js/related.js, public/js/capture.js, public/js/app.js, public/index.html, public/css/app.css,
   public/sw.js, public/manifest.webmanifest, public/js/i18n-*.js, tests/related.test.mjs, tests/capture.test.mjs,
   tests/e2e/flows.e2e.mjs, tests/e2e/cdp.mjs, docs (P22, P23, ROADMAP, STATE, THREAT_MODEL, AGENT_ACCESS), README,

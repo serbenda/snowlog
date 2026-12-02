@@ -86,13 +86,21 @@ export function relatedNotes(me, notes, { limit = 6, min = 0.12 } = {}) {
   return out.sort((a, b) => b.score - a.score || a.note.name.localeCompare(b.note.name, 'en')).slice(0, limit);
 }
 
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// A title as a whole word, without case: letters or digits around it make it part of another word.
-// Chinese and Japanese have no spaces, so there a title of two characters or more is found anywhere.
-function titleRe(name) {
-  const edge = CJK_RE.test(name) ? '' : '(?<![\\p{L}\\p{N}])';
-  const end = CJK_RE.test(name) ? '' : '(?![\\p{L}\\p{N}])';
-  return new RegExp(`${edge}${escapeRe(name)}${end}`, 'iu');
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+// Where a title is in a line as a whole word, ignoring case and accents (-1 when it is not): letters or digits
+// around it make it part of another word. Chinese and Japanese have no spaces, so there it is found anywhere.
+// Plain text search, not a regular expression built from the title.
+function findTitle(line, name) {
+  const hay = fold(line);
+  const needle = fold(name);
+  const whole = !CJK_RE.test(name);
+  for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + 1)) {
+    if (!whole) return at;
+    const before = at > 0 ? line[at - 1] : '';
+    const after = line[at + needle.length] || '';
+    if (!WORD_CHAR_RE.test(before) && !WORD_CHAR_RE.test(after)) return at;
+  }
+  return -1;
 }
 
 // Where the plain text of a line is: links, embeds, `code` and URLs are left out (their places become spaces).
@@ -108,8 +116,7 @@ export function suggestedLinks(me, notes, { limit = 8 } = {}) {
     const key = name.toLowerCase();
     if (n.id === me.id || seen.has(key) || linksTo(me, n)) continue;
     if ([...name].length < (CJK_RE.test(name) ? 2 : 4) || /^\d{4}-\d{2}-\d{2}$/.test(name)) continue;
-    const re = titleRe(name);
-    if (lines.some((l) => re.test(l))) {
+    if (lines.some((l) => findTitle(l, name) !== -1)) {
       seen.add(key);
       out.push(n);
     }
@@ -121,13 +128,12 @@ export function suggestedLinks(me, notes, { limit = 8 } = {}) {
 // was written: [[path|Text]]). Returns the new text, or null when there is no plain mention left.
 export function linkMention(text, name, target = name) {
   const lines = text.split('\n');
-  const re = titleRe(name);
   for (const { line, value } of contentLines(text)) {
-    const m = re.exec(plainOf(value));
-    if (!m) continue;
-    const written = value.slice(m.index, m.index + m[0].length);
+    const at = findTitle(plainOf(value), name);
+    if (at === -1) continue;
+    const written = value.slice(at, at + name.length);
     const link = target === written ? `[[${written}]]` : `[[${target}|${written}]]`;
-    lines[line] = value.slice(0, m.index) + link + value.slice(m.index + m[0].length);
+    lines[line] = value.slice(0, at) + link + value.slice(at + name.length);
     return lines.join('\n');
   }
   return null;
