@@ -561,4 +561,11 @@ export const ZH = {
   "Task": "任务",
   "Outdent": "减少缩进",
   "Indent": "增加缩进",
+  "Open notes": "打开的笔记",
+  "Second pane": "第二窗格",
+  "Open here to edit": "在此打开以编辑",
+  "Close the second pane": "关闭第二窗格",
+  "Close “{name}”": "关闭“{name}”",
+  "Open this note in the second pane": "在第二窗格中打开此笔记",
+  "Close this tab": "关闭此标签页",
 };

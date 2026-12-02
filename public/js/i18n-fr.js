@@ -561,4 +561,11 @@ export const FR = {
   "Task": "Tâche",
   "Outdent": "Diminuer le retrait",
   "Indent": "Augmenter le retrait",
+  "Open notes": "Notes ouvertes",
+  "Second pane": "Second panneau",
+  "Open here to edit": "Ouvrir ici pour modifier",
+  "Close the second pane": "Fermer le second panneau",
+  "Close “{name}”": "Fermer « {name} »",
+  "Open this note in the second pane": "Ouvrir cette note dans le second panneau",
+  "Close this tab": "Fermer cet onglet",
 };

@@ -10,7 +10,7 @@
 | S1 | Secure core | Sign-in, encrypted vault, notes and folders, nothing in plaintext in the repository (tested), automatic lock | ✅ |
 | S2 | Day to day | Daily note, templates, queries, calendar, backlinks, editor, search, attachments, conflict merging, history, backups, offline use, settings, palette, Kanban, graph, portable file, desktop builds, agent access, e2e in CI | ✅ |
 | S3 | Release | Independent security review with no open High findings; portable file tested on real Firefox and Safari; the repo on the template's guardrails; no High risks open | ✅ |
-| S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested |✅ |
+| S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ✅ |
 | S5 | Company use | A company runs its own copy against its own GitHub (Enterprise Cloud or Server) with its own rules; colleagues share a vault without anyone else reading it; signed installers for managed computers; the documents a security team asks for | ⏳ |
 | S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ✅ |
 
@@ -39,7 +39,7 @@ dependencies, nothing in plaintext, strict CSP).
 | Phase | What | Status |
 |---|---|---|
 | P08 | [Footnotes, highlights (`==text==`), block references](phases/P08-footnotes-blocks.md) (`^id`, `[[Note#^id]]` and embedding one block) | ✅ |
-| P09 | Panes side by side and tabs; open a link in a new pane | ⬜ |
+| P09 | [Panes side by side and tabs](phases/P09-tabs-panes.md); open a link in a new pane (the second pane is for reading) | ✅ |
 | P10 | [A properties editor for the front matter, and queries shown as sortable tables](phases/P10-properties-tables.md) | ✅ |
 | P11 | [Diagrams from text inside notes](phases/P11-text-diagrams.md) (flowcharts, drawn by the sketch engine, offline; sequences wait for the engine) | ✅ |
 | P24 | German and Italian (the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese; Catalan removed on 2026-12-01); the same in bsketch | ✅ |

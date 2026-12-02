@@ -82,6 +82,7 @@ const ICONS = {
   settings: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
   key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20 M17 17l2-2',
   inbox: 'M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5',
+  close: 'M6 6l12 12 M18 6L6 18',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -943,6 +944,9 @@ function wipe() {
   $('related').replaceChildren();
   $('suggested').replaceChildren();
   $('calendar').replaceChildren();
+  $('tabs').replaceChildren();
+  closeSide();
+  S.tabs = null;
   S.shared = null;
   S.notesIdx.clear();
   S.drawText.clear();
@@ -1155,6 +1159,7 @@ const collator = new Intl.Collator(LANG, { numeric: true, sensitivity: 'base' })
 function renderTree() {
   const tree = $('tree');
   if (!S.vault) return;
+  renderTabs();
   const frag = document.createDocumentFragment();
   const walk = (node, depth, parent) => {
     const folders = [...node.folders.values()].sort((a, b) => collator.compare(baseName(a.path), baseName(b.path)));
@@ -1663,6 +1668,7 @@ async function openNote(id, { focusTitle = false } = {}) {
   await closeDrawing();
   closeMobilePanels();
   S.current = id;
+  addTab(id);
   try { localStorage.setItem('snowlog.last', id); } catch { /* no storage */ }
   expandTo(S.vault.index.notes[id].path);
   renderTree();
@@ -2103,8 +2109,10 @@ function saveNow() {
       updatePlace();
       syncIndex();
       renderCalendar();
-      // Backlinks, related notes and suggested links follow what was just saved.
+      // Backlinks, related notes and suggested links follow what was just saved; so does the second pane.
       if (S.current === id) refreshBacklinks();
+      if (S.side === id) renderSide();
+      renderTabs();
     })
     .catch((e) => {
       if (S.current === id) {
@@ -3105,6 +3113,9 @@ function commands() {
     ['help', tr('Help and keyboard shortcuts'), '?', () => helpModal()],
     cur && ['graph-local', tr('Graph of this note'), '', () => graphView(cur)],
     cur && ['properties', tr('Edit properties'), '', () => propertiesModal()],
+    cur && ['side', tr('Open this note in the second pane'), '', () => openInSide(cur, { byId: true })],
+    S.side && ['side-close', tr('Close the second pane'), '', () => closeSide()],
+    cur && ['tab-close', tr('Close this tab'), '', () => closeTab(cur)],
     ['board', tr('New Kanban board'), '', () => newBoard()],
     ['drawing', tr('New drawing'), '', () => newDrawing()],
     ...Object.keys(SKETCH_TEMPLATES).map((t) => ['drawing', trf('New drawing from a template: {name}', { name: sketchTemplate(t, LANG).name }), '', () => newDrawing({ template: t })]),
@@ -4188,6 +4199,135 @@ function setupPhone() {
   }, { passive: true });
 }
 
+// --- Tabs: the notes opened lately, one click away (the order is kept on this device) ---
+const MAX_TABS = 12;
+function loadTabs() {
+  try { S.tabs = JSON.parse(localStorage.getItem('snowlog.tabs') || '[]').filter((id) => typeof id === 'string'); } catch { S.tabs = []; }
+}
+function saveTabs() {
+  try { localStorage.setItem('snowlog.tabs', JSON.stringify(S.tabs)); } catch { /* no storage */ }
+}
+function addTab(id) {
+  if (!S.tabs) loadTabs();
+  if (!S.tabs.includes(id)) {
+    const at = S.tabs.indexOf(S.current === id ? null : S.current);
+    S.tabs.splice(at === -1 ? S.tabs.length : at + 1, 0, id);
+    // The oldest ones that are not open go first.
+    while (S.tabs.length > MAX_TABS) S.tabs.splice(S.tabs.findIndex((t) => t !== id), 1);
+    saveTabs();
+  }
+  renderTabs();
+}
+async function closeTab(id) {
+  const i = S.tabs.indexOf(id);
+  if (i === -1) return;
+  S.tabs.splice(i, 1);
+  saveTabs();
+  if (S.current === id) {
+    const next = S.tabs[i] || S.tabs[i - 1];
+    if (next) await openNote(next);
+    else {
+      await saveNow();
+      showEmpty();
+    }
+  }
+  renderTabs();
+}
+function renderTabs() {
+  const bar = $('tabs');
+  if (!bar || !S.vault) return;
+  if (!S.tabs) loadTabs();
+  S.tabs = S.tabs.filter((id) => S.vault.index.notes[id]);
+  bar.hidden = S.tabs.length < 2;
+  bar.replaceChildren(...S.tabs.map((id) => {
+    const name = baseName(S.vault.index.notes[id].path);
+    const on = id === S.current;
+    const tab = h('div', { class: `tab${on ? ' active' : ''}` },
+      h('button', {
+        class: 'tab-open', type: 'button', role: 'tab', 'aria-selected': String(on), title: S.vault.index.notes[id].path,
+        onclick: (ev) => ((ev.ctrlKey || ev.metaKey) ? openInSide(id, { byId: true }) : openNote(id)),
+        onauxclick: (ev) => { if (ev.button === 1) { ev.preventDefault(); closeTab(id); } },
+      }, name),
+      h('button', { class: 'tab-close', type: 'button', 'aria-label': trf('Close “{name}”', { name }), html: icon('close'), onclick: () => closeTab(id) }));
+    return tab;
+  }));
+  bar.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// --- The second pane: another note beside the open one, to read while writing (Ctrl+click on a link or a tab) ---
+async function openInSide(target, { byId = false } = {}) {
+  if (isMobile()) return byId ? openNote(target) : openByTitle(target);
+  const { title, anchor } = byId ? { title: '', anchor: '' } : splitTarget(target);
+  const id = byId ? target : S.vault.findByTitle(title)?.id;
+  if (!id) return openByTitle(target);
+  S.side = id;
+  S.sideAnchor = anchor;
+  await renderSide();
+  return undefined;
+}
+async function renderSide() {
+  const pane = $('side-pane');
+  const id = S.side;
+  const meta = id && S.vault?.index.notes[id];
+  if (!meta) {
+    closeSide();
+    return;
+  }
+  pane.hidden = false;
+  $('app').classList.add('with-side');
+  $('side-title').textContent = baseName(meta.path);
+  $('side-title').title = meta.path;
+  const view = $('side-reading');
+  let text;
+  try {
+    text = await S.vault.read(id);
+  } catch (e) {
+    view.replaceChildren(h('p', { class: 'query-error' }, errText(e)));
+    return;
+  }
+  if (S.side !== id) return;
+  const top = pane.scrollTop;
+  view.innerHTML = trusted(K.isBoard(text) ? render('') : render(text, { frontmatter: true }));
+  applyCssClasses(view, text);
+  view.classList.add('side-reading');
+  fillEmbeds(view);
+  makeSortable(view);
+  renderTextDiagrams(view);
+  const blocks = [...view.querySelectorAll('pre > code.language-dataview, pre > code.language-query')];
+  for (const code of blocks) code.parentElement.replaceWith(h('div', { class: 'query', 'data-source': code.textContent }, h('p', { class: 'query-empty' }, tr('Loading…'))));
+  if (blocks.length) ensureIndex().then(() => { if (S.side === id) renderQueryBoxes(view); }).catch(() => {});
+  if (S.sideAnchor) {
+    const block = S.sideAnchor.startsWith('^') ? S.sideAnchor.slice(1) : null;
+    const el = block
+      ? [...view.querySelectorAll('.block-id')].find((b) => b.dataset.block === block)?.closest('p, li, h1, h2, h3, h4, h5, h6')
+      : [...view.querySelectorAll('h1,h2,h3,h4,h5,h6')].find((x) => fold(x.textContent.trim()) === fold(S.sideAnchor));
+    S.sideAnchor = '';
+    el?.scrollIntoView({ block: 'start' });
+  } else pane.scrollTop = top;
+}
+function closeSide() {
+  S.side = null;
+  $('side-pane').hidden = true;
+  $('side-reading').replaceChildren();
+  $('app').classList.remove('with-side');
+}
+function setupPanes() {
+  $('side-open').innerHTML = trusted(icon('edit'));
+  $('side-close').innerHTML = trusted(icon('close'));
+  $('side-open').addEventListener('click', () => { const id = S.side; closeSide(); if (id) openNote(id); });
+  $('side-close').addEventListener('click', closeSide);
+  $('side-reading').addEventListener('click', (ev) => {
+    const fn = ev.target.closest('a[data-fn], a[data-fn-ref]');
+    if (fn) { ev.preventDefault(); return; }
+    const link = ev.target.closest('a.internal-link');
+    if (!link) return;
+    ev.preventDefault();
+    // In the second pane a link opens there; Ctrl+click opens it in the main one.
+    if (ev.ctrlKey || ev.metaKey) openByTitle(link.dataset.target);
+    else openInSide(link.dataset.target);
+  });
+}
+
 function closeMobilePanels() {
   $('app').classList.remove('mobile-left', 'mobile-right');
   $('backdrop').hidden = true;
@@ -4378,8 +4518,10 @@ function setupUi() {
     const link = ev.target.closest('a.internal-link');
     if (!link) return;
     ev.preventDefault();
-    openByTitle(link.dataset.target);
+    if (ev.ctrlKey || ev.metaKey) openInSide(link.dataset.target);
+    else openByTitle(link.dataset.target);
   });
+  setupPanes();
 
   document.addEventListener('pointerdown', (ev) => {
     if (!$('menu').hidden && !ev.target.closest('#menu')) closeMenu();

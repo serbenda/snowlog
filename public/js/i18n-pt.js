@@ -561,4 +561,11 @@ export const PT = {
   "Task": "Tarefa",
   "Outdent": "Diminuir recuo",
   "Indent": "Aumentar recuo",
+  "Open notes": "Notas abertas",
+  "Second pane": "Segundo painel",
+  "Open here to edit": "Abrir aqui para editar",
+  "Close the second pane": "Fechar o segundo painel",
+  "Close “{name}”": "Fechar «{name}»",
+  "Open this note in the second pane": "Abrir esta nota no segundo painel",
+  "Close this tab": "Fechar este separador",
 };

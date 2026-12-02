@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Tabs and a second pane (P09)
+- **Phase / issue:** P09
+- **What:** a tab bar of the notes opened lately; a reading pane beside the editor (Ctrl+click on a link or tab),
+  following saves and anchors; palette commands; cleared on lock. ROADMAP's S4 row fixed (P09 was still open).
+- **Why:** the owner's "empieza con S4, S5"; S4 done.
+- **Rejected:** two editors at once (saving, merging and conflicts per pane); dragging tabs.
+- **Files:** public/js/app.js, public/index.html, public/css/app.css, public/js/i18n-*.js, docs (P09, ROADMAP,
+  phases, STATE), CHANGELOG
+- **Commits:** feat: tabs and a second pane (P09)
+- **Tested:** in the browser; `npm test` 225, e2e 23 pass.
+- **Pending:** nothing.
+
 ## 2026-12-02 — The phone: Markdown toolbar and swipes (P12)
 - **Phase / issue:** P12
 - **What:** a toolbar on touch screens while editing (above the keyboard), swipes from the edges for the panels,

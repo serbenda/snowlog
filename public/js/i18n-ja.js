@@ -561,4 +561,11 @@ export const JA = {
   "Task": "タスク",
   "Outdent": "インデントを戻す",
   "Indent": "インデント",
+  "Open notes": "開いているノート",
+  "Second pane": "2つ目のペイン",
+  "Open here to edit": "ここで開いて編集",
+  "Close the second pane": "2つ目のペインを閉じる",
+  "Close “{name}”": "「{name}」を閉じる",
+  "Open this note in the second pane": "このノートを2つ目のペインで開く",
+  "Close this tab": "このタブを閉じる",
 };

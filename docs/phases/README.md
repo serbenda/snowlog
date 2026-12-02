@@ -17,6 +17,7 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P17](P17-portable-github.md) | S5 | The portable file for GitHub | ✅ |
 | [P19](P19-assistant-tools.md) | S6 | The assistant as the vault's helper | ✅ |
 | [P08](P08-footnotes-blocks.md) | S4 | Footnotes, highlights and block references | ✅ |
+| [P09](P09-tabs-panes.md) | S4 | Tabs and a second pane | ✅ |
 | [P10](P10-properties-tables.md) | S4 | A properties editor, and sortable tables | ✅ |
 | [P11](P11-text-diagrams.md) | S4 | Diagrams from text inside notes | ✅ |
 | [P12](P12-phone.md) | S4 | The phone | ✅ |

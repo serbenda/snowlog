@@ -561,4 +561,11 @@ export const ES = {
   "Task": "Tarea",
   "Outdent": "Reducir sangría",
   "Indent": "Sangría",
+  "Open notes": "Notas abiertas",
+  "Second pane": "Segundo panel",
+  "Open here to edit": "Abrir aquí para editar",
+  "Close the second pane": "Cerrar el segundo panel",
+  "Close “{name}”": "Cerrar «{name}»",
+  "Open this note in the second pane": "Abrir esta nota en el segundo panel",
+  "Close this tab": "Cerrar esta pestaña",
 };

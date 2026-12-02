@@ -561,4 +561,11 @@ export const DE = {
   "Task": "Aufgabe",
   "Outdent": "Ausrücken",
   "Indent": "Einrücken",
+  "Open notes": "Geöffnete Notizen",
+  "Second pane": "Zweiter Bereich",
+  "Open here to edit": "Hier zum Bearbeiten öffnen",
+  "Close the second pane": "Zweiten Bereich schließen",
+  "Close “{name}”": "„{name}“ schließen",
+  "Open this note in the second pane": "Diese Notiz im zweiten Bereich öffnen",
+  "Close this tab": "Diesen Tab schließen",
 };

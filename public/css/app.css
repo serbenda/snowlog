@@ -906,3 +906,23 @@ select.input { appearance: auto; }
 }
 .md-toolbar button:active { background: var(--active); }
 .md-toolbar-on .editor-wrap { padding-bottom: 60px; }
+
+/* Tabs and the second pane (P09) */
+.tab-bar { display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px 0; border-bottom: 1px solid var(--border); flex: none; scrollbar-width: thin; }
+.tab-bar[hidden] { display: none; }
+.tab { display: flex; align-items: center; max-width: 220px; border-radius: 6px 6px 0 0; color: var(--text-muted); }
+.tab.active { background: var(--bg-elevated); color: var(--text-normal); box-shadow: inset 0 -2px 0 var(--accent); }
+.tab:hover { background: var(--hover); }
+.tab-open { all: unset; cursor: pointer; padding: 5px 4px 6px 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tab-open:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+.tab-close { border: 0; background: none; color: inherit; width: 22px; height: 22px; padding: 3px; margin-right: 4px; border-radius: 4px; opacity: 0.5; cursor: pointer; }
+.tab-close svg { width: 14px; height: 14px; }
+.tab-close:hover, .tab.active .tab-close { opacity: 1; }
+.panes { flex: 1; display: flex; min-height: 0; }
+.panes > .view-content { flex: 1; min-width: 0; }
+.side-pane { flex: 0 0 42%; min-width: 0; border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+.side-pane[hidden] { display: none; }
+.side-pane-header { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); flex: none; }
+.side-pane-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-reading { overflow: auto; flex: 1; padding: 20px 24px 80px; }
+@media (max-width: 760px) { .side-pane { display: none !important; } }

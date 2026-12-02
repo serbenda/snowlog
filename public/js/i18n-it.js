@@ -561,4 +561,11 @@ export const IT = {
   "Task": "Attività",
   "Outdent": "Riduci rientro",
   "Indent": "Aumenta rientro",
+  "Open notes": "Note aperte",
+  "Second pane": "Secondo riquadro",
+  "Open here to edit": "Apri qui per modificare",
+  "Close the second pane": "Chiudi il secondo riquadro",
+  "Close “{name}”": "Chiudi «{name}»",
+  "Open this note in the second pane": "Apri questa nota nel secondo riquadro",
+  "Close this tab": "Chiudi questa scheda",
 };
