@@ -41,6 +41,7 @@ const SHELL = [
   'js/markdown.js',
   'js/merge.js',
   'js/noteindex.js',
+  'js/properties.js',
   'js/query.js',
   'js/related.js',
   'js/search.js',

@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Properties editor and sortable tables (P10)
+- **Phase / issue:** P10
+- **What:** `properties.js` (the YAML writer moved from `agent/ops.js`, plus kinds, values and `applyProperties`),
+  a properties form in the app, sortable tables in reading, query words translated.
+- **Why:** the owner's "empieza con S4, S5".
+- **Rejected:** rewriting every property on save (changes lines the owner did not touch); inline editing in reading.
+- **Files:** public/js/properties.js, agent/ops.js, public/js/query.js, public/js/app.js, public/css/app.css,
+  public/sw.js, public/js/i18n-*.js, tests/properties.test.mjs, docs (P10, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat: properties editor and sortable tables (P10)
+- **Tested:** `npm test` 224 pass, e2e 23 pass; in the browser with the examples.
+- **Pending:** nothing.
+
 ## 2026-12-02 — Footnotes and block references (P08)
 - **Phase / issue:** P08
 - **What:** `markdown.js`: footnotes (gathered by the outermost `render`), `^id` anchors, `![[Note#^id]]`

@@ -8,7 +8,7 @@ import * as C from './crypto.js';
 import * as Auth from './auth.js';
 import { GitHubRepo } from './github.js';
 import { Vault, baseName, parentPath, normalizePath, extOf, isAttachmentName } from './vault.js';
-import { render, inline, outline, wordCount, escapeHtml, blockText } from './markdown.js';
+import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
 import { planImport, formatBytes } from './import.js';
 import { exampleSpace } from './examples.js';
 import { LocalVault } from './localvault.js';
@@ -30,6 +30,7 @@ import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.j
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
 import { relatedNotes, suggestedLinks, linkMention } from './related.js';
 import { captureNote, sharedFromHash } from './capture.js';
+import { propertyKind, applyProperties, validKey } from './properties.js';
 import { parseQuery, runQuery, renderResult } from './query.js';
 import { applyTemplate, dailyPath, isoDate, parseIsoDate, DAILY_TEMPLATE, starterSpace, workspaceSettings } from './templates.js';
 
@@ -1724,6 +1725,7 @@ function setMode(mode) {
     applyCssClasses(view, text);
     enableOwnTasks(view, text);
     fillEmbeds(view);
+    makeSortable(view);
     runQueries();
   }
   finishMode(reading);
@@ -2187,7 +2189,7 @@ function enableOwnTasks(view, text) {
     box.disabled = false;
     box.classList.add('task-checkbox');
     box.dataset.line = String(lines[i].line);
-    box.setAttribute('aria-label', 'Toggle task');
+    box.setAttribute('aria-label', tr('Toggle task'));
   });
 }
 
@@ -2216,7 +2218,8 @@ function renderQueryBoxes(view) {
   for (const box of view.querySelectorAll('div.query')) {
     try {
       const res = runQuery(parseQuery(box.dataset.source), indexedNotes(), { exclude });
-      box.innerHTML = trusted(renderResult(res));
+      box.innerHTML = trusted(renderResult(res, { note: tr('Note'), noTasks: tr('No tasks.'), noResults: tr('No results.'), toggle: tr('Toggle task') }));
+      makeSortable(box);
     } catch (e) {
       box.replaceChildren(h('p', { class: 'query-error' }, trf('Query: {error}', { error: e.message })));
     }
@@ -2319,6 +2322,97 @@ async function linkSuggested(n) {
   syncIndex();
   if (S.mode === 'read') setMode('read');
   refreshBacklinks();
+}
+
+// --- Sortable tables: a click on a column's header sorts by it (again: the other way) ---
+const sortCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+function makeSortable(view) {
+  for (const table of view.querySelectorAll('table')) {
+    const body = table.tBodies[0];
+    if (!body || body.rows.length < 2 || table.dataset.sortable) continue;
+    table.dataset.sortable = '1';
+    [...(table.tHead?.rows[0]?.cells || [])].forEach((th, col) => {
+      const btn = h('button', { class: 'th-sort', type: 'button', title: tr('Sort by this column') });
+      btn.append(...th.childNodes);
+      th.replaceChildren(btn);
+      btn.addEventListener('click', () => {
+        const dir = th.getAttribute('aria-sort') === 'ascending' ? -1 : 1;
+        for (const other of table.tHead.rows[0].cells) other.removeAttribute('aria-sort');
+        th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+        const key = (row) => (row.cells[col]?.textContent || '').trim();
+        // Empty cells always go last.
+        const rows = [...body.rows].sort((a, b) => (!key(a) - !key(b)) || dir * sortCollator.compare(key(a), key(b)));
+        body.append(...rows);
+      });
+    });
+  }
+}
+
+// --- Properties editor: the note's front matter as a form (properties.js writes it back) ---
+async function propertiesModal() {
+  if (!S.current || K.isBoard($('editor').value)) return;
+  const before = parseFrontmatter($('editor').value).data || {};
+  const KINDS = [['text', 'Text'], ['list', 'List'], ['number', 'Number'], ['checkbox', 'Checkbox'], ['date', 'Date']];
+  const result = await modal((close) => {
+    const list = h('div', { class: 'props-rows' });
+    const err = errorLine();
+    const addRow = (key = '', value = '', kind = 'text') => {
+      const keyIn = h('input', { class: 'input prop-key', value: key, 'aria-label': tr('Name'), placeholder: tr('Name'), autocomplete: 'off', spellcheck: 'false' });
+      const kindSel = h('select', { class: 'input prop-kind', 'aria-label': tr('Type') },
+        ...KINDS.map(([k, l]) => h('option', { value: k, selected: k === kind }, tr(l))));
+      const cell = h('span', { class: 'prop-value' });
+      let valueIn;
+      const draw = (v) => {
+        const k = kindSel.value;
+        if (k === 'checkbox') valueIn = h('input', { type: 'checkbox', checked: v === true || v === 'true', 'aria-label': tr('Value') });
+        else valueIn = h('input', {
+          class: 'input', 'aria-label': tr('Value'), type: k === 'date' ? 'date' : 'text', inputmode: k === 'number' ? 'decimal' : null,
+          value: Array.isArray(v) ? v.join(', ') : (v == null || typeof v === 'boolean' ? '' : String(v)),
+          placeholder: k === 'list' ? tr('a, b, c') : '',
+        });
+        cell.replaceChildren(valueIn);
+      };
+      draw(value);
+      kindSel.addEventListener('change', () => draw(valueIn.type === 'checkbox' ? valueIn.checked : valueIn.value));
+      const row = h('div', { class: 'prop-row' }, keyIn, kindSel, cell,
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr('Remove'), html: icon('trash'), onclick: () => row.remove() }));
+      row.read = () => ({ key: keyIn.value.trim(), kind: kindSel.value, value: valueIn.type === 'checkbox' ? valueIn.checked : valueIn.value });
+      list.append(row);
+      return keyIn;
+    };
+    for (const [k, v] of Object.entries(before)) addRow(k, v, propertyKind(v));
+    if (!Object.keys(before).length) addRow();
+    const form = h('form', { class: 'modal props-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Properties') },
+      h('h2', {}, tr('Properties')),
+      list,
+      h('button', { class: 'btn', type: 'button', onclick: () => addRow().focus() }, tr('Add a property')),
+      err,
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Cancel')),
+        h('button', { class: 'btn primary', type: 'submit' }, tr('Save'))));
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const rows = [...list.children].map((r) => r.read()).filter((r) => r.key);
+      const bad = rows.find((r) => !validKey(r.key));
+      if (bad) return showError(err, trf('“{name}”: names use letters, digits, spaces, - and _.', { name: bad.key }));
+      const seen = new Set();
+      const twice = rows.find((r) => seen.size === seen.add(r.key.toLowerCase()).size);
+      if (twice) return showError(err, trf('“{name}” is there twice.', { name: twice.key }));
+      close(rows);
+      return undefined;
+    });
+    return form;
+  });
+  if (!result || !S.current) return;
+  const text = applyProperties($('editor').value, before, result);
+  if (text === $('editor').value) return;
+  $('editor').value = text;
+  autosize();
+  S.dirty = true;
+  await saveNow();
+  syncIndex();
+  if (S.mode === 'read') setMode('read');
+  else refreshSide();
 }
 
 // --- Quick capture: a new note in the inbox folder, to sort later ---
@@ -2987,6 +3081,7 @@ function commands() {
     ['capture', tr('Quick capture'), 'Ctrl+Shift+Space', () => captureModal()],
     ['help', tr('Help and keyboard shortcuts'), '?', () => helpModal()],
     cur && ['graph-local', tr('Graph of this note'), '', () => graphView(cur)],
+    cur && ['properties', tr('Edit properties'), '', () => propertiesModal()],
     ['board', tr('New Kanban board'), '', () => newBoard()],
     ['drawing', tr('New drawing'), '', () => newDrawing()],
     ...Object.keys(SKETCH_TEMPLATES).map((t) => ['drawing', trf('New drawing from a template: {name}', { name: sketchTemplate(t, LANG).name }), '', () => newDrawing({ template: t })]),
@@ -4030,7 +4125,7 @@ function noteMenu(x, y) {
   const items = [];
   if (S.current) {
     const id = S.current;
-    items.push(['rename', tr('Rename'), () => renameNotePrompt(id)], ['move', tr('Move to…'), () => moveNotePrompt(id)], ['history', tr('Version history…'), () => historyModal(id)],
+    items.push(['tag', tr('Edit properties…'), () => propertiesModal()], ['rename', tr('Rename'), () => renameNotePrompt(id)], ['move', tr('Move to…'), () => moveNotePrompt(id)], ['history', tr('Version history…'), () => historyModal(id)],
       ['bookmark', isBookmarked(id) ? tr('Remove from bookmarks') : tr('Add to bookmarks'), () => toggleBookmark(id)]);
   }
   if (S.current) items.push(['template', tr('Insert template…'), () => insertTemplate()], ['import', tr('Attach an image, PDF or drawing…'), () => $('attach-input').click()], ['sketch', tr('Insert a new drawing'), () => newDrawing({ insert: true })]);
@@ -4185,6 +4280,10 @@ function setupUi() {
         ? [...$('reading').querySelectorAll('li[data-fn-def]')].find((li) => li.dataset.fnDef === fn.dataset.fn)
         : [...$('reading').querySelectorAll('a[data-fn]')].find((a) => a.dataset.fn === fn.dataset.fnRef);
       to?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    if (ev.target.closest('dl.properties') && !ev.target.closest('a, .tag')) {
+      propertiesModal();
       return;
     }
     const link = ev.target.closest('a.internal-link');

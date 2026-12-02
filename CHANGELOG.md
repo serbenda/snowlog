@@ -12,8 +12,14 @@ and versions follow [SemVer](https://semver.org/).
 - **Footnotes** (`[^1]`), and **block references**: `^id` at the end of a paragraph, `[[Note#^id]]` opens the note
   there, `![[Note#^id]]` shows that block inside another note. Links to a heading (`[[Note#Heading]]`) now open at
   the heading.
+- **Properties editor** (note menu, palette, or a click on the properties): name, type and value per property;
+  only what changes is written. **Tables sort** by a column with a click, in reading and in query results.
+
 - **Quick capture** (Ctrl+Shift+Space, a ribbon button or the palette): a new note in the inbox folder with the time
   it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
+
+### Fixed
+- A query's own words ("Note", "No results.") are shown in the interface's language.
 
 ## [1.2.0] - 2026-12-02
 

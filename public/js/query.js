@@ -382,19 +382,21 @@ function cell(v) {
   return inline(String(v));
 }
 
-export function renderResult(res) {
+// labels: the interface's words in the reader's language (the app passes them translated).
+export function renderResult(res, labels = {}) {
+  const L = { note: 'Note', noTasks: 'No tasks.', noResults: 'No results.', toggle: 'Toggle task', ...labels };
   if (res.type === 'TASK') {
-    if (!res.groups.length) return '<p class="query-empty">No tasks.</p>';
+    if (!res.groups.length) return `<p class="query-empty">${escapeHtml(L.noTasks)}</p>`;
     return res.groups.map((g) => `<div class="query-group"><div class="query-group-title">${noteLink(g.note)}</div><ul class="query-tasks">${
-      g.tasks.map((t) => `<li class="task${t.completed ? ' done' : ''}"><input type="checkbox" class="task-checkbox" data-note="${escapeHtml(g.note.id)}" data-line="${t.line}"${t.completed ? ' checked' : ''} aria-label="Toggle task"><span class="task-text">${inline(t.text)}</span></li>`).join('')
+      g.tasks.map((t) => `<li class="task${t.completed ? ' done' : ''}"><input type="checkbox" class="task-checkbox" data-note="${escapeHtml(g.note.id)}" data-line="${t.line}"${t.completed ? ' checked' : ''} aria-label="${escapeHtml(L.toggle)}"><span class="task-text">${inline(t.text)}</span></li>`).join('')
     }</ul></div>`).join('');
   }
   if (res.type === 'LIST') {
-    if (!res.notes.length) return '<p class="query-empty">No results.</p>';
+    if (!res.notes.length) return `<p class="query-empty">${escapeHtml(L.noResults)}</p>`;
     return `<ul class="query-list">${res.notes.map((n) => `<li>${noteLink(n)}</li>`).join('')}</ul>`;
   }
-  if (!res.rows.length) return '<p class="query-empty">No results.</p>';
-  const head = `${res.withoutId ? '' : '<th>Note</th>'}${res.headers.map((hd) => `<th>${escapeHtml(hd)}</th>`).join('')}`;
+  if (!res.rows.length) return `<p class="query-empty">${escapeHtml(L.noResults)}</p>`;
+  const head = `${res.withoutId ? '' : `<th>${escapeHtml(L.note)}</th>`}${res.headers.map((hd) => `<th>${escapeHtml(hd)}</th>`).join('')}`;
   const body = res.rows.map((r) => `<tr>${res.withoutId ? '' : `<td>${noteLink(r.note)}</td>`}${r.values.map((v) => `<td>${cell(v)}</td>`).join('')}</tr>`).join('');
   return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
