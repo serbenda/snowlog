@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Footnotes and block references (P08)
+- **Phase / issue:** P08
+- **What:** `markdown.js`: footnotes (gathered by the outermost `render`), `^id` anchors, `![[Note#^id]]`
+  placeholders, `blockText`. `app.js`: links with `#Heading` or `#^id` open the note there, footnote jumps,
+  embedded blocks filled in (three levels at most), panels refreshed after each save.
+- **Why:** the owner's "empieza con S4, S5"; P08 is the first phase of S4.
+- **Rejected:** `id` attributes for footnotes (they would clash between notes shown together and change the address);
+  embedding whole notes (not asked).
+- **Files:** public/js/markdown.js, public/js/app.js, public/css/app.css, public/js/i18n-*.js,
+  tests/markdown.test.mjs, docs (P08, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat(markdown): footnotes and block references (P08)
+- **Tested:** `npm test` 221 pass; in the browser: an embedded block, a link to a heading, a footnote jump.
+- **Pending:** nothing.
+
 ## 2026-12-02 — Related notes: titles found without a RegExp (Semgrep)
 - **Phase / issue:** P22
 - **What:** `related.js` finds a title in a line with a plain, accent-folding text search and checks the letters

@@ -38,7 +38,7 @@ dependencies, nothing in plaintext, strict CSP).
 
 | Phase | What | Status |
 |---|---|---|
-| P08 | Footnotes, highlights (`==text==`), block references (`^id`, `[[Note#^id]]` and embedding one block) | ⬜ |
+| P08 | [Footnotes, highlights (`==text==`), block references](phases/P08-footnotes-blocks.md) (`^id`, `[[Note#^id]]` and embedding one block) | ✅ |
 | P09 | Panes side by side and tabs; open a link in a new pane | ⬜ |
 | P10 | A properties editor for the front matter, and queries shown as sortable tables | ⬜ |
 | P11 | Diagrams from text inside notes (flowcharts and sequences, drawn by the sketch engine, offline) | ⬜ |

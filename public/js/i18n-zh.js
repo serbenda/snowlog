@@ -533,4 +533,5 @@ export const ZH = {
   "Write something first.": "请先写点内容。",
   "Saved in “{folder}”": "已保存到“{folder}”",
   "Space": "空格",
+  "Block “{name}” not found": "找不到块“{name}”",
 };

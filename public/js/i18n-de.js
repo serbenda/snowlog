@@ -533,4 +533,5 @@ export const DE = {
   "Write something first.": "Schreib zuerst etwas.",
   "Saved in “{folder}”": "In „{folder}“ gespeichert",
   "Space": "Leertaste",
+  "Block “{name}” not found": "Block „{name}“ nicht gefunden",
 };

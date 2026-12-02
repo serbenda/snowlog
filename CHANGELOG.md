@@ -9,6 +9,9 @@ and versions follow [SemVer](https://semver.org/).
 - **Related notes and suggested links** in the right panel: the notes closest to the open one (shared tags, links
   and rare words) and the titles it mentions without a link, with "Add link". Worked out in the browser, with no AI
   and no network.
+- **Footnotes** (`[^1]`), and **block references**: `^id` at the end of a paragraph, `[[Note#^id]]` opens the note
+  there, `![[Note#^id]]` shows that block inside another note. Links to a heading (`[[Note#Heading]]`) now open at
+  the heading.
 - **Quick capture** (Ctrl+Shift+Space, a ribbon button or the palette): a new note in the inbox folder with the time
   it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
 

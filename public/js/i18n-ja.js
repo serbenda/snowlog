@@ -533,4 +533,5 @@ export const JA = {
   "Write something first.": "まず何か書いてください。",
   "Saved in “{folder}”": "「{folder}」に保存しました",
   "Space": "Space",
+  "Block “{name}” not found": "ブロック「{name}」が見つかりません",
 };

@@ -16,6 +16,7 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P07](P07-any-github.md) | S5 | Any GitHub and any repository | ✅ |
 | [P17](P17-portable-github.md) | S5 | The portable file for GitHub | ✅ |
 | [P19](P19-assistant-tools.md) | S6 | The assistant as the vault's helper | ✅ |
+| [P08](P08-footnotes-blocks.md) | S4 | Footnotes, highlights and block references | ✅ |
 | [P20](P20-ai-scope.md) | S6 | What assistants can read | ✅ |
 | [P21](P21-assistant-undo.md) | S6 | See and undo what an assistant changed | ✅ |
 | [P22](P22-related-notes.md) | S6 | Related notes and suggested links | ✅ |

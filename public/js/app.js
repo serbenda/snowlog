@@ -8,7 +8,7 @@ import * as C from './crypto.js';
 import * as Auth from './auth.js';
 import { GitHubRepo } from './github.js';
 import { Vault, baseName, parentPath, normalizePath, extOf, isAttachmentName } from './vault.js';
-import { render, inline, outline, wordCount, escapeHtml } from './markdown.js';
+import { render, inline, outline, wordCount, escapeHtml, blockText } from './markdown.js';
 import { planImport, formatBytes } from './import.js';
 import { exampleSpace } from './examples.js';
 import { LocalVault } from './localvault.js';
@@ -2099,6 +2099,8 @@ function saveNow() {
       updatePlace();
       syncIndex();
       renderCalendar();
+      // Backlinks, related notes and suggested links follow what was just saved.
+      if (S.current === id) refreshBacklinks();
     })
     .catch((e) => {
       if (S.current === id) {
@@ -2128,10 +2130,41 @@ async function commitTitle() {
   if (!ok) $('title').value = baseName(S.vault.index.notes[id].path);
 }
 
-async function openByTitle(title) {
-  const hit = S.vault.findByTitle(title);
-  if (hit) return openNote(hit.id);
-  return newNoteAt(title);
+// "Note#Heading" or "Note#^block" → { title, anchor }; "#Heading" alone is the open note.
+function splitTarget(target) {
+  const i = target.indexOf('#');
+  return i < 0 ? { title: target.trim(), anchor: '' } : { title: target.slice(0, i).trim(), anchor: target.slice(i + 1).trim() };
+}
+
+async function openByTitle(target) {
+  const { title, anchor } = splitTarget(target);
+  const hit = title ? S.vault.findByTitle(title) : S.vault.index.notes[S.current] && { id: S.current };
+  if (!hit) return title ? newNoteAt(title) : undefined;
+  if (hit.id !== S.current) await openNote(hit.id);
+  if (anchor) scrollToAnchor(anchor);
+  return undefined;
+}
+
+// Scrolls the open note to a heading ("Section") or a block ("^id"), in reading or in editing.
+function scrollToAnchor(anchor) {
+  const text = $('editor').value;
+  const block = anchor.startsWith('^') ? anchor.slice(1) : null;
+  const heads = outline(text);
+  const index = block ? -1 : heads.findIndex((hd) => fold(hd.text.trim()) === fold(anchor));
+  if (S.mode === 'read') {
+    const el = block
+      ? [...$('reading').querySelectorAll('.block-id')].find((b) => b.dataset.block === block)?.closest('p, li, h1, h2, h3, h4, h5, h6')
+      : $('reading').querySelectorAll('h1,h2,h3,h4,h5,h6')[index];
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1600);
+    return;
+  }
+  if (block) {
+    const line = text.split('\n').findIndex((l) => l.trimEnd().endsWith(` ^${block}`));
+    if (line >= 0) jumpTo({ line }, -1);
+  } else if (index >= 0) jumpTo(heads[index], index);
 }
 
 // --- Rich reading: cssclasses, tickable tasks and queries ---
@@ -3082,7 +3115,7 @@ function setupHoverPreview() {
     if (!link || !S.vault || link.closest('#hover-preview')) return;
     clearTimeout(previewTimer);
     previewTimer = setTimeout(async () => {
-      const note = S.vault?.findByTitle(link.dataset.target || '');
+      const note = S.vault?.findByTitle(splitTarget(link.dataset.target || '').title);
       if (!note || !link.isConnected) return;
       let text;
       try { text = await S.vault.read(note.id); } catch { return; }
@@ -3720,9 +3753,31 @@ function revokeBlobs() {
   blobUrls = [];
 }
 
+// Fills the ![[Note#^id]] placeholders with that block of the other note (rendered like any note text).
+async function fillBlockEmbeds(view, depth = 0) {
+  const vault = S.vault;
+  for (const slot of view.querySelectorAll('span.embed-block')) {
+    const note = vault.findByTitle(slot.dataset.note);
+    let md = null;
+    try { md = note && depth < 3 ? blockText(await vault.read(note.id), slot.dataset.block) : null; } catch { md = null; }
+    if (S.vault !== vault || !slot.isConnected) return;
+    if (md == null) {
+      slot.className = 'embed-block embed-missing';
+      slot.textContent = trf('Block “{name}” not found', { name: `${slot.dataset.note} › ${slot.dataset.block}` });
+      continue;
+    }
+    const box = h('div', { class: 'embedded-block markdown' });
+    box.innerHTML = trusted(render(md));
+    const open = h('a', { class: 'internal-link embedded-source', href: '#', 'data-target': `${slot.dataset.note}#^${slot.dataset.block}` }, baseName(note.path));
+    slot.replaceWith(h('div', { class: 'embedded-wrap' }, box, open));
+    await fillBlockEmbeds(box, depth + 1);
+  }
+}
+
 // Fills the ![[attachment]] placeholders in reading mode with the decrypted image or PDF.
 async function fillEmbeds(view) {
   const vault = S.vault;
+  fillBlockEmbeds(view);
   for (const slot of view.querySelectorAll('span.embed')) {
     const name = slot.dataset.embed;
     const f = vault.findFile(name);
@@ -4122,6 +4177,16 @@ function setupUi() {
     if (box) toggleTask(box);
   });
   $('reading').addEventListener('click', (ev) => {
+    // Footnotes: from the number to its text at the end, and back.
+    const fn = ev.target.closest('a[data-fn], a[data-fn-ref]');
+    if (fn) {
+      ev.preventDefault();
+      const to = fn.dataset.fn
+        ? [...$('reading').querySelectorAll('li[data-fn-def]')].find((li) => li.dataset.fnDef === fn.dataset.fn)
+        : [...$('reading').querySelectorAll('a[data-fn]')].find((a) => a.dataset.fn === fn.dataset.fnRef);
+      to?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     const link = ev.target.closest('a.internal-link');
     if (!link) return;
     ev.preventDefault();
