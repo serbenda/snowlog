@@ -8,7 +8,7 @@ Last updated: 2026-12-02
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0** and **v1.1.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none; P24 (German and Italian) done for 1.1; next P25 (Chinese and Japanese)
+- **Phase in progress:** none; P25 (Chinese and Japanese) done on development, for 1.2
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
   artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
   token only ([ADR 0011](decisions/0011-token-only-access.md))

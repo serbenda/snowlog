@@ -81,3 +81,16 @@ test('1,000 notes in under 300 ms', () => {
   const cold = performance.now() - t1;
   assert.ok(cold < 1500, `first search (folding everything): ${cold.toFixed(0)} ms`);
 });
+
+test('Chinese and Japanese: words without spaces are found inside the text, and tags work', () => {
+  const cjk = [
+    { id: 'z', path: '工作/会议记录', text: '今天的会议讨论了项目计划 #重要', created: '', updated: '' },
+    { id: 'j', path: '仕事/議事録', text: '明日の会議でプロジェクトの計画を話します #重要', created: '', updated: '' },
+  ].map(parseNote);
+  assert.deepEqual(searchNotes(cjk, '项目').map((r) => r.note.path), ['工作/会议记录']);
+  assert.deepEqual(searchNotes(cjk, 'プロジェクト').map((r) => r.note.path), ['仕事/議事録']);
+  assert.deepEqual(searchNotes(cjk, '会议 计划').map((r) => r.note.path), ['工作/会议记录'], 'every term, in any order');
+  assert.equal(searchNotes(cjk, 'tag:#重要').length, 2);
+  assert.deepEqual(searchNotes(cjk, 'path:仕事').map((r) => r.note.path), ['仕事/議事録']);
+  assert.deepEqual(tagCounts(cjk), [{ tag: '重要', count: 2 }]);
+});

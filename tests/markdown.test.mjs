@@ -49,6 +49,10 @@ test('the outline ignores # inside code', () => {
 test('word count', () => {
   assert.equal(wordCount('Hello, how is the día-a-día going'), 6);
   assert.equal(wordCount('   '), 0);
+  // Chinese and Japanese are written without spaces: each character counts, as in word processors.
+  assert.equal(wordCount('今天开会'), 4);
+  assert.equal(wordCount('明日の会議 at 10'), 7, 'five characters, "at" and "10"');
+  assert.equal(wordCount('メモ #タグ'), 4);
 });
 
 // --- Phase 1b: what a vault uses day to day ---
