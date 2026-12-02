@@ -16,6 +16,19 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — German and Italian (P24)
+- **Phase / issue:** P24
+- **What:** `i18n-de.js` and `i18n-it.js` (518 strings each), `LANGS` and `LANG_NAMES` (Deutsch, Italiano), the welcome
+  notes, the service worker's list (cache `snowlog-v22`), the drawing engine from bsketch 3e2ef65 (its templates in
+  both); tests: the language choice, the e2e language walkthroughs in German and Italian (the scan accepts the
+  loanword "Backup" there, and the new-note button's "Strg+N").
+- **Why:** the owner's languages: English, Spanish, French, Portuguese, German, Italian (Chinese and Japanese next).
+- **Rejected:** nothing.
+- **Tested:** `npm test` 207 pass, `npm run test:e2e` 20 pass.
+- **Pending:** a native speaker's read; P25 (Chinese and Japanese); version 1.1.0 when the owner wants it.
+- **Files:** public/js/{i18n,i18n-de,i18n-it,welcome,sketch-*}.js, public/css/sketch.css, public/sw.js,
+  tests/{i18n.test.mjs,e2e/flows.e2e.mjs}, CHANGELOG.md, docs (ROADMAP, STATE, WORKLOG)
+
 ## 2026-12-02 — Snowlog 1.0.0 released
 - **Phase / issue:** P04 done; S3 done
 - **What:** the owner ran `~/workspace/claude/snowlog-release.sh 1.0.0`: the Desktop workflow on main (`908b42b`),

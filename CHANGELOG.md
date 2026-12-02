@@ -5,6 +5,10 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **German and Italian**: the whole interface, the help, the welcome note of a new vault and the drawing
+  templates, chosen in Settings or taken from the browser.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added
