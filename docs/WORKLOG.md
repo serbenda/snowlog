@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Snowlog 1.1.0 released
+- **Phase / issue:** P24
+- **What:** `snowlog-release.sh 1.1.0`: tag `v1.1.0` on `31131c4`, the release with the five files and their provenance.
+  The macOS build failed once on npm's optional-dependency bug (the Tauri CLI's darwin binary not installed) and
+  passed when rerun; the lockfile hasn't changed.
+- **Why:** German and Italian for everyone.
+- **Rejected:** changing the lockfile (it has the darwin packages; the same build passed on development minutes
+  before).
+- **Tested:** the three builds; provenance verified by the release script.
+- **Pending:** P25 (Chinese and Japanese).
+- **Files:** docs (STATE, WORKLOG)
+
 ## 2026-12-02 — Snowlog 1.1.0
 - **Phase / issue:** P24 released
 - **What:** `node scripts/set-version.mjs 1.1.0 --date 2026-12-02` (package.json, the desktop app, the MCP server,
