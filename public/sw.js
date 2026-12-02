@@ -4,7 +4,7 @@
 // It never stores anything from GitHub or the sign-in: offline notes come from the app's encrypted
 // cache (IndexedDB), not from here.
 
-const VERSION = 'snowlog-v23';
+const VERSION = 'snowlog-v24';
 const SHELL = [
   './',
   'index.html',
@@ -18,6 +18,7 @@ const SHELL = [
   'js/auth.js',
   'js/backup.js',
   'js/cache.js',
+  'js/capture.js',
   'js/config.js',
   'js/crypto.js',
   'js/editor.js',
@@ -41,6 +42,7 @@ const SHELL = [
   'js/merge.js',
   'js/noteindex.js',
   'js/query.js',
+  'js/related.js',
   'js/search.js',
   'js/sketch-editor.js',
   'js/sketch-render.js',
@@ -68,6 +70,19 @@ self.addEventListener('activate', (ev) => {
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   const url = new URL(req.url);
+  // Shared from another app (the system's share sheet, manifest "share_target"): handed to the page after "#", which
+  // is never sent to a server, and nothing is stored here. The page turns it into a note in the inbox.
+  if (req.method === 'POST' && url.origin === self.location.origin && url.searchParams.has('share-target')) {
+    ev.respondWith((async () => {
+      let shared = {};
+      try {
+        const form = await req.formData();
+        for (const k of ['title', 'text', 'url']) shared[k] = String(form.get(k) || '');
+      } catch { shared = {}; }
+      return Response.redirect(`${self.registration.scope}#share=${encodeURIComponent(JSON.stringify(shared))}`, 303);
+    })());
+    return;
+  }
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (/\/snowlog-portable(-github)?\.html$/.test(url.pathname)) return;
   ev.respondWith((async () => {

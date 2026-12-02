@@ -94,6 +94,7 @@ const KEYS = {
   Tab: { key: 'Tab', code: 'Tab', keyCode: 9 },
   Escape: { key: 'Escape', code: 'Escape', keyCode: 27 },
   ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 },
+  Space: { key: ' ', code: 'Space', keyCode: 32 },
 };
 
 // A new page in an isolated context (like a private window: its own storage).

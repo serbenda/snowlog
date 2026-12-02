@@ -8,7 +8,7 @@ Last updated: 2026-12-02
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none; next P22 (related notes) and P23 (quick capture)
+- **Phase in progress:** none; P22 (related notes) and P23 (quick capture) done, waiting for the development → main PR
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
   artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
   token only ([ADR 0011](decisions/0011-token-only-access.md))
@@ -20,6 +20,8 @@ Last updated: 2026-12-02
   three executables and both portable files with signed provenance.
 
 ## Recently done (2026-12-01 → 12-02)
+- S6 done: [P22](phases/P22-related-notes.md) related notes and suggested links (in the browser, no AI);
+  [P23](phases/P23-quick-capture.md) quick capture to the inbox (Ctrl+Shift+Space, a button, share from Android).
 - P02 closed: the device checks D1–D8 pass (Firefox, Safari's engine and an emulated iPhone with Playwright, the
   macOS app, the work computer's browser); what they found was fixed (text left in English, the desktop app's
   folder message). Catalan removed; the languages are English, Spanish, French, Portuguese (German, Italian, Chinese
@@ -31,8 +33,8 @@ Last updated: 2026-12-02
 - Access with a personal token only (ADR 0011); R-002 (older versions put back) mitigated.
 
 ## Next
-1. One at a time: P24 German and Italian, P25 Chinese and Japanese, P22 related notes, P23 quick capture,
-   then S4 (P08–P12) and S5 (P13–P16).
+1. Owner: try sharing to Snowlog from an Android phone with the app installed (P23).
+2. Then S4 (P08–P12) and S5 (P13–P16), one at a time, or a 1.3.0 release with P22 and P23.
 
 ## Blocked / awaiting decision
 - Owner's clean-up: delete the Cloudflare Worker `snowlog-auth` and the GitHub App `snowlog-serbenda`; dismiss

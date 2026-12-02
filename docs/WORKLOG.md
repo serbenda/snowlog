@@ -16,6 +16,36 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Related notes: titles found without a RegExp (Semgrep)
+- **Phase / issue:** P22
+- **What:** `related.js` finds a title in a line with a plain, accent-folding text search and checks the letters
+  around it, instead of a regular expression built from the title.
+- **Why:** Semgrep's ReDoS rule (a RegExp built from a variable) failed the SAST check of PR #37.
+- **Rejected:** escaping the title and keeping the RegExp (the rule still flags it).
+- **Files:** public/js/related.js, docs/WORKLOG.md
+- **Commits:** fix(related): find titles with a text search, not a RegExp built from them (Semgrep)
+- **Tested:** `npm test` 219 pass; the e2e flow "quick capture … suggests linking".
+- **Pending:** nothing.
+
+## 2026-12-02 — Related notes and quick capture (P22, P23)
+- **Phase / issue:** P22, P23
+- **What:** `related.js` (related notes by tags, links and rare words; suggested links for titles mentioned without
+  a link; "Add link") and two sections in the right panel. `capture.js` and a quick capture dialog
+  (Ctrl+Shift+Space, ribbon, palette) that makes a note in the inbox; share to Snowlog through the manifest's
+  `share_target`, handed by the service worker to the page after `#`. 13 strings in the 7 languages.
+- **Why:** the owner's "continua" after the list of what was left (P22 and P23 first).
+- **Rejected:** embeddings or AI in the page (VISION); keeping shared content in the service worker's cache (the
+  `#` redirect stores nothing); a note per day for captures (one note per capture is what `process_inbox` expects); a regular expression built from a
+  title (Semgrep's ReDoS rule): titles are found with a plain, accent-folding text search.
+- **Files:** public/js/related.js, public/js/capture.js, public/js/app.js, public/index.html, public/css/app.css,
+  public/sw.js, public/manifest.webmanifest, public/js/i18n-*.js, tests/related.test.mjs, tests/capture.test.mjs,
+  tests/e2e/flows.e2e.mjs, tests/e2e/cdp.mjs, docs (P22, P23, ROADMAP, STATE, THREAT_MODEL, AGENT_ACCESS), README,
+  CHANGELOG
+- **Commits:** see the PR.
+- **Tested:** `npm test` 219 pass; e2e 23 pass; in the browser (local mode): related notes on the examples, a typed
+  capture and a shared one became notes in `Inbox/`, no console errors.
+- **Pending:** the owner tries the share sheet on Android.
+
 ## 2026-12-02 — Snowlog 1.2.0 released
 - **Phase / issue:** P25
 - **What:** `snowlog-release.sh 1.2.0`: tag `v1.2.0` on `46bed97`, the release with the five files and their
