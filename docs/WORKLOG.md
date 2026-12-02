@@ -16,6 +16,16 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Snowlog 1.1.0
+- **Phase / issue:** P24 released
+- **What:** `node scripts/set-version.mjs 1.1.0 --date 2026-12-02` (package.json, the desktop app, the MCP server,
+  CHANGELOG's `[1.1.0]`: German and Italian). The vault code hasn't changed since 1.0.0: no new fixture.
+- **Why:** the owner's plan: 1.1 with German and Italian.
+- **Rejected:** nothing.
+- **Tested:** `npm test`.
+- **Pending:** after the merge, the owner runs `~/workspace/claude/snowlog-release.sh 1.1.0`.
+- **Files:** package.json, desktop/src-tauri/{tauri.conf.json,Cargo.toml,Cargo.lock}, agent/mcp.js, CHANGELOG.md, docs/WORKLOG.md
+
 ## 2026-12-02 — German and Italian (P24)
 - **Phase / issue:** P24
 - **What:** `i18n-de.js` and `i18n-it.js` (518 strings each), `LANGS` and `LANG_NAMES` (Deutsch, Italiano), the welcome

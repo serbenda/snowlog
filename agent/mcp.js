@@ -18,7 +18,7 @@ import { Session, SessionError } from './session.js';
 import { askPassphrase } from './askpass.js';
 import * as ops from './ops.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const PROTOCOL = '2025-06-18';
 
 const INSTRUCTIONS = `Snowlog notes vault (encrypted Markdown; seen here already decrypted): the owner's second brain.
