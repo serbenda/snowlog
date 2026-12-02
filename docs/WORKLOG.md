@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Diagrams from text inside notes (P11)
+- **Phase / issue:** P11
+- **What:** reading view draws ` ```diagram ` blocks and ` ```mermaid ` flowcharts with the sketch engine's
+  `textToElements`, as SVG with an accessible label; the source under "Source". CHANGELOG tidied.
+- **Why:** the owner's "empieza con S4, S5".
+- **Rejected:** sequence diagrams written only in Snowlog (the engine is bsketch's; it goes there first); a Mermaid
+  library (no runtime dependencies).
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js, docs (P11, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat: diagrams from text inside notes (P11)
+- **Tested:** in the browser; `npm test` 224 pass.
+- **Pending:** sequence diagrams in bsketch's engine (a bsketch phase), then here.
+
 ## 2026-12-02 — Properties editor and sortable tables (P10)
 - **Phase / issue:** P10
 - **What:** `properties.js` (the YAML writer moved from `agent/ops.js`, plus kinds, values and `applyProperties`),

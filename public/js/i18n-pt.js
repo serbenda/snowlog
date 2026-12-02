@@ -552,4 +552,6 @@ export const PT = {
   "No tasks.": "Não há tarefas.",
   "No results.": "Sem resultados.",
   "Toggle task": "Marcar ou desmarcar a tarefa",
+  "Diagram: {n} boxes and {m} arrows": "Diagrama: {n} caixas e {m} setas",
+  "Source": "Código",
 };

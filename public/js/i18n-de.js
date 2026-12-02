@@ -552,4 +552,6 @@ export const DE = {
   "No tasks.": "Keine Aufgaben.",
   "No results.": "Keine Ergebnisse.",
   "Toggle task": "Aufgabe abhaken oder zurücksetzen",
+  "Diagram: {n} boxes and {m} arrows": "Diagramm: {n} Kästen und {m} Pfeile",
+  "Source": "Quelltext",
 };

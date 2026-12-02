@@ -552,4 +552,6 @@ export const ZH = {
   "No tasks.": "没有任务。",
   "No results.": "没有结果。",
   "Toggle task": "勾选或取消任务",
+  "Diagram: {n} boxes and {m} arrows": "图表：{n} 个框和 {m} 个箭头",
+  "Source": "源代码",
 };

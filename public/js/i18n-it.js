@@ -552,4 +552,6 @@ export const IT = {
   "No tasks.": "Nessuna attività.",
   "No results.": "Nessun risultato.",
   "Toggle task": "Spunta o togli la spunta",
+  "Diagram: {n} boxes and {m} arrows": "Diagramma: {n} riquadri e {m} frecce",
+  "Source": "Sorgente",
 };

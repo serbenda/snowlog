@@ -552,4 +552,6 @@ export const ES = {
   "No tasks.": "No hay tareas.",
   "No results.": "Sin resultados.",
   "Toggle task": "Marcar o desmarcar la tarea",
+  "Diagram: {n} boxes and {m} arrows": "Diagrama: {n} cajas y {m} flechas",
+  "Source": "Código",
 };

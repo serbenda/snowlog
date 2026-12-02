@@ -41,7 +41,7 @@ dependencies, nothing in plaintext, strict CSP).
 | P08 | [Footnotes, highlights (`==text==`), block references](phases/P08-footnotes-blocks.md) (`^id`, `[[Note#^id]]` and embedding one block) | ✅ |
 | P09 | Panes side by side and tabs; open a link in a new pane | ⬜ |
 | P10 | [A properties editor for the front matter, and queries shown as sortable tables](phases/P10-properties-tables.md) | ✅ |
-| P11 | Diagrams from text inside notes (flowcharts and sequences, drawn by the sketch engine, offline) | ⬜ |
+| P11 | [Diagrams from text inside notes](phases/P11-text-diagrams.md) (flowcharts, drawn by the sketch engine, offline; sequences wait for the engine) | ✅ |
 | P24 | German and Italian (the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese; Catalan removed on 2026-12-01); the same in bsketch | ✅ |
 | P25 | Chinese (simplified) and Japanese: search without spaces between words, and the drawing engine's font (bsketch P29) | ✅ |
 | P12 | The phone: a toolbar for Markdown, swipe for the sidebar, share to Snowlog | ⬜ |

@@ -18,6 +18,7 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P19](P19-assistant-tools.md) | S6 | The assistant as the vault's helper | ✅ |
 | [P08](P08-footnotes-blocks.md) | S4 | Footnotes, highlights and block references | ✅ |
 | [P10](P10-properties-tables.md) | S4 | A properties editor, and sortable tables | ✅ |
+| [P11](P11-text-diagrams.md) | S4 | Diagrams from text inside notes | ✅ |
 | [P20](P20-ai-scope.md) | S6 | What assistants can read | ✅ |
 | [P21](P21-assistant-undo.md) | S6 | See and undo what an assistant changed | ✅ |
 | [P22](P22-related-notes.md) | S6 | Related notes and suggested links | ✅ |

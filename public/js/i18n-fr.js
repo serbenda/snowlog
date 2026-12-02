@@ -552,4 +552,6 @@ export const FR = {
   "No tasks.": "Aucune tâche.",
   "No results.": "Aucun résultat.",
   "Toggle task": "Cocher ou décocher la tâche",
+  "Diagram: {n} boxes and {m} arrows": "Diagramme : {n} boîtes et {m} flèches",
+  "Source": "Source",
 };

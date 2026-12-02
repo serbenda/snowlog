@@ -22,6 +22,7 @@ import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch, serializeScene as serializeSketch, mergeScenes as mergeSketch } from './sketch-scene.js';
 import { toSvgElement as sketchSvg } from './sketch-render.js';
+import { textToElements } from './sketch-textdiagram.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
 import { merge3 } from './merge.js';
 import { aiScope, AI_MODES } from './aiscope.js';
@@ -1726,6 +1727,7 @@ function setMode(mode) {
     enableOwnTasks(view, text);
     fillEmbeds(view);
     makeSortable(view);
+    renderTextDiagrams(view);
     runQueries();
   }
   finishMode(reading);
@@ -2322,6 +2324,27 @@ async function linkSuggested(n) {
   syncIndex();
   if (S.mode === 'read') setMode('read');
   refreshBacklinks();
+}
+
+// --- Diagrams from text: a ```diagram block (an indented list, "A -> B" lines or a Mermaid flowchart), or a
+// ```mermaid flowchart, drawn by the sketch engine in the browser (sketch-textdiagram.js), offline. Anything it
+// can't read stays as code. ---
+function renderTextDiagrams(view) {
+  for (const code of view.querySelectorAll('pre > code.language-diagram, pre > code.language-mermaid')) {
+    const src = code.textContent;
+    const first = src.split('\n').find((l) => l.trim() && !l.trim().startsWith('%%')) || '';
+    if (code.classList.contains('language-mermaid') && !/^\s*(graph|flowchart)\b/i.test(first)) continue;
+    let out = null;
+    try { out = textToElements(src); } catch { out = null; }
+    if (!out?.elements.length) continue;
+    const pre = code.parentElement;
+    const svg = sketchSvg(document, { ...emptySketch(), elements: out.elements }, { maxWidth: 720 });
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', trf('Diagram: {n} boxes and {m} arrows', { n: out.nodes, m: out.edges }));
+    const source = h('details', { class: 'text-diagram-src' }, h('summary', {}, tr('Source')));
+    pre.before(h('figure', { class: 'text-diagram' }, svg, source));
+    source.append(pre);
+  }
 }
 
 // --- Sortable tables: a click on a column's header sorts by it (again: the other way) ---

@@ -552,4 +552,6 @@ export const JA = {
   "No tasks.": "タスクはありません。",
   "No results.": "結果はありません。",
   "Toggle task": "タスクの完了を切り替え",
+  "Diagram: {n} boxes and {m} arrows": "図：ボックス {n} 個、矢印 {m} 本",
+  "Source": "ソース",
 };
