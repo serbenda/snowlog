@@ -151,6 +151,7 @@ export const ES = {
   "Importing {d}/{t}…": "Importando {d}/{t}…",
   "In this browser": "En este navegador",
   "Indent or outdent": "Aumentar o reducir sangría",
+  "Leave the editor (press Esc first)": "Salir del editor (pulsa Esc antes)",
   "Insert a new drawing": "Insertar un dibujo nuevo",
   "Insert a new drawing into the note": "Insertar un dibujo nuevo en la nota",
   "Insert into the note": "Insertar en la nota",

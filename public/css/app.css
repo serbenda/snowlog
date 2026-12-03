@@ -926,3 +926,8 @@ select.input { appearance: auto; }
 .side-pane-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-reading { overflow: auto; flex: 1; padding: 20px 24px 80px; }
 @media (max-width: 760px) { .side-pane { display: none !important; } }
+
+/* Reduced motion (the system's setting): no transitions or animations. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

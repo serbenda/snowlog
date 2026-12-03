@@ -151,6 +151,7 @@ export const DE = {
   "Importing {d}/{t}…": "Wird importiert: {d}/{t}…",
   "In this browser": "In diesem Browser",
   "Indent or outdent": "Einzug vergrößern oder verkleinern",
+  "Leave the editor (press Esc first)": "Den Editor verlassen (zuerst Esc drücken)",
   "Insert a new drawing": "Neue Zeichnung einfügen",
   "Insert a new drawing into the note": "Neue Zeichnung in die Notiz einfügen",
   "Insert into the note": "In die Notiz einfügen",

@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-02 — Security white paper, SBOM and accessibility report (P16)
+- **Phase / issue:** P16
+- **What:** docs/SECURITY_WHITEPAPER.md (data flows, crypto, access, limits, supply chain), scripts/make-sbom.mjs
+  (CycloneDX 1.6, reproducible) with tests, docs/ACCESSIBILITY.md (WCAG 2.2 A/AA, self-assessed). Fixes from the
+  accessibility check: Esc then Tab leaves the editor (it kept the focus), Esc closes a link preview, reduced motion.
+  `snowlog-release.sh` (outside the repo) attaches the SBOM when the Desktop workflow makes it.
+- **Why:** S5 (the owner's "empieza con S4, S5").
+- **Rejected:** claiming a third-party audit or screen-reader results; changing desktop.yml myself (guardrail: the
+  change is in the P16 file for the owner).
+- **Files:** docs (white paper, accessibility, P16, SELF_HOSTING, RELEASING, ROADMAP, phases, STATE),
+  scripts/make-sbom.mjs, tests/sbom.test.mjs, public/js/app.js, public/js/i18n-*.js, public/css/app.css, CHANGELOG
+- **Commits:** feat: security white paper, SBOM and accessibility report (P16)
+- **Tested:** `npm test`; e2e; in the browser (names, labels, contrast in both themes, Esc then Tab).
+- **Pending:** owner: add the SBOM step to desktop.yml (in the P16 file). Next: P14's design.
+
 ## 2026-12-02 — Company rules (P13)
 - **Phase / issue:** P13
 - **What:** `config.js` → `policy` (policy.js): allowed repository owners (sign-in, start, agent server's remote),

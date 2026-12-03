@@ -151,6 +151,7 @@ export const PT = {
   "Importing {d}/{t}…": "A importar {d}/{t}…",
   "In this browser": "Neste navegador",
   "Indent or outdent": "Aumentar ou diminuir o avanço",
+  "Leave the editor (press Esc first)": "Sair do editor (prime Esc antes)",
   "Insert a new drawing": "Inserir um novo desenho",
   "Insert a new drawing into the note": "Inserir um novo desenho na nota",
   "Insert into the note": "Inserir na nota",

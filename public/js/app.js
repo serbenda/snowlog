@@ -1903,6 +1903,16 @@ function editorKeydown(ev) {
     }
   }
   if (ev.isComposing || ev.altKey) return;
+  // Tab indents here, so the keyboard needs another way out (WCAG 2.1.2): Esc, then Tab moves the focus on as usual.
+  if (ev.key === 'Escape' && !mod) {
+    S.tabOut = true;
+    return;
+  }
+  if (ev.key === 'Tab' && S.tabOut) {
+    S.tabOut = false;
+    return;
+  }
+  if (ev.key !== 'Shift') S.tabOut = false;
   const { value, selectionStart: s, selectionEnd: e } = ed;
   let edit = null;
   if (ev.key === 'Enter' && !mod && !ev.shiftKey) edit = Ed.continueList(value, s, e);
@@ -3179,7 +3189,7 @@ const HELP_KEYS = [
   ]],
   ['Writing', [
     ['Bold', ['Ctrl', 'B']], ['Italic', ['Ctrl', 'I']], ['Link', ['Ctrl', 'K']], ['Tick or untick a task', ['Ctrl', 'Enter']],
-    ['Continue a list', ['Enter']], ['Indent or outdent', ['Tab'], ['Shift', 'Tab']], ['Pick a suggestion ([[ or #)', ['Enter'], ['Tab']],
+    ['Continue a list', ['Enter']], ['Indent or outdent', ['Tab'], ['Shift', 'Tab']], ['Leave the editor (press Esc first)', ['Tab']], ['Pick a suggestion ([[ or #)', ['Enter'], ['Tab']],
   ]],
   ['Lists and dialogs', [['Move through results', ['↑'], ['↓']], ['Open the selected one', ['Enter']], ['Close', ['Esc']]]],
 ];
@@ -3280,6 +3290,7 @@ function setupHoverPreview() {
     setTimeout(() => { if (!box.matches(':hover')) hidePreview(); }, 150);
   });
   box.addEventListener('mouseleave', hidePreview);
+  addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('hover-preview').hidden) hidePreview(); });
   addEventListener('scroll', hidePreview, true);
 }
 

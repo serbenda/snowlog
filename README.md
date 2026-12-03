@@ -32,7 +32,8 @@
 | **A company's own copy** | `node scripts/configure-site.mjs --github https://…` and publish `public/` ([SELF_HOSTING.md](docs/SELF_HOSTING.md)) | The company's GitHub, one repository per person |
 
 More: [PORTABLE.md](docs/PORTABLE.md), [AGENT_ACCESS.md](docs/AGENT_ACCESS.md), [SUPPORT.md](SUPPORT.md). Every
-release file comes with its signed provenance.
+release file comes with its signed provenance. For a security team: the
+[security white paper](docs/SECURITY_WHITEPAPER.md) and the [accessibility report](docs/ACCESSIBILITY.md).
 
 ## Shortcuts
 

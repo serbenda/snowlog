@@ -151,6 +151,7 @@ export const ZH = {
   "Importing {d}/{t}…": "正在导入 {d}/{t}…",
   "In this browser": "在此浏览器中",
   "Indent or outdent": "增加或减少缩进",
+  "Leave the editor (press Esc first)": "离开编辑器（先按 Esc）",
   "Insert a new drawing": "插入新绘图",
   "Insert a new drawing into the note": "在笔记中插入新绘图",
   "Insert into the note": "插入到笔记中",

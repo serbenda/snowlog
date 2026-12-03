@@ -151,6 +151,7 @@ export const JA = {
   "Importing {d}/{t}…": "インポート中 {d}/{t}…",
   "In this browser": "このブラウザー内",
   "Indent or outdent": "インデントを増やす／減らす",
+  "Leave the editor (press Esc first)": "エディターから出る（先に Esc を押す）",
   "Insert a new drawing": "新しい図を挿入",
   "Insert a new drawing into the note": "ノートに新しい図を挿入",
   "Insert into the note": "ノートに挿入",

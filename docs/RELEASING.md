@@ -16,5 +16,6 @@
 4. **After:** the web version is already the new one (Pages publishes `main`).
 
 What is attached: `snowlog-windows.exe`, `snowlog-macos.zip`, `snowlog-linux.AppImage`, `snowlog-portable.html`,
-`snowlog-portable-github.html`, each with its provenance. Anyone can check a file:
+`snowlog-portable-github.html`, and the SBOM `snowlog-sbom.cdx.json` (`scripts/make-sbom.mjs`, once the Desktop
+workflow makes it), each with its provenance. Anyone can check a file:
 `gh attestation verify <file> -R serbenda/snowlog`.

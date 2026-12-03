@@ -47,6 +47,8 @@ GitHub (who may create repositories, the organization's fine-grained token polic
 the managed computers (which sites and files they may open).
 
 ## What a security team should know
+The [security white paper](SECURITY_WHITEPAPER.md), the [accessibility report](ACCESSIBILITY.md) and each release's
+SBOM (`snowlog-sbom.cdx.json`) are written for them. In short:
 - The site makes requests only to the GitHub API (CSP `connect-src`); no analytics, third parties or sign-in service.
 - GitHub only ever stores random file names and ciphertext ([FORMAT.md](FORMAT.md), [THREAT_MODEL.md](THREAT_MODEL.md)).
 - The token is kept in the browser encrypted with the vault's key; a classic token (every repository) is refused.

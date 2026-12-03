@@ -151,6 +151,7 @@ export const FR = {
   "Importing {d}/{t}…": "Importation {d}/{t}…",
   "In this browser": "Dans ce navigateur",
   "Indent or outdent": "Augmenter ou diminuer le retrait",
+  "Leave the editor (press Esc first)": "Quitter l’éditeur (appuyez d’abord sur Échap)",
   "Insert a new drawing": "Insérer un nouveau dessin",
   "Insert a new drawing into the note": "Insérer un nouveau dessin dans la note",
   "Insert into the note": "Insérer dans la note",

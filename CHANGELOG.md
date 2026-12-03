@@ -23,9 +23,13 @@ and versions follow [SemVer](https://semver.org/).
   it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
 - **Company rules** for a company's own copy (`config.js` → `policy`): whose repositories can hold notes, the
   longest lock, notes outside GitHub, the portable files, backups (all, encrypted only, none) and the agent server.
+- For a company's security team: a security white paper (how notes are protected and where data goes), an
+  accessibility conformance report (WCAG 2.2 AA), and an SBOM (CycloneDX) of each release.
+- The system's "reduce motion" setting turns off the interface's transitions.
 
 ### Fixed
 - A query's own words ("Note", "No results.") are shown in the interface's language.
+- The keyboard can leave the editor: Esc, then Tab (Tab alone indents). Esc closes a link preview.
 
 ## [1.2.0] - 2026-12-02
 
