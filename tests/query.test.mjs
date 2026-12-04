@@ -88,3 +88,11 @@ test('clear errors and safe HTML', () => {
   const html = renderResult(runQuery(parseQuery('TASK'), evil)) + renderResult(runQuery(parseQuery('LIST'), evil));
   assert.ok(!html.includes('<script') && !html.includes('<img'));
 });
+
+test('renderResult: headers and the translated labels are escaped', () => {
+  const html = renderResult({ type: 'TABLE', withoutId: false, headers: ['<img src=x onerror=1>'], rows: [] }, { noResults: '<b>none</b>' });
+  assert.equal(html, '<p class="query-empty">&lt;b&gt;none&lt;/b&gt;</p>');
+  const note = { id: 'n1', path: 'A', name: 'A' };
+  const table = renderResult({ type: 'TABLE', withoutId: false, headers: ['<i>x</i>'], rows: [{ note, values: ['v'] }] }, { note: '<Nota>' });
+  assert.ok(table.includes('<th>&lt;Nota&gt;</th><th>&lt;i&gt;x&lt;/i&gt;</th>'), table);
+});

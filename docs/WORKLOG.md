@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-04 — SAST green again: query table headers
+- **Phase / issue:** P10 (follow-up)
+- **What:** Semgrep's `raw-html-format` rule flagged the query table built in `renderResult` since P10 passed it
+  translated labels; every header and cell was already escaped. The header is now built by one `th()` helper and
+  the table is joined from its escaped parts (no suppression). A test checks labels and headers are escaped.
+- **Why:** CI's SAST job failed on every push since P10 (ac13979); I had only watched Tests and Records.
+- **Rejected:** dropping the translated labels (they fixed English-only words).
+- **Files:** public/js/query.js, tests/query.test.mjs
+- **Commits:** fix: query table headers for the SAST check
+- **Tested:** Semgrep `p/default` locally (no findings); `npm test`.
+- **Pending:** watch the whole CI run, not only some jobs.
+
 ## 2026-12-02 — Security white paper, SBOM and accessibility report (P16)
 - **Phase / issue:** P16
 - **What:** docs/SECURITY_WHITEPAPER.md (data flows, crypto, access, limits, supply chain), scripts/make-sbom.mjs

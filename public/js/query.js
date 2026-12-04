@@ -382,6 +382,8 @@ function cell(v) {
   return inline(String(v));
 }
 
+const headCell = (text) => `<th>${escapeHtml(text)}</th>`;
+
 // labels: the interface's words in the reader's language (the app passes them translated).
 export function renderResult(res, labels = {}) {
   const L = { note: 'Note', noTasks: 'No tasks.', noResults: 'No results.', toggle: 'Toggle task', ...labels };
@@ -396,7 +398,7 @@ export function renderResult(res, labels = {}) {
     return `<ul class="query-list">${res.notes.map((n) => `<li>${noteLink(n)}</li>`).join('')}</ul>`;
   }
   if (!res.rows.length) return `<p class="query-empty">${escapeHtml(L.noResults)}</p>`;
-  const head = `${res.withoutId ? '' : `<th>${escapeHtml(L.note)}</th>`}${res.headers.map((hd) => `<th>${escapeHtml(hd)}</th>`).join('')}`;
+  const head = `${res.withoutId ? '' : headCell(L.note)}${res.headers.map(headCell).join('')}`;
   const body = res.rows.map((r) => `<tr>${res.withoutId ? '' : `<td>${noteLink(r.note)}</td>`}${r.values.map((v) => `<td>${cell(v)}</td>`).join('')}</tr>`).join('');
-  return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return ['<div class="table-wrap"><table><thead><tr>', head, '</tr></thead><tbody>', body, '</tbody></table></div>'].join('');
 }
