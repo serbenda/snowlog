@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-04 — Shared vaults: the design for review (P14)
+- **Phase / issue:** P14
+- **What:** ADR 0012 (proposed): a key pair per colleague (ECDH P-256), the data key wrapped to each public key,
+  joining by a request whose fingerprint a member compares, removing by key rotation; optional format fields only;
+  names only in the encrypted index. P14 file with the scope and the questions for the owner. P15 marked blocked
+  (no signing, R-005).
+- **Why:** the ROADMAP asks for P14's design to be reviewed before any code.
+- **Rejected:** a shared passphrase, and invitation codes (rotation can't reach colleagues whose passphrase-derived
+  key nobody else has).
+- **Files:** docs/decisions/0012-shared-vaults.md, docs/decisions/README.md, docs/phases/P14-shared-vaults.md,
+  docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md
+- **Commits:** docs: shared vaults design for review (P14)
+- **Tested:** documentation only; the claims about fine-grained tokens and Web Crypto checked against what the app
+  already relies on.
+- **Pending:** the owner's answers to the ADR's three questions.
+
 ## 2026-12-04 — SAST green again: query table headers
 - **Phase / issue:** P10 (follow-up)
 - **What:** Semgrep's `raw-html-format` rule flagged the query table built in `renderResult` since P10 passed it
