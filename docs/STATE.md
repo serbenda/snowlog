@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-02
+Last updated: 2026-12-05
 
 ## Where we are
 - **Mode:** full
@@ -33,8 +33,10 @@ Last updated: 2026-12-02
 - Access with a personal token only (ADR 0011); R-002 (older versions put back) mitigated.
 
 ## Next
-1. Owner: try sharing to Snowlog from an Android phone with the app installed (P23).
-2. Then S4 (P08–P12) and S5 (P13–P16), one at a time, or a 1.3.0 release with P22 and P23.
+1. [P26](phases/P26-assistant-care.md) planned (owner, 2026-12-05): secrets hidden from assistants, review dates,
+   honest counts. Its plan waits for the owner's go before code.
+2. Owner: try sharing to Snowlog from an Android phone with the app installed (P23).
+3. Then S4 (P08–P12) and S5 (P13–P16), one at a time, or a 1.3.0 release with P22 and P23.
 
 ## Blocked / awaiting decision
 - Owner's clean-up: delete the Cloudflare Worker `snowlog-auth` and the GitHub App `snowlog-serbenda`; dismiss
