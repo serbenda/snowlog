@@ -21,6 +21,10 @@ and versions follow [SemVer](https://semver.org/).
 - **On the phone**: a Markdown toolbar above the keyboard while writing, and swipes from the edges for the panels.
 - **Quick capture** (Ctrl+Shift+Space, a ribbon button or the palette): a new note in the inbox folder with the time
   it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
+- **Shared vaults** (⋯ → Shared vault): the creator shares an encrypted vault in an organization's repository;
+  colleagues ask to join with their own passphrase, and a member lets each one in after comparing a short code with
+  them. Removing someone encrypts everything again with a new key that only the others receive. Names stay inside
+  the encrypted index. Everyone using a shared vault needs this version or a later one: older versions can't open it.
 - **Company rules** for a company's own copy (`config.js` → `policy`): whose repositories can hold notes, the
   longest lock, notes outside GitHub, the portable files, backups (all, encrypted only, none) and the agent server.
 - For a company's security team: a security white paper (how notes are protected and where data goes), an

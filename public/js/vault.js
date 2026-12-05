@@ -645,12 +645,19 @@ export class Vault {
   // commit. The old DEK goes to the keyring, encrypted with the new one, to be able to read the history.
   // Returns { vaultFile, recoveryCode }. Nobody else should write while it runs.
   async rotate(vaultFile, passphrase, iterations, onProgress = () => {}) {
+    return this.rotateWith(() => C.rotateVault(vaultFile, passphrase, iterations), onProgress);
+  }
+
+  // The same, with the new key made by `rekey()` → { vault: next vault.json, dek, oldKey, recoveryCode? } (after the
+  // index is loaded, so it can read it: shared vaults wrap the new key for the members it vouches for).
+  // `extra(index)` may change the index and return more file changes for the same commit.
+  async rotateWith(rekey, onProgress = () => {}, { extra = () => [], message = 'Snowlog: rotate the key' } = {}) {
     if (this.offline) throw new Error('offline');
     if (this.outbox.size) throw new Error('pending');
     await this.repo.fetchHead();
     await this.loadIndex();
     await this.loadKeyring();
-    const { vault: next, dek, recoveryCode, oldKey } = await C.rotateVault(vaultFile, passphrase, iterations);
+    const { vault: next, dek, recoveryCode, oldKey } = await rekey(this.index);
     const notes = this.notes();
     const files = this.files();
     const total = notes.length + files.length;
@@ -669,14 +676,15 @@ export class Vault {
     const library = await this.readLibrary();
     if (library != null) changes.push({ path: LIBRARY_FILE, content: await C.encryptText(dek, library, 'library') });
     const ring = [{ key: oldKey, until: next.rotated }, ...(this.keyringRaw || [])];
-    this.index.hasKeyring = true;
     const before = structuredClone(this.index);
+    this.index.hasKeyring = true;
+    changes.push(...extra(this.index));
     await this.stamp(changes);
     changes.push({ path: KEYRING_FILE, content: await C.encryptText(dek, JSON.stringify(ring), 'keyring') });
     changes.push({ path: INDEX_FILE, content: await C.encryptText(dek, JSON.stringify(this.index), 'index') });
     changes.push({ path: VAULT_FILE, content: `${JSON.stringify(next, null, 2)}\n` });
     try {
-      await this.commit(changes, 'Snowlog: rotate the key', { blobs: true });
+      await this.commit(changes, message, { blobs: true });
     } catch (e) {
       this.index = before;
       if (e.status === 409) throw new Error('busy');

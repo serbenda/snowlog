@@ -27,6 +27,8 @@ import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './ske
 import { merge3 } from './merge.js';
 import { aiScope, AI_MODES } from './aiscope.js';
 import { policyOf, ownerAllowed, lockMinutes } from './policy.js';
+import * as M from './members.js';
+import * as Share from './shared.js';
 import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
@@ -82,6 +84,7 @@ const ICONS = {
   settings: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
   settings: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
   key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20 M17 17l2-2',
+  users: 'M9 11a3 3 0 1 0 0-6a3 3 0 1 0 0 6z M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6 M16 5a3 3 0 0 1 0 6 M18 14c2 .7 3 2.8 3 6',
   inbox: 'M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5',
   close: 'M6 6l12 12 M18 6L6 18',
 };
@@ -123,6 +126,7 @@ const S = {
   repo: null,
   vault: null,
   vaultFile: null,
+  identity: null, // this device's identity in a shared vault (members.js)
   current: null,
   mode: 'edit',
   dirty: false,
@@ -186,6 +190,13 @@ function errText(e) {
     zip_compressed: 'This .zip is compressed and cannot be read here. Unzip it and use “Import folder”.',
     bad_type: 'Only images (png, jpg, gif, webp, avif, bmp) and PDFs can be attached.',
     too_big: 'The attachment is too large (20 MB at most).',
+    not_member: 'You are not in this shared vault: your request is waiting for a member, or you were removed.',
+    bad_request: 'That request is not valid any more, or it changed after you compared it. Nothing was changed.',
+    already_shared: 'This vault is already shared.',
+    remove_self: 'You cannot remove yourself.',
+    remove_creator: 'The person who created the vault cannot be removed: their recovery code would still open it.',
+    not_creator: 'Only the person who created the shared vault has a recovery code.',
+    too_many_members: 'A shared vault has room for 100 members at most.',
   };
   if (map[m]) return tr(map[m]);
   if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') return tr('The browser did not give permission to use the folder.');
@@ -534,7 +545,9 @@ async function backupNow() {
   $('st-sync').textContent = tr('Preparing the encrypted backup…');
   try {
     const files = await collectFiles();
-    const vaultFile = (await Vault.fetchVaultFile(S.repo).catch(() => null)) || S.vaultFile;
+    let vaultFile = (await Vault.fetchVaultFile(S.repo).catch(() => null)) || S.vaultFile;
+    // A shared vault opens with the members' identities: the backup carries them.
+    if (M.isShared(vaultFile)) vaultFile = { ...vaultFile, identities: await Share.readIdentities(S.repo) };
     download(await makeBackup(vaultFile, S.dek, files), `snowlog-backup-${isoDate(new Date())}.snowlog`, 'application/octet-stream');
     saveBackupState({ ...backupState(), last: Date.now() });
     notice(trf('Encrypted backup downloaded: {n} files. It opens with your passphrase or your recovery code.', { n: files.length }));
@@ -778,9 +791,21 @@ function showUnlock(vaultFile, { fresh = false, message = '' } = {}) {
     const done = busy(btn, tr('Decrypting…'));
     try {
       const pass = p1.value;
-      const opened = await C.openVault(vaultFile, pass);
+      let opened;
+      try {
+        opened = await openVaultWith(vaultFile, pass);
+      } catch (e) {
+        // The passphrase opens a request nobody accepted yet (or someone removed).
+        if (e.message === 'not_member' && e.identity) {
+          p1.value = '';
+          rememberIdentity(e.identity);
+          return showWaiting(vaultFile, e.identity);
+        }
+        throw e;
+      }
       if (opened.epoch < Auth.knownEpoch()) throw new Error('rolled_back');
       S.dek = opened.dek;
+      if (opened.identity) rememberIdentity(opened.identity);
       Auth.rememberEpoch(opened.epoch);
       p1.value = '';
       S.vaultFile = vaultFile;
@@ -797,6 +822,7 @@ function showUnlock(vaultFile, { fresh = false, message = '' } = {}) {
     form,
     h('div', { class: 'lock-links' },
       h('button', { class: 'link-btn', type: 'button', onclick: () => showRecover(vaultFile, fresh) }, tr('I forgot the passphrase')),
+      M.isShared(vaultFile) && S.repo ? h('button', { class: 'link-btn', type: 'button', onclick: () => showJoin(vaultFile) }, tr('I am new here: ask to join this shared vault')) : null,
       h('button', { class: 'link-btn', type: 'button', onclick: () => forgetAndLogin() }, tr('Use another account or forget this device'))),
   );
 }
@@ -823,10 +849,10 @@ async function afterUnlock(fresh, pass = null) {
         // A lower epoch than this device has opened (or the same one with a different key) is a rollback: it is
         // not used, and the notes stay with the key this device trusts.
         let use = true;
-        if (pass && JSON.stringify(remote.keys.passphrase) !== JSON.stringify(S.vaultFile.keys.passphrase)) {
+        if (pass && slotOf(remote) !== slotOf(S.vaultFile)) {
           let opened = null;
           try {
-            opened = await C.openVault(remote, pass);
+            opened = await openVaultWith(remote, pass);
           } catch (e) {
             if (e.message === 'bad_vault') {
               use = false;
@@ -834,7 +860,7 @@ async function afterUnlock(fresh, pass = null) {
             } else {
               S.dek = null;
               Auth.cacheVault(remote);
-              return showUnlock(remote, { message: tr('The passphrase was changed on another device: use the new one.') });
+              return showUnlock(remote, { message: e.message === 'not_member' ? errText(e) : tr('The passphrase was changed on another device: use the new one.') });
             }
           }
           if (opened) {
@@ -845,6 +871,7 @@ async function afterUnlock(fresh, pass = null) {
             } else {
               S.dek = opened.dek;
               Auth.rememberEpoch(opened.epoch);
+              if (opened.identity) rememberIdentity(opened.identity);
             }
           }
         }
@@ -862,9 +889,11 @@ async function afterUnlock(fresh, pass = null) {
   await S.vault.loadIndex();
   enterApp();
   if (S.vault.outbox.size && !S.vault.offline) trySync();
+  if (M.isShared(S.vaultFile)) waitingRequestsNotice();
 }
 
 function showRecover(vaultFile, fresh) {
+  if (M.isShared(vaultFile)) return showRecoverShared(vaultFile, fresh);
   const err = errorLine();
   const code = h('input', { class: 'input', id: 'rc', autocomplete: 'off', spellcheck: 'false', placeholder: tr('XXXXX-XXXXX-XXXXX-XXXXX-XXXXX') });
   const [f1, p1] = passField('n1', tr('New passphrase (at least 12 characters)'), 'new-password');
@@ -906,6 +935,299 @@ function showRecover(vaultFile, fresh) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Shared vaults (P14, ADR 0012)
+
+// The slot this device opens vault.json with: its member slot in a shared vault, the passphrase slot otherwise.
+function slotOf(vf) {
+  if (!M.isShared(vf)) return JSON.stringify(vf?.keys?.passphrase ?? null);
+  const id = (S.identity || Auth.identity())?.id;
+  return JSON.stringify(id && Object.hasOwn(vf.members, id) ? vf.members[id] : null);
+}
+
+// Opens vault.json with the passphrase: { dek, epoch, identity } (identity only in a shared vault).
+async function openVaultWith(vaultFile, pass) {
+  if (!M.isShared(vaultFile)) return { ...(await C.openVault(vaultFile, pass)), identity: null };
+  const identities = S.repo ? await Share.readIdentities(S.repo).catch(() => []) : [];
+  return Share.openShared(vaultFile, pass, { remembered: Auth.identity(), identities });
+}
+
+function rememberIdentity(identity) {
+  S.identity = identity || null;
+  if (identity) Auth.saveIdentity(identity);
+}
+
+function showJoin(vaultFile) {
+  const err = errorLine();
+  const name = h('input', { class: 'input', id: 'jn', autocomplete: 'name', required: true, maxlength: String(M.MAX_NAME) });
+  const [f1, p1] = passField('j1', tr('Your own passphrase (at least 12 characters)'), 'new-password');
+  const [f2, p2] = passField('j2', tr('Repeat the passphrase'), 'new-password');
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, tr('Ask to join'));
+  const form = h('form', {}, h('div', { class: 'field' }, h('label', { for: 'jn' }, tr('Your name, as your colleagues know you')), name), f1, f2, btn, err);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!name.value.trim()) return showError(err, tr('Write your name.'));
+    if (p1.value.length < 12) return showError(err, tr('Use at least 12 characters. A phrase of several words is best.'));
+    if (p1.value !== p2.value) return showError(err, tr('The two passphrases do not match.'));
+    const done = busy(btn, tr('Encrypting…'));
+    try {
+      const res = await Share.requestToJoin(S.repo, p1.value, name.value, { iterations: CONFIG.kdfIterations });
+      p1.value = '';
+      p2.value = '';
+      rememberIdentity(res.identity);
+      showWaiting(vaultFile, res.identity);
+    } catch (e) {
+      done();
+      showError(err, e);
+    }
+  });
+  lockScreen(
+    h('h1', {}, tr('Ask to join this shared vault')),
+    h('p', {}, tr('You choose your own passphrase: nobody else knows it. Your request holds only a public key, so writing it gives nothing away. A member compares a short code with you and lets you in.')),
+    form,
+    h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showUnlock(vaultFile, { fresh: true }) }, tr('Back'))),
+  );
+}
+
+async function showWaiting(vaultFile, identity) {
+  const code = await M.fingerprintOf(identity.pub).catch(() => '');
+  const err = errorLine();
+  const check = h('button', { class: 'btn primary', type: 'button' }, S.repo ? tr('Check again') : tr('Sign in to GitHub to check'));
+  check.addEventListener('click', async () => {
+    if (!S.repo) return showLogin();
+    const done = busy(check, tr('Checking…'));
+    try {
+      await S.repo.fetchHead();
+      const vf = await Vault.fetchVaultFile(S.repo);
+      done();
+      if (vf && M.isShared(vf) && Object.hasOwn(vf.members, identity.id)) {
+        notice(tr('You are in: unlock with your passphrase.'));
+        return showUnlock(vf, { fresh: true });
+      }
+      showError(err, tr('Not yet: no member has let you in.'));
+    } catch (e) {
+      done();
+      showError(err, e);
+    }
+  });
+  lockScreen(
+    h('h1', {}, tr('Waiting for a member')),
+    h('p', {}, tr('A member of this shared vault has to let you in. Tell them this code; they see it next to your request and must check that it is exactly the same:')),
+    h('div', { class: 'recovery-code', 'aria-label': tr('Your code') }, code),
+    check, err,
+    h('div', { class: 'lock-links' },
+      h('button', { class: 'link-btn', type: 'button', onclick: () => showUnlock(vaultFile, { fresh: !!S.repo }) }, tr('Back')),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => forgetAndLogin() }, tr('Use another account or forget this device'))),
+  );
+}
+
+// In a shared vault only the creator has a recovery code: it gives them a new key pair with a new passphrase.
+function showRecoverShared(vaultFile, fresh) {
+  const back = h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showUnlock(vaultFile, { fresh }) }, tr('Back')));
+  const intro = h('p', {}, tr('In a shared vault only the person who created it has a recovery code. If you joined later, ask to join again with a new passphrase, and ask a member to remove your old entry.'));
+  if (!S.repo) {
+    lockScreen(h('h1', {}, tr('Recover access')), intro,
+      h('p', {}, tr('To use the recovery code of a shared vault, sign in to GitHub first.')),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => showLogin() }, tr('Sign in to GitHub')), back);
+    return;
+  }
+  const err = errorLine();
+  const code = h('input', { class: 'input', id: 'rc', autocomplete: 'off', spellcheck: 'false', placeholder: tr('XXXXX-XXXXX-XXXXX-XXXXX-XXXXX') });
+  const [f1, p1] = passField('n1', tr('New passphrase (at least 12 characters)'), 'new-password');
+  const [f2, p2] = passField('n2', tr('Repeat the new passphrase'), 'new-password');
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, tr('Change the passphrase and enter'));
+  const form = h('form', {}, h('div', { class: 'field' }, h('label', { for: 'rc' }, tr('Recovery code')), code), f1, f2, btn, err);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (p1.value.length < 12) return showError(err, tr('Use at least 12 characters.'));
+    if (p1.value !== p2.value) return showError(err, tr('The two passphrases do not match.'));
+    const done = busy(btn, tr('Recovering…'));
+    try {
+      const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
+      p1.value = '';
+      p2.value = '';
+      Auth.rememberEpoch(res.epoch);
+      S.vault = res.vault;
+      S.dek = res.vault.dek;
+      S.vaultFile = res.vaultFile;
+      Auth.cacheVault(res.vaultFile);
+      rememberIdentity(res.identity);
+      await Auth.saveCred(S.dek, S.cred);
+      notice(tr('Passphrase changed.'));
+      enterApp();
+    } catch (e) {
+      S.dek = null;
+      done();
+      showError(err, e);
+    }
+  });
+  lockScreen(h('h1', {}, tr('Recover access')), intro, form, back);
+}
+
+// After unlocking: a reminder if someone is waiting to join.
+async function waitingRequestsNotice() {
+  try {
+    const n = (await Share.listRequests(S.repo, S.vaultFile)).length;
+    if (!n) return;
+    const el = h('div', { class: 'notice' },
+      trn(n, 'Someone asks to join the shared vault. ', '{n} people ask to join the shared vault. '),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => { el.remove(); sharedModal(); } }, tr('See')));
+    $('notices').append(el);
+    setTimeout(() => el.remove(), 30000);
+  } catch { /* offline: next time */ }
+}
+
+async function sharedModal() {
+  if (S.local || !S.vault || !S.repo) return;
+  let vf;
+  try {
+    await S.repo.fetchHead();
+    vf = await Vault.fetchVaultFile(S.repo);
+  } catch (e) {
+    notice(errText(e), 'error');
+    return;
+  }
+  if (!vf) return;
+  if (!M.isShared(vf)) {
+    await shareVaultModal();
+    return;
+  }
+  let listed;
+  let requests;
+  try {
+    await S.vault.loadIndex();
+    listed = await Share.listMembers(S.vault, vf, S.identity?.id);
+    requests = await Share.listRequests(S.repo, vf);
+  } catch (e) {
+    if (e?.message === 'key_changed') keyChanged();
+    else notice(errText(e), 'error');
+    return;
+  }
+  const { members, unknown } = listed;
+  const mine = members.find((m) => m.me);
+  const nameOf = (id) => members.find((m) => m.id === id)?.name || '?';
+  const action = await modal((close) => {
+    const reqRows = requests.map((r) => h('li', { class: 'member-row' },
+      h('div', { class: 'member-main' },
+        h('strong', {}, r.name), r.github ? h('span', { class: 'member-meta' }, ` @${r.github}`) : null,
+        h('div', { class: 'member-meta' }, trf('Asked on {date}', { date: r.date.slice(0, 10) })),
+        h('div', { class: 'fingerprint' }, r.fingerprint)),
+      h('div', { class: 'member-actions' },
+        h('button', { class: 'btn primary small', type: 'button', onclick: () => close({ kind: 'accept', req: r }) }, tr('Let in…')),
+        h('button', { class: 'btn small', type: 'button', onclick: () => close({ kind: 'refuse', req: r }) }, tr('Refuse')))));
+    const memberRows = members.map((m) => h('li', { class: 'member-row' },
+      h('div', { class: 'member-main' },
+        h('strong', {}, m.recovery ? tr('Recovery code (the creator\'s)') : m.name),
+        m.github ? h('span', { class: 'member-meta' }, ` @${m.github}`) : null,
+        m.me ? h('span', { class: 'member-tag' }, tr('you')) : null,
+        m.creator ? h('span', { class: 'member-tag' }, tr('created the vault')) : null,
+        m.added ? h('div', { class: 'member-meta' }, trf('Added by {name} on {date}', { name: nameOf(m.addedBy), date: String(m.added).slice(0, 10) })) : null,
+        h('div', { class: 'fingerprint' }, m.fingerprint)),
+      !m.me && !m.creator && !m.recovery
+        ? h('div', { class: 'member-actions' }, h('button', { class: 'btn danger small', type: 'button', onclick: () => close({ kind: 'remove', member: m }) }, tr('Remove…')))
+        : null));
+    return h('div', { class: 'modal settings', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Shared vault') },
+      h('h2', {}, tr('Shared vault')),
+      mine ? h('p', {}, tr('Your code (a colleague compares theirs with what you see next to their request):'), h('span', { class: 'fingerprint' }, ` ${mine.fingerprint}`)) : null,
+      h('h3', {}, trf('Requests to join ({n})', { n: requests.length })),
+      requests.length ? h('ul', { class: 'member-list' }, ...reqRows) : h('p', { class: 'field-hint' }, tr('No one is waiting.')),
+      h('h3', {}, trf('Members ({n})', { n: members.filter((m) => !m.recovery).length })),
+      h('ul', { class: 'member-list' }, ...memberRows),
+      unknown.length ? h('p', { class: 'error-text' }, trn(unknown.length, 'There is a key in vault.json that no member added: it gets nothing, and it is left out at the next key change.', 'There are {n} keys in vault.json that no member added: they get nothing, and they are left out at the next key change.')) : null,
+      h('p', { class: 'field-hint' }, tr('Everyone in the vault can let people in and remove them. Who can read and write the repository is decided on GitHub.')),
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close'))));
+  });
+  if (!action) return;
+  if (action.kind === 'accept') await acceptRequestModal(action.req);
+  else if (action.kind === 'remove') await removeMemberModal(action.member);
+  else if (action.kind === 'refuse') {
+    if (!await confirmModal(trf('Refuse the request of {name}?', { name: action.req.name }), tr('Their request is deleted. They can ask again.'), tr('Refuse'))) return sharedModal();
+    try {
+      await Share.refuseRequest(S.vault, action.req.id);
+      notice(tr('Request refused.'));
+    } catch (e) {
+      notice(errText(e), 'error');
+    }
+  }
+  return sharedModal();
+}
+
+async function shareVaultModal() {
+  let personal = false;
+  try {
+    personal = (await S.repo.check())?.owner?.type === 'User';
+  } catch { /* the warning is only a hint */ }
+  const nameInput = h('input', { class: 'input', id: 'sh-name', autocomplete: 'name', maxlength: String(M.MAX_NAME) });
+  const [pf, passInput] = passField('sh-pass', tr('Your passphrase'));
+  const fields = [
+    personal ? [h('p', { class: 'error-text' }, tr('This repository belongs to a personal account. Colleagues usually can\'t reach it with their own tokens: move it to your organization on GitHub first.')), null] : null,
+    [h('div', { class: 'field' }, h('label', { for: 'sh-name' }, tr('Your name, as your colleagues know you')), nameInput), nameInput],
+    [pf, passInput],
+  ].filter(Boolean).map(([node, input]) => [node, input || { value: '' }]);
+  const res = await keyChangeForm(tr('Share this vault'),
+    tr('Colleagues open this repository in Snowlog and ask to join with their own passphrase; a member lets each one in after comparing a short code. Removing someone encrypts everything again with a new key. Your recovery code changes: you will see the new one next. Everyone needs this version of Snowlog or a later one.'),
+    fields, tr('Share'),
+    async () => {
+      if (!nameInput.value.trim()) throw new Error(tr('Write your name.'));
+      return Share.shareVault(S.vault, passInput.value, { name: nameInput.value, github: await S.repo.whoami(), iterations: CONFIG.kdfIterations });
+    });
+  if (!res) return;
+  S.vaultFile = res.vaultFile;
+  Auth.cacheVault(res.vaultFile);
+  rememberIdentity(res.identity);
+  await keepVaultFile(res.vaultFile);
+  await showNewRecoveryCode(res.recoveryCode);
+  notice(tr('The vault is shared. Colleagues open the repository in Snowlog and ask to join.'));
+}
+
+async function acceptRequestModal(req) {
+  const same = h('input', { type: 'checkbox', id: 'fp-same' });
+  const ok = await keyChangeForm(trf('Let {name} in', { name: req.name }),
+    trf('Ask {name} for the code their screen shows, in person or by phone or video (not by a message someone else could change). Let them in only if it is exactly this one:', { name: req.name }),
+    [
+      [h('div', { class: 'recovery-code' }, req.fingerprint), { value: '' }],
+      [h('label', { class: 'check', for: 'fp-same' }, same, tr('The code is exactly the same')), { value: '' }],
+      passField('ac-pass', tr('Your passphrase')),
+    ],
+    tr('Let in'),
+    async ([, , pass]) => {
+      if (!same.checked) throw new Error(tr('Compare the code first, and tick the box if it is the same.'));
+      await Share.acceptRequest(S.vault, req, pass, { remembered: S.identity });
+      return true;
+    });
+  if (ok) notice(trf('{name} is in the vault now.', { name: req.name }));
+}
+
+async function removeMemberModal(m) {
+  const res = await keyChangeForm(trf('Remove {name}', { name: m.name }),
+    trf('Everything is encrypted again with a new key, in a single step, and every other member receives it. What {name} read before stays with them; what is written from now on they can\'t read. Do not use Snowlog on another device meanwhile.', { name: m.name }),
+    [passField('rm-pass', tr('Your passphrase'))],
+    tr('Remove and re-encrypt'),
+    async ([pass]) => {
+      await saveNow();
+      const st = $('st-sync');
+      try {
+        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
+      } finally {
+        st.textContent = '';
+      }
+    });
+  if (!res) return;
+  await afterSharedRotate(res);
+  await modal((close) => h('div', { class: 'modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': trf('{name} was removed', { name: m.name }) },
+    h('h2', {}, trf('{name} was removed', { name: m.name })),
+    h('p', {}, tr('Now take away their access to the repository on GitHub too (the repository\'s collaborators or your organization\'s teams). Without the new key they can\'t read what is written next, but with write access they could still delete or spoil files.')),
+    h('div', { class: 'modal-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => close(true) }, tr('Done')))));
+}
+
+async function afterSharedRotate(res) {
+  S.dek = S.vault.dek;
+  await keepVaultFile(res.vaultFile);
+  await Auth.saveCred(S.dek, S.cred);
+  await saveExpanded();
+  if (res.dropped.length) notice(trn(res.dropped.length, 'A key that no member added was left out.', '{n} keys that no member added were left out.'), 'error');
+}
+
 async function forgetAndLogin() {
   const ok = await confirmModal(tr('Forget this device?'), tr('The session and the local encrypted copy are deleted. Your notes on GitHub are not touched.'), tr('Forget'));
   if (!ok) return;
@@ -923,6 +1245,7 @@ function wipe() {
   S.dek = null;
   S.repo = null;
   S.vault = null;
+  S.identity = null;
   S.current = null;
   S.dirty = false;
   $('editor').value = '';
@@ -3159,6 +3482,7 @@ function commands() {
     ['restore', tr('Import a backup (.snowlog or .zip)'), '', () => $('backup-input').click()],
     canExportPlain() && ['export', tr('Export unencrypted (.zip)'), '', () => exportZip()],
     !S.local && ['security', tr('Passphrase and recovery'), '', () => securityModal()],
+    !S.local && ['shared', tr('Shared vault'), '', () => sharedModal()],
     !S.local && ['key', tr('Change the GitHub token'), '', () => changeToken()],
     !S.local && ['history', tr('Changes by assistants'), '', () => assistantChangesModal()],
     ['lock', S.local ? tr('Close folder') : tr('Lock'), '', () => lock()],
@@ -3419,12 +3743,14 @@ async function settingsModal() {
 // --- Passphrase and recovery code ---
 async function securityModal() {
   if (S.local || !S.vaultFile) return;
+  const shared = M.isShared(S.vaultFile);
+  const creator = !shared || !!S.vault?.index?.members?.[S.identity?.id]?.creator;
   const choice = await modal((close) => h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Passphrase and recovery') },
     h('h2', {}, tr('Passphrase and recovery')),
     h('p', {}, tr('The key that encrypts your notes does not change: only how it is opened. Nothing needs re-encrypting.')),
     h('div', { class: 'security-options' },
       h('button', { class: 'btn', type: 'button', onclick: () => close('pass') }, tr('Change the passphrase')),
-      h('button', { class: 'btn', type: 'button', onclick: () => close('recovery') }, tr('Generate a new recovery code')),
+      creator ? h('button', { class: 'btn', type: 'button', onclick: () => close('recovery') }, tr('Generate a new recovery code')) : null,
       h('button', { class: 'btn', type: 'button', onclick: () => close('rotate') }, tr('Change the encryption key (re-encrypt everything)'))),
     h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close')))));
   if (choice === 'pass') changePassphraseModal();
@@ -3454,7 +3780,7 @@ async function keepVaultFile(written) {
   try { stored = await Vault.fetchVaultFile(S.repo); } catch { /* offline: kept on the next unlock */ }
   // Not readable back, or not what was written: this device's copy stays as it was, so the next key change (or
   // unlock) compares with GitHub's and asks before going on.
-  if (!stored || JSON.stringify(stored.keys) !== JSON.stringify(written.keys)) return;
+  if (!stored || JSON.stringify([stored.keys, stored.members ?? null]) !== JSON.stringify([written.keys, written.members ?? null])) return;
   S.vaultFile = stored;
   Auth.cacheVault(stored);
   Auth.rememberEpoch(C.epochHint(stored));
@@ -3464,13 +3790,14 @@ async function keepVaultFile(written) {
 // else) changed it meanwhile, nothing is changed and the user unlocks again first.
 async function currentVaultFile() {
   const remote = await Vault.fetchVaultFile(S.repo);
-  if (remote && JSON.stringify(remote.keys.passphrase) !== JSON.stringify(S.vaultFile.keys.passphrase)) throw new Error('key_changed');
+  if (remote && slotOf(remote) !== slotOf(S.vaultFile)) throw new Error('key_changed');
   return remote || S.vaultFile;
 }
 
 // Rotate the key: everything is encrypted again with a new key. For when someone may have learned the
 // old passphrase: from now on, neither that passphrase nor the old key open what is written.
 async function rotateKeyModal() {
+  if (M.isShared(S.vaultFile)) return rotateSharedModal();
   const result = await keyChangeForm(tr('Change the encryption key'),
     tr('All your notes and attachments are encrypted again with a new key, in a single step, and a new recovery code is generated. Your passphrase stays the same (change it afterwards if you want). Your other devices will ask for the passphrase next time. Do not use Snowlog on another device meanwhile.'),
     [passField('rk0', tr('Current passphrase'))],
@@ -3496,6 +3823,27 @@ async function rotateKeyModal() {
   await Auth.saveCred(S.dek, S.cred);
   await saveExpanded();
   await showNewRecoveryCode(result.recoveryCode);
+  notice(tr('Key changed: everything is encrypted with the new key.'));
+}
+
+// The same in a shared vault: every member receives the new key, and the recovery code keeps working.
+async function rotateSharedModal() {
+  const res = await keyChangeForm(tr('Change the encryption key'),
+    tr('All the notes and attachments are encrypted again with a new key, in a single step, and every member receives it. Passphrases and the recovery code stay the same. Do not use Snowlog on another device meanwhile.'),
+    [passField('rk0', tr('Current passphrase'))],
+    tr('Re-encrypt everything'),
+    async ([pass]) => {
+      await saveNow();
+      const st = $('st-sync');
+      try {
+        await currentVaultFile();
+        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
+      } finally {
+        st.textContent = '';
+      }
+    });
+  if (!res) return;
+  await afterSharedRotate(res);
   notice(tr('Key changed: everything is encrypted with the new key.'));
 }
 
@@ -3531,6 +3879,10 @@ async function changePassphraseModal() {
       if (p1.length < 12) throw new Error('Use at least 12 characters.');
       if (p1 !== p2) throw new Error('The two passphrases do not match.');
       if (p1 === old) throw new Error('The new passphrase is the same as the current one.');
+      if (M.isShared(S.vaultFile)) {
+        rememberIdentity(await Share.changeMemberPassphrase(S.vault, old, p1, { remembered: S.identity, iterations: CONFIG.kdfIterations }));
+        return true;
+      }
       const current = await currentVaultFile();
       const updated = await C.changePassphrase(current, old, p1, CONFIG.kdfIterations);
       await S.vault.writeVaultFile(updated, 'change passphrase');
@@ -3546,6 +3898,11 @@ async function renewRecoveryModal() {
     [passField('sr0', tr('Current passphrase'))],
     tr('Generate code'),
     async ([pass]) => {
+      if (M.isShared(S.vaultFile)) {
+        const res = await Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations });
+        await keepVaultFile(res.vaultFile);
+        return res.recoveryCode;
+      }
       const current = await currentVaultFile();
       const { vault: updated, recoveryCode } = await C.renewRecoveryCode(current, pass, CONFIG.kdfIterations);
       await S.vault.writeVaultFile(updated, 'new recovery code');
@@ -4399,7 +4756,7 @@ function noteMenu(x, y) {
   items.push(['import', tr('Import a backup (.snowlog or .zip)…'), () => $('backup-input').click()]);
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
-  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);
+  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['users', tr('Shared vault…'), () => sharedModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);
   if (S.current) items.push(null, ['trash', 'Delete note', () => deleteNote(S.current), 'danger']);
   items.push(null,
     ['lock', S.local ? tr('Close folder') : tr('Lock'), () => lock()],

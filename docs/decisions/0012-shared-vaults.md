@@ -75,6 +75,23 @@ permissions, branch rules). The interface shows who added whom and when.
 - **Ruled out:** a server that holds keys or brokers invitations; sharing single notes or folders (a vault is the
   unit; a folder for others is a second vault).
 
+## Implementation notes (2026-12-05)
+What the code settled that the design left open; the format is in [FORMAT.md](../FORMAT.md#shared-vaults-p14-adr-0012).
+- **The recovery code is one more member** (an identity wrapped by the code, `recovery: true`): a rotation by any
+  member wraps the new DEK to it, so the code keeps working without anyone knowing it.
+- **The old key slots open nothing once shared.** A rotation by a colleague can't rewrap the creator's passphrase
+  slot, so `keys` gets slots of the same shape holding random bytes. An older app can't open a shared vault at all,
+  which is safer than opening a stale key and writing `vault.json` without `members`.
+- **The creator can't be removed**: their recovery code would still open the vault. A member can't remove themself.
+- **HKDF info** is `snowlog-dek|<memberId>`; the epoch is in the `seal`, as for the passphrase slot (a fresh
+  ephemeral key makes every wrap's key different anyway).
+- **Opening on a new device** tries the identities in `.snowlog/id/` with the passphrase (one PBKDF2 each; the device
+  then remembers its own). A passphrase that opens an identity with no slot shows "waiting for a member".
+- **The creator recovering** gets a new key pair under the same member id; the index's fingerprint is updated.
+- **Backups of a shared vault** carry the identities, so they open with a member's passphrase or the recovery code.
+- **Who can share:** only the creator (it needs the vault's passphrase slot). Snowlog warns if the repository belongs
+  to a personal account.
+
 ## Questions for the owner (answered)
 1. ~~Option C, or something simpler first?~~ **Answered 2026-12-05: option C.**
 2. ~~One approver or two?~~ **Answered 2026-12-05: one member is enough, after the fingerprint comparison.**

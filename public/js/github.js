@@ -91,6 +91,33 @@ export class GitHubRepo {
     }
   }
 
+  // The paths of the files directly in a folder ([] if there is none).
+  async list(dir, ref) {
+    if (!ref && !this.head) await this.fetchHead();
+    const at = ref || this.head;
+    if (!at) return [];
+    try {
+      const res = await this.request('GET', `/contents/${encodePath(dir)}?ref=${encodeURIComponent(at)}`);
+      return Array.isArray(res) ? res.filter((e) => e.type === 'file').map((e) => e.path) : [];
+    } catch (e) {
+      if (e.status === 404) return [];
+      throw e;
+    }
+  }
+
+  // The GitHub login the token belongs to (null if GitHub doesn't say).
+  async whoami() {
+    try {
+      const token = await this.getToken();
+      const res = await fetch(`${this.api}/user`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' } });
+      if (!res.ok) return null;
+      const login = (await res.json())?.login;
+      return typeof login === 'string' && /^[A-Za-z0-9-]{1,39}$/.test(login) ? login : null;
+    } catch {
+      return null;
+    }
+  }
+
   // Reads many text files at once (GraphQL, up to 100 per request).
   // Returns Map(path → text | null). If GraphQL is not available, it throws and the caller reads one by one.
   async readMany(paths, ref) {

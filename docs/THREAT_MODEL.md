@@ -14,6 +14,7 @@ the token-only access, the portable file for GitHub and the assistants' scope)
 | Note content, titles, folder names, attachments and drawings | The owner's private notes | Yes |
 | The data key (DEK) and the passphrase | Whoever has them reads everything | Yes |
 | The recovery code | Can set a new passphrase | Yes |
+| A shared vault's member identities (P14) | A member's private key opens the DEK | Yes (each encrypted with its member's passphrase) |
 | The GitHub token (fine-grained, the notes repository only) | Write access to the notes repository | Yes (stored encrypted with the data key) |
 | Integrity of the code that is served | Malicious code would see the decrypted notes | Yes |
 
@@ -51,6 +52,9 @@ the token-only access, the portable file for GitHub and the assistants' scope)
 | An agent steered by a note it reads (prompt injection) changes notes | MCP server | Tool annotations (`readOnlyHint`, `destructiveHint` on `write_note`) so clients ask before writing; every change is a commit the owner can undo from ⋯ → Changes by assistants (P21); no delete tool (moves and archives only); the vault locks 8 hours after unlocking however busy the agent keeps it (P02, F8) | `agent.test.mjs` |
 | Shared content leaks or runs | Share to Snowlog | The service worker turns the POST into a redirect to `./#share=…`: the fragment is never sent to a server and nothing is stored; the page cleans the address at once, keeps it only in memory (wiped on lock) and puts it in the capture dialog as plain text; the note it becomes is rendered by the same escaping renderer (P23) | `capture.test.mjs` |
 | A company's rules (whose repositories, longest lock, local folders, portable files, backups, agent server) are bypassed | A company's copy (`config.js` → `policy`) | The copy only offers what its rules allow, and the agent server checks them before starting; they guide honest use and are not a boundary against someone who runs another copy or edits their own browser: GitHub's organization settings and the managed computers are the limits that hold (SELF_HOSTING.md, P13) | `policy.test.mjs` |
+| Someone with write access to a shared vault's repository slips in their own key | `vault.json`, `.snowlog/requests/` | Wrapping the DEK needs the DEK: a key added by hand gets nothing. Only keys whose fingerprint the encrypted index holds receive a new DEK on rotation; the others are listed as unknown and left out. A request is only a public key, accepted after a member compares its fingerprint with the person out of band; a request whose key changed after the comparison is refused (P14, ADR 0012) | `shared.test.mjs` "a key nobody vouched for…", "a request whose key changed…" |
+| A removed member keeps reading what is written next | Shared vault | Removing rotates the DEK, re-encrypts everything and wraps the new DEK for the remaining members only; the epoch goes up, so the removed member's devices refuse it. Limit: what they read before stays with them, and their GitHub access must be removed on GitHub (the app reminds) | `shared.test.mjs` "removing a member…", e2e "shared vault" |
+| The creator's recovery code outlives a removal | Shared vault | The recovery code is a member identity; the creator can't be removed, and renewing the code replaces that identity | `shared.test.mjs` |
 | Clickjacking | Framing | Snowlog does not start inside an iframe (GitHub Pages cannot send `frame-ancestors`) | Code review (`boot()` in `app.js`) |
 | A passphrase changed or key rotated elsewhere keeps the old one valid here | `vault.json` cached | On unlock the cached `vault.json` is compared with the repository's; rotation makes other devices ask again | `vault.test.mjs`, e2e "rotating the key" |
 | An earlier `vault.json` put back in the repository (after a rotation or a passphrase change) | Repository files | Each key slot carries a seal: the vault's epoch encrypted with that slot's key, raised by every key or passphrase change. The device remembers the highest epoch it has opened and refuses a lower one (or the same one with another key); key changes refuse a `vault.json` that changed since this device opened it (P02, F2) | `crypto.test.mjs` "epochs: …" |
@@ -63,7 +67,7 @@ the token-only access, the portable file for GitHub and the assistants' scope)
 ## What stays on the device
 | Where | What | In plaintext? |
 | --- | --- | --- |
-| `localStorage` | `vault.json` (wrapped keys, salts), encrypted GitHub credentials, last note id, encrypted open folders, last backup date, open panels | Only non-sensitive data; folder names and tokens are encrypted |
+| `localStorage` | `vault.json` (wrapped keys, salts), in a shared vault this person's identity (private key encrypted with their passphrase), encrypted GitHub credentials, last note id, encrypted open folders, last backup date, open panels | Only non-sensitive data; folder names and tokens are encrypted |
 | IndexedDB `snowlog-cache` | Notes, attachments, index and pending changes, as in the repository | No: all encrypted with the DEK |
 | Service worker cache | The web app itself (HTML, CSS, JS, icon) | Yes, but no data |
 | Memory | DEK, decrypted notes | Wiped on lock |

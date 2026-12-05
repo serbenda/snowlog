@@ -22,6 +22,12 @@ limited to the notes repository. Whoever reads the repository, GitHub included, 
 
 The company decides which of these its copy offers ([company rules](SELF_HOSTING.md#company-rules)).
 
+**Shared vaults.** A team can share one vault in an organization's repository. Each colleague has their own
+passphrase, which unlocks their own P-256 key pair; the data key is wrapped to each member's public key. Joining is a
+request holding only a public key, accepted by a member after comparing a short fingerprint with the person out of
+band. Removing someone rotates the data key and re-encrypts everything for the remaining members. Names live only in
+the encrypted index ([ADR 0012](decisions/0012-shared-vaults.md), [format](FORMAT.md#shared-vaults-p14-adr-0012)).
+
 ## How data flows
 ```
  person ──types──▶ browser (Snowlog) ──encrypts (AES-256-GCM, key only in memory)──▶ GitHub API ──▶ private repository

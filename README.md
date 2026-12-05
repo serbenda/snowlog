@@ -20,6 +20,8 @@
 - **Connections without AI:** each note shows related notes and the titles it mentions without a link, worked out
   in the browser.
 - **Quick capture** (Ctrl+Shift+Space, or share from the phone) into an inbox, to sort later.
+- **Shared vaults** for a team, in an organization's repository: each colleague with their own passphrase, let in
+  after comparing a short code, and removed with a new key ([ADR 0012](docs/decisions/0012-shared-vaults.md)).
 
 ## Ways to use it
 | Case | What you open | Where the notes are |

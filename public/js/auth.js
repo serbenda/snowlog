@@ -7,6 +7,8 @@ import { CONFIG } from './config.js';
 import * as C from './crypto.js';
 
 const LS_VAULT = 'snowlog.vault';
+// This device's identity in a shared vault (its private key encrypted with the passphrase: members.js).
+const LS_IDENTITY = 'snowlog.identity';
 const LS_CRED = 'snowlog.cred';
 // The highest vault epoch this device has opened (see crypto.js → Key slots): a lower one is a rollback.
 const LS_EPOCH = 'snowlog.epoch';
@@ -113,6 +115,21 @@ export function cacheVault(vaultFile) {
   } catch { /* almacenamiento no disponible */ }
 }
 
+export function identity() {
+  try {
+    return JSON.parse(localStorage.getItem(LS_IDENTITY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function saveIdentity(file) {
+  try {
+    if (file) localStorage.setItem(LS_IDENTITY, JSON.stringify(file));
+    else localStorage.removeItem(LS_IDENTITY);
+  } catch { /* storage not available */ }
+}
+
 export function knownEpoch() {
   try {
     const n = Number(localStorage.getItem(LS_EPOCH) || 0);
@@ -164,6 +181,7 @@ export function forgetDevice() {
     localStorage.removeItem(LS_CRED);
     localStorage.removeItem(LS_EPOCH);
     localStorage.removeItem(LS_SEQ);
+    localStorage.removeItem(LS_IDENTITY);
     localStorage.removeItem('snowlog.last');
   } catch { /* nothing to delete */ }
 }

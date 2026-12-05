@@ -270,3 +270,14 @@ export async function recoverVault(vault, recoveryCode, newPassphrase, { iterati
   raw.fill(0);
   return { vault: updated, dek, epoch: next };
 }
+
+// The DEK's raw bytes from the passphrase slot, and its epoch: { raw, epoch } (the caller zeroes `raw`). For shared
+// vaults (members.js), which wrap those bytes to each member's public key.
+export async function openRaw(vault, passphrase) {
+  return openSlot(vault.keys.passphrase, passphrase);
+}
+
+// A CryptoKey (not extractable) from a DEK's raw bytes.
+export async function dekFromRaw(raw) {
+  return importDek(raw);
+}

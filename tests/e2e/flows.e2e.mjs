@@ -662,3 +662,91 @@ test('changes by assistants: listed in the app and undone, newest first', { skip
   assert.deepEqual(realErrors(page), []);
   await page.close();
 });
+
+test('shared vault: share, a colleague asks to join, a member lets them in after the code, then removes them', { skip, timeout: 300000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const BEA = 'bea own passphrase';
+  const a = await browser.newPage({ intercept: fake.fetch });
+  await newVault(a);
+  await a.press('N', { ctrl: true });
+  await a.waitFor('document.activeElement?.id === "title"');
+  await a.eval('document.getElementById("title").value = ""');
+  await a.type('Team plan\n');
+  await a.fill('#editor', 'shared text');
+  await a.press('S', { ctrl: true });
+  await a.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+
+  // Ana shares the vault: a new recovery code.
+  await a.click('.view-actions [data-action=note-menu]');
+  await a.click('.menu-item', 'Shared vault');
+  await a.fill('#sh-name', 'Ana');
+  await a.fill('#sh-pass', PASS);
+  await a.click('.modal button', 'Share');
+  await a.waitFor('!!document.querySelector(".modal .recovery-code")', 60000);
+  await a.click('#saved2');
+  await a.click('.modal button', 'Done');
+
+  // Bea, on her own device, asks to join with her own passphrase and sees her code.
+  const b = await otherDevice(fake);
+  await b.click('.lock-links button', 'ask to join');
+  await b.fill('#jn', 'Bea');
+  await b.fill('#j1', BEA);
+  await b.fill('#j2', BEA);
+  await b.click('button', 'Ask to join');
+  await b.waitFor('!!document.querySelector(".lock-card .recovery-code")', 60000);
+  const code = await b.eval('document.querySelector(".lock-card .recovery-code").textContent');
+  assert.match(code, /^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
+
+  // Ana sees the request with the same code and lets her in.
+  await a.click('.view-actions [data-action=note-menu]');
+  await a.click('.menu-item', 'Shared vault');
+  await a.waitFor(`[...document.querySelectorAll(".modal .member-row")].some((r) => r.textContent.includes("Bea") && r.textContent.includes(${JSON.stringify(code)}))`, 30000);
+  await a.click('.modal button', 'Let in…');
+  await a.waitFor(`document.querySelector(".modal .recovery-code")?.textContent === ${JSON.stringify(code)}`);
+  await a.fill('#ac-pass', PASS);
+  await a.click('.modal button', 'Let in');
+  await a.waitFor('!!document.querySelector(".modal .error-text:not([hidden])")'); // the box was not ticked
+  await a.click('#fp-same');
+  await a.click('.modal button', 'Let in');
+  await a.waitFor('[...document.querySelectorAll(".notice")].some((n) => n.textContent.includes("Bea is in the vault"))', 60000);
+  await a.click('.modal button', 'Close');
+
+  // Bea checks again and enters with her own passphrase.
+  await b.click('button', 'Check again');
+  await b.waitFor('!!document.querySelector("#pp")', 30000);
+  await b.fill('#pp', BEA);
+  await b.click('button', 'Unlock');
+  await b.waitFor('!document.querySelector("#app").hidden', 60000);
+  await b.click('.tree-row', 'Team plan');
+  await b.waitFor('document.getElementById("editor").value.includes("shared text")', 15000);
+  // No names in the repository's plaintext files.
+  for (const [path, content] of fake.files()) if (!path.endsWith('.enc')) assert.ok(!/Ana|Bea|Team plan/.test(content), path);
+
+  // Ana removes Bea: everything is encrypted again.
+  await a.click('.view-actions [data-action=note-menu]');
+  await a.click('.menu-item', 'Shared vault');
+  await a.click('.modal button', 'Remove…');
+  await a.fill('#rm-pass', PASS);
+  await a.click('.modal button', 'Remove and re-encrypt');
+  await a.waitFor('!!document.querySelector(".modal h2") && document.querySelector(".modal h2").textContent.includes("Bea")', 60000);
+  await a.waitFor('document.querySelector(".modal").textContent.includes("GitHub")');
+  await a.click('.modal button', 'Done');
+  await a.click('.modal button', 'Close');
+
+  // Bea's device: on entering again, she is not in the vault any more.
+  await b.click('.ribbon [data-action=lock]');
+  await b.waitFor('!!document.querySelector("#pp")');
+  await b.fill('#pp', BEA);
+  await b.click('button', 'Unlock');
+  await b.waitFor('document.querySelector(".lock-card").textContent.includes("You are not in this shared vault")', 60000);
+
+  // Ana still opens everything.
+  await a.click('.ribbon [data-action=lock]');
+  await unlock(a);
+  await a.click('.tree-row', 'Team plan');
+  await a.waitFor('document.getElementById("editor").value.includes("shared text")', 15000);
+  // GitHub answers 404 for an empty requests folder or a file already deleted: expected, not errors.
+  assert.deepEqual(realErrors(a).filter((e) => !/status of 404/.test(e)), []);
+  await a.close();
+  await b.close();
+});

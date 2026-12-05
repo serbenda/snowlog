@@ -118,6 +118,15 @@ export class GitDirRepo {
     return map.get(path) ?? null;
   }
 
+  // The paths of the files directly in a folder ([] if there is none).
+  async list(dir, ref) {
+    if (!ref && !this.head) await this.fetchHead();
+    const at = ref || this.head;
+    if (!at) return [];
+    const out = await this.git(['ls-tree', '--name-only', at, `${dir.replace(/\/+$/, '')}/`]).catch(() => '');
+    return out.split('\n').filter(Boolean);
+  }
+
   // Reads many files with a single process (`git cat-file --batch`). Map(path → text | null).
   async readMany(paths, ref) {
     if (!ref && !this.head) await this.fetchHead();

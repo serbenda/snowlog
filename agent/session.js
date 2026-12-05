@@ -6,6 +6,8 @@
 
 import { Vault } from '../public/js/vault.js';
 import * as C from '../public/js/crypto.js';
+import { isShared } from '../public/js/members.js';
+import { openShared, readIdentities } from '../public/js/shared.js';
 import { CONFIG } from '../public/js/config.js';
 import { parseNote } from '../public/js/noteindex.js';
 import { workspaceSettings } from '../public/js/templates.js';
@@ -50,7 +52,10 @@ export class Session {
       const secret = await this.askPassphrase(message);
       if (secret == null) throw new SessionError('cancelled', 'Unlock cancelled.');
       try {
-        dek = await C.unlockVault(vaultFile, secret);
+        // A shared vault (P14) opens with this person's identity: the passphrase is theirs, not the creator's.
+        dek = isShared(vaultFile)
+          ? (await openShared(vaultFile, secret, { identities: await readIdentities(this.repo) })).dek
+          : await C.unlockVault(vaultFile, secret);
       } catch {
         message = 'Wrong passphrase. Type the Snowlog passphrase again';
       }

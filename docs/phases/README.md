@@ -17,7 +17,7 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P17](P17-portable-github.md) | S5 | The portable file for GitHub | ✅ |
 | [P13](P13-company-rules.md) | S5 | Company rules | ✅ |
 | [P16](P16-security-documents.md) | S5 | The documents a security team asks for | ✅ |
-| [P14](P14-shared-vaults.md) | S5 | Shared vaults | ⏳ design accepted, code next |
+| [P14](P14-shared-vaults.md) | S5 | Shared vaults | ✅ |
 | [P19](P19-assistant-tools.md) | S6 | The assistant as the vault's helper | ✅ |
 | [P08](P08-footnotes-blocks.md) | S4 | Footnotes, highlights and block references | ✅ |
 | [P09](P09-tabs-panes.md) | S4 | Tabs and a second pane | ✅ |

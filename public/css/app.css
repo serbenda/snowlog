@@ -931,3 +931,13 @@ select.input { appearance: auto; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* Shared vaults (P14): members and requests */
+.member-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.member-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.member-main { min-width: 0; }
+.member-meta { font-size: 12px; color: var(--text-muted); }
+.member-tag { font-size: 11px; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--code-bg); color: var(--text-muted); }
+.member-actions { display: flex; gap: 6px; flex: none; }
+.fingerprint { font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.04em; user-select: all; }
+.modal .error-text { color: var(--danger); font-size: 13px; }

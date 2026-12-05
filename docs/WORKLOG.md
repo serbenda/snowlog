@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — Shared vaults (P14)
+- **Phase / issue:** P14
+- **What:** shared vaults as ADR 0012 accepted them (option C, one approver, recovery code for the creator only).
+  Member identities and slots (`members.js`), the operations (`shared.js`), `Vault.rotateWith`, folder listing and
+  the token's login in `github.js`/`gitdir.js`, the interface (⋯ → Shared vault, join and waiting screens, member
+  unlock, the creator's recovery), backups and the agent server for shared vaults, 68 strings in 7 languages.
+  FORMAT, THREAT_MODEL, the white paper, the ADR's implementation notes, the P14 file, ROADMAP, STATE, CHANGELOG.
+- **Why:** the owner accepted the design ("Yes, option C") and said to start ("Sí, empieza").
+- **Rejected:** keeping the old key slots valid (a colleague's rotation can't rewrap the creator's passphrase slot;
+  stale slots would let an old passphrase or code open the current key): they open nothing once shared. Removing the
+  creator (their recovery code would still open the vault). An epoch in the HKDF info (the seal carries it).
+- **Files:** public/js/members.js, public/js/shared.js, public/js/vault.js, public/js/crypto.js, public/js/github.js,
+  public/js/auth.js, public/js/backup.js, public/js/app.js, public/js/i18n-*.js, public/css/app.css, public/sw.js,
+  agent/gitdir.js, agent/session.js, tests/shared.test.mjs, tests/fake-github.mjs, tests/e2e/flows.e2e.mjs, docs
+- **Commits:** feat: shared vaults (P14)
+- **Tested:** `npm test` 249 pass (14 new); e2e 24 pass in Chrome (new: share, ask to join, let in after the code,
+  remove; no names in plaintext files); Semgrep `p/default` clean.
+- **Pending:** a vault fixture made by this version (after the commit); the owner tries it with a colleague in an
+  organization's repository.
+
 ## 2026-12-05 — SBOM: CodeQL finding on the npm purl
 - **Phase / issue:** P16
 - **What:** `scripts/make-sbom.mjs` writes the leading `@` of a scoped npm package as `%40` explicitly (only the
