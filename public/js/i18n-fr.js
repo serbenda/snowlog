@@ -638,4 +638,13 @@ export const FR = {
   "The person who created the vault cannot be removed: their recovery code would still open it.": "La personne qui a créé le coffre ne peut pas être retirée : son code de récupération l'ouvrirait encore.",
   "Only the person who created the shared vault has a recovery code.": "Seule la personne qui a créé le coffre partagé a un code de récupération.",
   "A shared vault has room for 100 members at most.": "Un coffre partagé accueille 100 membres au plus.",
+  "Notes to review": "Notes à revoir",
+  "Notes to review…": "Notes à revoir…",
+  "1 day late": "1 jour de retard",
+  "{n} days late": "{n} jours de retard",
+  "Due today": "À revoir aujourd’hui",
+  "No note is due for review. Give a note the property “review” with a date (YYYY-MM-DD), and “review-reason” with what to check.": "Aucune note n’est à revoir. Donnez à une note la propriété « review » avec une date (AAAA-MM-JJ), et « review-reason » avec ce qu’il faut vérifier.",
+  "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "Les notes dont la date de révision est arrivée, les plus en retard d’abord. Repousser la date ou l’effacer retire la note de la liste.",
+  "Hide passwords and tokens from assistants": "Cacher les mots de passe et les jetons aux assistants",
+  "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "Sont cachés : les formes connues de jetons, la valeur après « Password: », « Token: » ou « API key: » (et « Mot de passe : »), les clés privées, et ce que vous marquez avec %%secret …%% ou un bloc ```secret. Un motif peut en manquer un : pour ce qui ne doit jamais sortir, utilisez ces marques ou « ai: false ».",
 };

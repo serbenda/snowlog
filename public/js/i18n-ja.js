@@ -638,4 +638,13 @@ export const JA = {
   "The person who created the vault cannot be removed: their recovery code would still open it.": "保管庫の作成者は削除できません。その人の回復コードで引き続き開けてしまうためです。",
   "Only the person who created the shared vault has a recovery code.": "共有保管庫の作成者だけが回復コードを持っています。",
   "A shared vault has room for 100 members at most.": "共有保管庫のメンバーは最大100人です。",
+  "Notes to review": "見直すノート",
+  "Notes to review…": "見直すノート…",
+  "1 day late": "1 日遅れ",
+  "{n} days late": "{n} 日遅れ",
+  "Due today": "今日が期日",
+  "No note is due for review. Give a note the property “review” with a date (YYYY-MM-DD), and “review-reason” with what to check.": "見直しが必要なノートはありません。ノートにプロパティ「review」で日付（YYYY-MM-DD）を、「review-reason」で確認することを設定してください。",
+  "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "見直しの日付が来たノートです。遅れているものが先に表示されます。日付を先に延ばすか消すと、リストから外れます。",
+  "Hide passwords and tokens from assistants": "パスワードとトークンをアシスタントから隠す",
+  "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "隠されるもの：よく知られた形式のトークン、「Password:」「Token:」「API key:」（および「パスワード:」）の後の値、秘密鍵、%%secret …%% や ```secret ブロックで印を付けたもの。パターンでは見逃すことがあります。絶対に外に出してはいけないものには、これらの印か「ai: false」を使ってください。",
 };

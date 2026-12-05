@@ -33,6 +33,7 @@ import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
 import { relatedNotes, suggestedLinks, linkMention } from './related.js';
+import { reviewsDue } from './review.js';
 import { captureNote, sharedFromHash } from './capture.js';
 import { propertyKind, applyProperties, validKey } from './properties.js';
 import { parseQuery, runQuery, renderResult } from './query.js';
@@ -3481,6 +3482,7 @@ function commands() {
     !S.local && ['shared', tr('Shared vault'), '', () => sharedModal()],
     !S.local && ['key', tr('Change the GitHub token'), '', () => changeToken()],
     !S.local && ['history', tr('Changes by assistants'), '', () => assistantChangesModal()],
+    ['review', tr('Notes to review'), '', () => reviewModal()],
     ['lock', S.local ? tr('Close folder') : tr('Lock'), '', () => lock()],
   ];
   return list.filter(Boolean).map(([id, label, keys, run]) => ({ id, label, keys, run }));
@@ -3654,7 +3656,9 @@ async function settingsModal() {
     const aiFolders = h('textarea', { class: 'input', id: 'st-ai-folders', rows: '3', spellcheck: 'false', placeholder: tr('One folder per line') });
     aiFolders.value = ai.folders.join('\n');
     const aiFoldersField = h('div', { class: 'field' }, h('label', { for: 'st-ai-folders' }, tr('Folders')), aiFolders);
-    const syncAi = () => { aiFoldersField.hidden = aiMode.value === 'none'; };
+    const aiSecrets = h('input', { type: 'checkbox', id: 'st-ai-secrets', checked: ai.secrets });
+    const aiSecretsField = h('label', { class: 'check', for: 'st-ai-secrets' }, aiSecrets, tr('Hide passwords and tokens from assistants'));
+    const syncAi = () => { aiFoldersField.hidden = aiMode.value === 'none'; aiSecretsField.hidden = aiMode.value === 'none'; };
     aiMode.addEventListener('change', syncAi);
     syncAi();
     const langSel = h('select', { class: 'input', id: 'st-lang' },
@@ -3672,7 +3676,9 @@ async function settingsModal() {
       S.local || !POLICY.agentAccess ? null : h('h3', {}, tr('Assistants (AI)')),
       S.local || !POLICY.agentAccess ? null : h('div', { class: 'field' }, h('label', { for: 'st-ai-mode' }, tr('What assistants can read')), aiMode),
       S.local || !POLICY.agentAccess ? null : aiFoldersField,
+      S.local || !POLICY.agentAccess ? null : aiSecretsField,
       S.local || !POLICY.agentAccess ? null : h('p', { class: 'field-hint', id: 'st-ai-hint' }, tr('Assistants (Claude and others) only reach your notes through Snowlog\'s agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.')),
+      S.local || !POLICY.agentAccess ? null : h('p', { class: 'field-hint' }, tr('Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.')),
       h('h3', {}, tr('This device')), h('div', { class: 'field' }, h('label', { for: 'st-theme' }, tr('Theme')), themeSel),
       h('div', { class: 'field' }, h('label', { for: 'st-lang' }, tr('Language')), langSel),
       h('p', { class: 'field-hint' }, S.local ? tr('Settings are stored in the folder (.snowlog/settings.json).') : tr('Settings are stored encrypted in your vault and apply on all your devices. The theme and the language are for this device only.')),
@@ -3689,8 +3695,9 @@ async function settingsModal() {
       if (!(bkDays >= 0 && bkDays <= 365)) return showError(err, tr('The reminder must be between 0 and 365 days.'));
       const aiList = [...new Set(aiFolders.value.split('\n').map(clean).filter(Boolean))];
       if (aiMode.value === 'only' && !aiList.length) return showError(err, tr('Write at least one folder that assistants can read, or choose “None”.'));
-      const aiSetting = AI_MODES.includes(aiMode.value) && !(aiMode.value === 'all' && !aiList.length)
+      const aiScoped = AI_MODES.includes(aiMode.value) && !(aiMode.value === 'all' && !aiList.length)
         ? { mode: aiMode.value, folders: aiMode.value === 'none' ? [] : aiList } : undefined;
+      const aiSetting = aiSecrets.checked ? aiScoped : { ...(aiScoped || { mode: 'all', folders: [] }), hideSecrets: false };
       close({
         theme: themeSel.value,
         lang: langSel.value,
@@ -3914,6 +3921,31 @@ const ASSISTANT_ACTIONS = {
   'save note': 'Edited', 'new note': 'Created', 'rename note': 'Moved or renamed', 'update links': 'Updated links',
   'delete note': 'Deleted', 'settings': 'Changed the settings',
 };
+
+// --- Notes to review (review.js): `review: YYYY-MM-DD` in a note's properties, with `review-reason` ---
+async function reviewModal() {
+  if (!S.vault) return;
+  await saveNow();
+  modal((close) => {
+    const list = h('div', { class: 'review-list' }, h('p', { class: 'search-empty' }, tr('Loading…')));
+    ensureIndex().then(() => {
+      const tpls = WS.templatesFolder ? `${WS.templatesFolder.toLowerCase()}/` : null;
+      const due = reviewsDue(indexedNotes().filter((n) => !tpls || !n.path.toLowerCase().startsWith(tpls)));
+      list.replaceChildren(...(due.length
+        ? due.map((r) => h('div', { class: 'review-row' },
+          h('div', { class: 'review-head' },
+            h('button', { class: 'outline-item', type: 'button', title: r.note.path, onclick: () => { close(null); openNote(r.note.id); } }, r.note.name),
+            h('span', { class: 'sub' }, r.daysLate ? trn(r.daysLate, '1 day late', '{n} days late') : tr('Due today'))),
+          r.reason ? h('p', { class: 'sub' }, r.reason) : null))
+        : [h('p', { class: 'search-empty' }, tr('No note is due for review. Give a note the property “review” with a date (YYYY-MM-DD), and “review-reason” with what to check.'))]));
+    }).catch((e) => list.replaceChildren(h('p', { class: 'embed-missing' }, errText(e))));
+    return h('div', { class: 'modal review-notes', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Notes to review') },
+      h('h2', {}, tr('Notes to review')),
+      h('p', { class: 'field-hint' }, tr('Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.')),
+      list,
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close'))));
+  });
+}
 
 async function assistantChangesModal(done = new Set()) {
   if (S.local || !S.vault?.assistantChanges) return;
@@ -4750,6 +4782,7 @@ function noteMenu(x, y) {
   if (canBackUp()) items.push(['download', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), () => backupNow()]);
   if (canExportPlain()) items.push(['download', tr('Export unencrypted (.zip)'), () => exportZip()]);
   items.push(['import', tr('Import a backup (.snowlog or .zip)…'), () => $('backup-input').click()]);
+  items.push(['today', tr('Notes to review…'), () => reviewModal()]);
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
   else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['users', tr('Shared vault…'), () => sharedModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);

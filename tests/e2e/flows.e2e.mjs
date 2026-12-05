@@ -555,6 +555,8 @@ test('settings: what assistants can read is saved, and saving keeps the bookmark
   await page.click('button', 'Save');
   await page.waitFor('/at least one folder/.test(document.querySelector("#modal-root .error-text")?.textContent || "")');
   await page.fill('#st-ai-folders', 'Projects\n/Work/Shared/\nProjects');
+  assert.equal(await page.eval('document.getElementById("st-ai-secrets").checked'), true, 'secrets are hidden by default');
+  await page.eval('document.getElementById("st-ai-secrets").click()');
   await page.click('button', 'Save');
   await page.waitFor('!document.querySelector("#modal-root").childElementCount');
   // After locking and opening again: the choice is there, and the bookmark too.
@@ -563,13 +565,50 @@ test('settings: what assistants can read is saved, and saving keeps the bookmark
   await openSettings();
   await page.waitFor('document.getElementById("st-ai-mode").value === "only"');
   assert.equal(await page.eval('document.getElementById("st-ai-folders").value'), 'Projects\nWork/Shared');
+  assert.equal(await page.eval('document.getElementById("st-ai-secrets").checked'), false, 'turned off, and kept');
   await setMode('none');
   assert.equal(await page.eval('document.getElementById("st-ai-folders").closest(".field").hidden'), true);
+  assert.equal(await page.eval('document.getElementById("st-ai-secrets").closest("label").hidden'), true);
   await page.press('Escape');
   await page.waitFor('!document.querySelector("#modal-root").childElementCount');
   await noteMenu();
   assert.equal(await page.eval('[...document.querySelectorAll("button")].some((b) => b.textContent === "Remove from bookmarks")'), true, 'saving the settings kept the bookmark');
   await page.press('Escape');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
+test('notes to review: a note with a review date that has come is listed with its reason and opens', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  const openReview = async () => {
+    await page.press('P', { ctrl: true });
+    await page.type('notes to review');
+    await page.press('Enter');
+    await page.waitFor('!!document.querySelector(".review-notes") && !/Loading/.test(document.querySelector(".review-list").textContent)');
+  };
+  await openReview();
+  assert.match(await page.eval('document.querySelector(".review-list").textContent'), /No note is due for review/);
+  await page.press('Escape');
+  for (const [title, date] of [['Plan check', '2026-01-01'], ['Far away', '2999-01-01']]) {
+    await page.press('N', { ctrl: true });
+    await page.waitFor('document.activeElement?.id === "title"');
+    await page.eval('document.getElementById("title").value = ""');
+    await page.type(`${title}\n`);
+    await page.waitFor('document.activeElement?.id === "editor"');
+    await page.fill('#editor', `---\nreview: ${date}\nreview-reason: is the plan still paid?\n---\nbody`);
+    await page.press('S', { ctrl: true });
+    await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  }
+  await openReview();
+  const rows = await page.eval('[...document.querySelectorAll(".review-row")].map((r) => r.textContent)');
+  assert.equal(rows.length, 1, 'only the one whose date has come');
+  assert.match(rows[0], /Plan check/);
+  assert.match(rows[0], /days late/);
+  assert.match(rows[0], /is the plan still paid\?/);
+  await page.click('.review-row button', 'Plan check');
+  await page.waitFor('!document.querySelector(".review-notes") && document.getElementById("title").value === "Plan check"');
   assert.deepEqual(realErrors(page), []);
   await page.close();
 });

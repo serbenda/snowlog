@@ -16,6 +16,48 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — A test that failed by chance
+- **Phase / issue:** — (CI on PR #39)
+- **What:** the import test checked that no encrypted file contains the word "milk"; it now checks "[ ] milk".
+- **Why:** a random ciphertext in base64 can contain "milk" by chance (it did once in CI); brackets and spaces never
+  appear in base64, so the new check can only fail on real plaintext.
+- **Rejected:** re-running the job until it passed (the flake would come back).
+- **Files:** tests/vault.test.mjs, docs/WORKLOG.md
+- **Commits:** test: a plaintext check that can't fail by chance
+- **Tested:** `npm test` 265.
+- **Pending:** —
+
+## 2026-12-05 — What the assistant gets: secrets hidden, review dates, honest counts
+- **Phase / issue:** [P26](phases/P26-assistant-care.md)
+- **What:** `public/js/secrets.js` finds passwords and tokens (token shapes, the password in a URL, private key blocks
+  and fenced blocks marked `secret`, labelled values in eight languages, `%%secret …%%`) and hides them as `[secret hidden #N]`; the
+  agent server gives every tool the hidden text (search and queries included) and, on every write, puts them back
+  from the note as it was, refusing made-up numbers and secrets moved where they would show. Setting in Settings →
+  Assistants, on by default. `public/js/review.js`: `review:` and `review-reason:`, due notes in `vault_health` and
+  in ⋯ → Notes to review. Every list tool returns `returned`, `total`, `omitted` and `tokens`. MCP instructions and
+  tool descriptions say so.
+- **Why:** the owner chose these three from a look at Omoikane, a local memory for coding agents (2026-12-05): what an
+  assistant reads goes to its provider, and a vault is where people keep passwords.
+- **Rejected:** search by meaning (embeddings of 150–450 MB; vectors outside the vault would give it away); handing
+  notes over without being asked; marking what an assistant wrote as "inferred" (a later phase if wanted). For the
+  write check, comparing the secrets as a list: it let a copy of a password through while the original stayed
+  hidden, so the check is by position (each secret put back must sit inside a hidden range).
+- **Files:** public/js/secrets.js, public/js/review.js, public/js/aiscope.js, agent/ops.js, agent/mcp.js,
+  public/js/app.js, public/css/app.css, public/sw.js, public/js/i18n-*.js, tests (secrets, review, aiscope, agent,
+  e2e), docs (AGENT_ACCESS, THREAT_MODEL, RISKS, phase P26, ROADMAP, STATE), CHANGELOG
+- **Commits:** feat: secrets hidden from assistants, review dates and honest counts (P26)
+- **Tested:** `npm test` 263; e2e 25 in Chrome (new: notes to review; the setting kept after locking); Semgrep clean.
+- **Security review (2026-12-05):** two High (a move whose new name pushes a password out of its label;
+  guessing a secret through `append_note`'s heading), two Medium (refusals that told a secret's length; patterns that
+  a long line made slow), Lows (PGP, YAML, JSON, tables, templates, a note's own placeholder text). All fixed: changes
+  are made on the hidden text (`onShown`), where a secret may go depends only on the place and its kind
+  (`allowedAt`, tested with different values giving the same answer), moves and templates go through the same check
+  before anything is saved, every repetition is bounded, and the detection covers those places.
+- **Architecture review:** `query`'s counts now see what LIMIT cut (`matched` in query.js); tokens measured as sent;
+  ARCHITECTURE, SECURITY_WHITEPAPER, the phase's approvals and scope brought up to date.
+- **Pending:** the owner tries it with Claude on real notes when they want (not done here: no MCP against real notes
+  without asking), and the new screens on a phone and in both themes.
+
 ## 2026-12-05 — CodeQL findings on the shared vaults code
 - **Phase / issue:** P14
 - **What:** a passphrase that opens a request still waiting now comes back as `{ waiting }` from `openShared`

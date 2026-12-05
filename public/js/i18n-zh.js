@@ -638,4 +638,13 @@ export const ZH = {
   "The person who created the vault cannot be removed: their recovery code would still open it.": "不能移除保险库的创建者：其恢复代码仍能打开它。",
   "Only the person who created the shared vault has a recovery code.": "只有共享保险库的创建者拥有恢复代码。",
   "A shared vault has room for 100 members at most.": "一个共享保险库最多容纳 100 名成员。",
+  "Notes to review": "待复查的笔记",
+  "Notes to review…": "待复查的笔记…",
+  "1 day late": "逾期 1 天",
+  "{n} days late": "逾期 {n} 天",
+  "Due today": "今天到期",
+  "No note is due for review. Give a note the property “review” with a date (YYYY-MM-DD), and “review-reason” with what to check.": "没有待复查的笔记。给笔记加上属性“review”并填写日期（YYYY-MM-DD），用“review-reason”写明要检查什么。",
+  "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "复查日期已到的笔记，逾期最久的在前。把日期往后推或清除它，笔记就会离开列表。",
+  "Hide passwords and tokens from assistants": "对助手隐藏密码和令牌",
+  "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "会被隐藏的有：常见格式的令牌、“Password:”“Token:”“API key:”（以及“密码:”）后面的值、私钥，以及你用 %%secret …%% 或 ```secret 代码块标记的内容。按模式识别可能会漏掉：绝不能外泄的内容，请使用这些标记或“ai: false”。",
 };

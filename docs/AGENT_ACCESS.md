@@ -48,6 +48,58 @@ never the names of the hidden ones. No tool writes the settings, so an assistant
 
 What an assistant reads is sent to it (and to its provider): that is the reason for the choice.
 
+### Passwords and tokens: never handed over
+
+Inside what is shared, passwords and tokens are hidden ([secrets.js](../public/js/secrets.js), P26; on by default,
+Settings → Assistants → "Hide passwords and tokens from assistants"). Every tool sees the text with
+`[secret hidden #N]` in their place (`N` counts within the note), and `read_note` says how many (`secretsHidden`):
+
+- well-known token shapes: GitHub (`ghp_…`, `github_pat_…`), AWS (`AKIA…`), Slack (`xox…`), OpenAI and Anthropic
+  (`sk-…`), Google (`AIza…`), Stripe (`sk_live_…`), JWTs, and the password in a URL (`https://user:password@host`);
+- every line of a private key block (`-----BEGIN … PRIVATE KEY-----`, PGP's too) and of a ` ```secret ` block;
+- the value of a line, property or JSON key named like a secret (`Password:`, `Contraseña:`, `Token =`, `api_key:`,
+  `"client_secret":`, `PIN:`… also after a few words, `GitHub token: …`; not in headings), the indented lines of a
+  YAML block value (`password: |`), and the cell after one so named in a table row (not in a header row);
+- what the owner marks: `%%secret …%%`;
+- the text `[secret hidden #N]` itself, if a note has it, so it is never taken for one of the server's.
+
+Searching, querying, links and tasks work on that same hidden text, so a search for a password finds nothing.
+Every change is made on that text too (`append_note` and `edit_section` find their heading in it, `set_property`
+edits it, a template is filled in on it, `move_note` rewrites the links in it) and saved with each
+`[secret hidden #N]` put back from the note as it was. So nothing an assistant does can depend on a value it
+can't see: guessing a heading made of a secret finds nothing, right or wrong.
+
+Where a secret may go is decided by the place alone, never by its value, so a refusal tells nothing about one: after
+a label, in a ` ```secret ` or key block, in `%%secret …%%`, or in a table cell after a label; a token anywhere it
+stands alone (not glued to letters or digits); a URL's password inside a URL. Anywhere else (an ordinary sentence,
+a heading) is `secret_moved`, and a number the note doesn't have is `bad_secret_ref`: nothing is written then. A
+move or a template whose new name or title would push a secret out of its place is refused the same way, before
+anything is saved. Rewriting a whole note therefore never reveals a secret. It can remove one (a `write_note` that
+leaves out a `[secret hidden #N]`), as the owner can: the commit is listed in ⋯ → Changes by assistants and undone
+there.
+
+The numbers belong to the note as the assistant last read it. If it changed in between (a secret added above on
+another device), a number can stand for another secret: it is still kept hidden, never shown, but it may land in
+the wrong place. Read the note again before rewriting it whole.
+
+Patterns can miss a secret (a password with no label, in the middle of a sentence). For what must never leave, use
+` ```secret `, `%%secret …%%` or `ai: false`. The app itself shows everything as it is: this is only about what
+leaves for an assistant.
+
+### Review dates
+
+A note with `review: YYYY-MM-DD` in its properties (and `review-reason: what to check`) is due from that day
+([review.js](../public/js/review.js)): `vault_health` lists it in `reviewDue` with its reason and how many days late,
+and the app under ⋯ (or the palette) → **Notes to review**. Moving the date forward or removing it clears it; a value
+that isn't a real date is ignored.
+
+### Every list says what it left out
+
+`search`, `query`, `list_notes`, `list_tasks`, `recent_changes` and `vault_health` add `returned`, `total`,
+`omitted` (`total − returned`: left out by `limit`) and `tokens`, an estimate of the answer's size (one per four
+characters). The assistant can tell an empty answer from a cut one, and ask again with a higher `limit` only when it
+needs to.
+
 ## Seeing and undoing what an assistant changed
 
 Snowlog → ⋯ (or the palette) → **Changes by assistants…** lists the commits marked `Snowlog (assistant): …` among the
@@ -93,7 +145,7 @@ uses the server can read what the owner shares with assistants ([above](#what-as
 | `move_note` | Moves or renames a note and rewrites every `[[link]]` to it |
 | `archive_note` | Moves a note under the archive folder (setting `archiveFolder`, `Archive`), keeping its folders |
 | `query` | The app's queries (`TASK`, `LIST`, `TABLE … FROM … WHERE … SORT … LIMIT`), as data |
-| `vault_health` | Orphan notes, links to notes that don't exist, empty notes |
+| `vault_health` | Notes due for review (`review:` date), orphan notes, links to notes that don't exist, empty notes |
 | `recent_changes` | Notes changed in the last days |
 
 Every tool works only on what the owner shares ([above](#what-assistants-can-read)). One exception, on purpose:
@@ -144,7 +196,9 @@ checks:
 - merging simultaneous changes and a rejected push (409);
 - that the repository holds nothing in plaintext;
 - locking after inactivity;
-- the MCP protocol, also as a process, and that the passphrase appears in no output.
+- the MCP protocol, also as a process, and that the passphrase appears in no output;
+- passwords and tokens hidden from every tool and kept by every write, made-up or moved ones refused, review dates
+  and the counts of every list (P26; the cases of what is and isn't a secret are in `tests/secrets.test.mjs`).
 
 ## Next
 

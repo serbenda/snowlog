@@ -638,4 +638,13 @@ export const ES = {
   "The person who created the vault cannot be removed: their recovery code would still open it.": "No se puede quitar a quien creó la bóveda: su código de recuperación seguiría abriéndola.",
   "Only the person who created the shared vault has a recovery code.": "Solo quien creó la bóveda compartida tiene código de recuperación.",
   "A shared vault has room for 100 members at most.": "Una bóveda compartida admite como mucho 100 miembros.",
+  "Notes to review": "Notas para revisar",
+  "Notes to review…": "Notas para revisar…",
+  "1 day late": "1 día de retraso",
+  "{n} days late": "{n} días de retraso",
+  "Due today": "Toca hoy",
+  "No note is due for review. Give a note the property “review” with a date (YYYY-MM-DD), and “review-reason” with what to check.": "No hay ninguna nota pendiente de revisar. Ponle a una nota la propiedad «review» con una fecha (AAAA-MM-DD) y «review-reason» con lo que hay que comprobar.",
+  "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "Notas cuya fecha de revisión ha llegado, primero las más atrasadas. Si adelantas la fecha o la quitas, la nota sale de la lista.",
+  "Hide passwords and tokens from assistants": "Ocultar contraseñas y tokens a los asistentes",
+  "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "Se ocultan: los formatos conocidos de tokens, el valor tras «Password:», «Token:» o «API key:» (también «Contraseña:»), las claves privadas y lo que marques con %%secret …%% o un bloque ```secret. Un patrón puede dejarse alguno: para lo que nunca debe salir, usa esas marcas o «ai: false».",
 };

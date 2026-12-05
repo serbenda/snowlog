@@ -72,3 +72,4 @@ of its own, since VISION rules out third parties in the page.
 | P21 | [See and undo what an assistant changed](phases/P21-assistant-undo.md): its commits marked as its own, a list in the app with "undo" | ✅ |
 | P22 | [Related notes and suggested links](phases/P22-related-notes.md), computed in the browser with no AI and no network (works in the portable file too) | ✅ |
 | P23 | [Quick capture](phases/P23-quick-capture.md): an inbox, a capture shortcut, share to Snowlog from the phone | ✅ |
+| P26 | [What the assistant gets](phases/P26-assistant-care.md): passwords and tokens in a note hidden from assistants (and kept when they write), review dates with a reason, lists that say how much they left out | ✅ |

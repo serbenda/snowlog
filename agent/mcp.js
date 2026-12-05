@@ -32,6 +32,8 @@ const INSTRUCTIONS = `Snowlog notes vault (encrypted Markdown; seen here already
 - Link with [[Note]], [[Folder/Note]], [[Note#Section]] or [[Note|text]]. Tags: #tag or tags in the frontmatter.
 - To add to an existing note use append_note (with heading for a section) instead of rewriting it whole.
 - Every write is a commit in the notes repository; group changes into few calls.
+- Lists say how much they hold: returned, total, omitted (left out by limit) and tokens (the answer's size). If omitted > 0 and you need the rest, ask again with a higher limit.
+- Passwords and tokens in notes come as “[secret hidden #N]”. You can't read them; leave them as they are (or move them within the note) and they are kept. Read a note again before rewriting it whole.
 - If the vault is locked, the first tool that needs it asks the user for the passphrase in a system dialog. Never ask for the passphrase in the chat.`;
 
 const str = (description) => ({ type: 'string', description });
@@ -63,7 +65,7 @@ const tools = [
   {
     name: 'read_note', fn: ops.readNote,
     annotations: { readOnlyHint: true },
-    description: 'Reads a note (Markdown with its frontmatter).',
+    description: 'Reads a note (Markdown with its frontmatter). Passwords and tokens come as “[secret hidden #N]” (secretsHidden says how many); keep those as they are when writing the note, and they are kept.',
     inputSchema: { type: 'object', properties: { path: str('Path or name of the note, without .md.') }, required: ['path'] },
   },
   {
@@ -99,7 +101,7 @@ const tools = [
   {
     name: 'write_note', fn: ops.writeNote,
     annotations: { readOnlyHint: false, destructiveHint: true },
-    description: 'Replaces the whole content of a note. If it changed on another device, the changes are combined or a copy is saved.',
+    description: 'Replaces the whole content of a note. If it changed on another device, the changes are combined or a copy is saved. Each “[secret hidden #N]” you were given is put back as it was; one the note does not have is refused.',
     inputSchema: { type: 'object', properties: { path: str('Path or name of the note.'), text: str('The complete new content.'), create: { type: 'boolean', description: 'Create it if it does not exist.' } }, required: ['path', 'text'] },
   },
   {
@@ -165,7 +167,7 @@ const tools = [
   {
     name: 'vault_health', fn: ops.vaultHealth,
     annotations: { readOnlyHint: true },
-    description: 'Gardening: notes nothing links to and that link nowhere (orphans), links to notes that don\'t exist, and empty notes.',
+    description: 'Gardening: notes whose review date has come (property “review: YYYY-MM-DD”, with “review-reason”), notes nothing links to and that link nowhere (orphans), links to notes that don\'t exist, and empty notes.',
     inputSchema: { type: 'object', properties: { limit: { type: 'integer', description: 'Maximum of each list (50 by default).' } } },
   },
   {
