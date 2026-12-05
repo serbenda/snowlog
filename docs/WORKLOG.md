@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — Vault fixture of the shared vaults version
+- **Phase / issue:** P14
+- **What:** `tests/fixtures/vaults/2026-12-05-pr38.json`, a vault made by 14e8fb5, and its line in
+  `scripts/make-vault-fixtures.mjs`.
+- **Why:** the format's promise (FORMAT.md, rule 5): every change to the vault code adds a vault made by it.
+- **Rejected:** —
+- **Files:** scripts/make-vault-fixtures.mjs, tests/fixtures/vaults/2026-12-05-pr38.json, docs/WORKLOG.md
+- **Commits:** test: vault fixture of the shared vaults version
+- **Tested:** `vault-compat.test.mjs` 11 pass.
+- **Pending:** —
+
 ## 2026-12-05 — Shared vaults (P14)
 - **Phase / issue:** P14
 - **What:** shared vaults as ADR 0012 accepted them (option C, one approver, recovery code for the creator only).
@@ -33,8 +44,7 @@
 - **Commits:** feat: shared vaults (P14)
 - **Tested:** `npm test` 249 pass (14 new); e2e 24 pass in Chrome (new: share, ask to join, let in after the code,
   remove; no names in plaintext files); Semgrep `p/default` clean.
-- **Pending:** a vault fixture made by this version (after the commit); the owner tries it with a colleague in an
-  organization's repository.
+- **Pending:** the owner tries it with a colleague in an organization's repository.
 
 ## 2026-12-05 — SBOM: CodeQL finding on the npm purl
 - **Phase / issue:** P16
