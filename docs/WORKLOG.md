@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — CodeQL findings on the shared vaults code
+- **Phase / issue:** P14
+- **What:** a passphrase that opens a request still waiting now comes back as `{ waiting }` from `openShared`
+  (`allowWaiting`), not as an error carrying the identity; `changeMemberPassphrase` is `rewrapMemberKey`; the e2e
+  test compares the member code in Node instead of building browser code with it.
+- **Why:** CodeQL on PR #38 flagged js/clear-text-storage-of-sensitive-data (the stored identity came from an Error
+  and from a function named after the passphrase; what is stored is the identity with its private key already
+  encrypted) and js/bad-code-sanitization in the e2e test. The PR's CodeQL check blocked the merge.
+- **Rejected:** dismissing or suppressing the alerts (only the owner does that).
+- **Files:** public/js/shared.js, public/js/app.js, tests/shared.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md
+- **Commits:** fix: CodeQL findings on the shared vaults code
+- **Tested:** `npm test` 250, e2e "shared vault" in Chrome, Semgrep clean. CodeQL itself only runs in CI.
+- **Pending:** confirm the alerts close in CI.
+
 ## 2026-12-05 — Vault fixture of the shared vaults version
 - **Phase / issue:** P14
 - **What:** `tests/fixtures/vaults/2026-12-05-pr38.json`, a vault made by 14e8fb5, and its line in

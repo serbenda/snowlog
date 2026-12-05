@@ -700,9 +700,12 @@ test('shared vault: share, a colleague asks to join, a member lets them in after
   // Ana sees the request with the same code and lets her in.
   await a.click('.view-actions [data-action=note-menu]');
   await a.click('.menu-item', 'Shared vault');
-  await a.waitFor(`[...document.querySelectorAll(".modal .member-row")].some((r) => r.textContent.includes("Bea") && r.textContent.includes(${JSON.stringify(code)}))`, 30000);
+  await a.waitFor('[...document.querySelectorAll(".modal .member-row")].some((r) => r.textContent.includes("Bea"))', 30000);
+  const row = await a.eval('[...document.querySelectorAll(".modal .member-row")].find((r) => r.textContent.includes("Bea")).querySelector(".fingerprint").textContent');
+  assert.equal(row, code);
   await a.click('.modal button', 'Let in…');
-  await a.waitFor(`document.querySelector(".modal .recovery-code")?.textContent === ${JSON.stringify(code)}`);
+  await a.waitFor('!!document.querySelector(".modal .recovery-code")');
+  assert.equal(await a.eval('document.querySelector(".modal .recovery-code").textContent'), code);
   await a.fill('#ac-pass', PASS);
   await a.click('.modal button', 'Let in');
   await a.waitFor('!!document.querySelector(".modal .error-text:not([hidden])")'); // the box was not ticked

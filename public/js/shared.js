@@ -53,9 +53,9 @@ export async function readIdentities(repo) {
 // Opens a shared vault with a passphrase (or, with recovery: true, the recovery code). Tries this device's identity
 // first, then the members' identities, then the others (a request not accepted yet).
 // Returns { raw, epoch, memberId, identity, privateKey } (the caller zeroes `raw`). Throws bad_secret if nothing
-// opens, and not_member (with .identity) if the secret opens an identity that has no slot: a request still waiting,
-// or someone removed.
-export async function unlockShared(vaultFile, secret, { remembered = null, identities = [], recovery = false } = {}) {
+// opens, and not_member if the secret opens an identity that has no slot (a request still waiting, or someone
+// removed); with allowWaiting, that identity is returned instead: { waiting }.
+export async function unlockShared(vaultFile, secret, { remembered = null, identities = [], recovery = false, allowWaiting = false } = {}) {
   const value = recovery ? C.normalizeRecoveryCode(secret) : secret;
   const members = vaultFile.members || {};
   const seen = new Set();
@@ -83,17 +83,16 @@ export async function unlockShared(vaultFile, secret, { remembered = null, ident
       if (f === remembered) throw e;
     }
   }
-  if (waiting) {
-    const err = new Error('not_member');
-    err.identity = waiting;
-    throw err;
-  }
+  if (waiting && allowWaiting) return { waiting };
+  if (waiting) throw new Error('not_member');
   throw new Error('bad_secret');
 }
 
-// For the app and the agent: { dek, epoch, memberId, identity }.
+// For the app and the agent: { dek, epoch, memberId, identity }, or { waiting } (see unlockShared).
 export async function openShared(vaultFile, secret, opts) {
-  const { raw, epoch, memberId, identity } = await unlockShared(vaultFile, secret, opts);
+  const opened = await unlockShared(vaultFile, secret, opts);
+  if (opened.waiting) return { waiting: opened.waiting };
+  const { raw, epoch, memberId, identity } = opened;
   try {
     return { dek: await C.dekFromRaw(raw), epoch, memberId, identity };
   } finally {
@@ -294,7 +293,7 @@ export async function rotateShared(vault, passphrase, { remembered, remove = nul
 
 // Changes this member's passphrase: their identity is encrypted again (same key pair; vault.json doesn't change).
 // Returns the new identity file.
-export async function changeMemberPassphrase(vault, oldPass, newPass, { remembered, iterations }) {
+export async function rewrapMemberKey(vault, oldPass, newPass, { remembered, iterations }) {
   const vf = await freshVaultFile(vault);
   const me = await unlockMe(vault.repo, vf, oldPass, remembered);
   me.raw.fill(0);

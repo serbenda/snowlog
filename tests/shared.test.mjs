@@ -107,7 +107,9 @@ test('a colleague asks to join: nothing opens until a member accepts', async () 
   assert.equal(beaRequest.name, 'Bea');
   assert.equal(beaRequest.github, 'acme'); // the login the token reports (the fake answers its owner)
   assert.equal(beaRequest.fingerprint, res.fingerprint);
-  await assert.rejects(openAs('bea passphrase', bea), (e) => e.message === 'not_member' && e.identity.id === bea.id);
+  await assert.rejects(openAs('bea passphrase', bea), /not_member/);
+  const waiting = await S.openShared(vf, 'bea passphrase', { remembered: bea, allowWaiting: true });
+  assert.equal(waiting.waiting.id, bea.id);
 });
 
 test('a request whose key changed after the comparison is refused', async () => {
@@ -173,7 +175,7 @@ test('removing a member rotates the key: they can no longer open what is written
 
 test('a member changes their passphrase: the old one stops working', async () => {
   const a = await openAs('ana passphrase');
-  const file = await S.changeMemberPassphrase(a.vault, 'ana passphrase', 'ana new passphrase', { remembered: a.identity, iterations: ITER });
+  const file = await S.rewrapMemberKey(a.vault, 'ana passphrase', 'ana new passphrase', { remembered: a.identity, iterations: ITER });
   assert.equal(file.id, anaId);
   await assert.rejects(openAs('ana passphrase'), /bad_secret/);
   await openAs('ana new passphrase');

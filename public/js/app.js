@@ -791,17 +791,12 @@ function showUnlock(vaultFile, { fresh = false, message = '' } = {}) {
     const done = busy(btn, tr('Decrypting…'));
     try {
       const pass = p1.value;
-      let opened;
-      try {
-        opened = await openVaultWith(vaultFile, pass);
-      } catch (e) {
-        // The passphrase opens a request nobody accepted yet (or someone removed).
-        if (e.message === 'not_member' && e.identity) {
-          p1.value = '';
-          rememberIdentity(e.identity);
-          return showWaiting(vaultFile, e.identity);
-        }
-        throw e;
+      const opened = await openVaultWith(vaultFile, pass, { allowWaiting: true });
+      // The passphrase opens a request nobody accepted yet (or someone removed).
+      if (opened.waiting) {
+        p1.value = '';
+        rememberIdentity(opened.waiting);
+        return showWaiting(vaultFile, opened.waiting);
       }
       if (opened.epoch < Auth.knownEpoch()) throw new Error('rolled_back');
       S.dek = opened.dek;
@@ -946,10 +941,11 @@ function slotOf(vf) {
 }
 
 // Opens vault.json with the passphrase: { dek, epoch, identity } (identity only in a shared vault).
-async function openVaultWith(vaultFile, pass) {
+// With allowWaiting, an identity that opens but has no slot comes back as { waiting }; otherwise it is not_member.
+async function openVaultWith(vaultFile, pass, { allowWaiting = false } = {}) {
   if (!M.isShared(vaultFile)) return { ...(await C.openVault(vaultFile, pass)), identity: null };
   const identities = S.repo ? await Share.readIdentities(S.repo).catch(() => []) : [];
-  return Share.openShared(vaultFile, pass, { remembered: Auth.identity(), identities });
+  return Share.openShared(vaultFile, pass, { remembered: Auth.identity(), identities, allowWaiting });
 }
 
 function rememberIdentity(identity) {
@@ -3880,7 +3876,7 @@ async function changePassphraseModal() {
       if (p1 !== p2) throw new Error('The two passphrases do not match.');
       if (p1 === old) throw new Error('The new passphrase is the same as the current one.');
       if (M.isShared(S.vaultFile)) {
-        rememberIdentity(await Share.changeMemberPassphrase(S.vault, old, p1, { remembered: S.identity, iterations: CONFIG.kdfIterations }));
+        rememberIdentity(await Share.rewrapMemberKey(S.vault, old, p1, { remembered: S.identity, iterations: CONFIG.kdfIterations }));
         return true;
       }
       const current = await currentVaultFile();
