@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — A test that failed by chance
+- **Phase / issue:** — (CI on PR #39)
+- **What:** the import test checked that no encrypted file contains the word "milk"; it now checks "[ ] milk".
+- **Why:** a random ciphertext in base64 can contain "milk" by chance (it did once in CI); brackets and spaces never
+  appear in base64, so the new check can only fail on real plaintext.
+- **Rejected:** re-running the job until it passed (the flake would come back).
+- **Files:** tests/vault.test.mjs, docs/WORKLOG.md
+- **Commits:** test: a plaintext check that can't fail by chance
+- **Tested:** `npm test` 265.
+- **Pending:** —
+
 ## 2026-12-05 — What the assistant gets: secrets hidden, review dates, honest counts
 - **Phase / issue:** [P26](phases/P26-assistant-care.md)
 - **What:** `public/js/secrets.js` finds passwords and tokens (token shapes, the password in a URL, private key blocks

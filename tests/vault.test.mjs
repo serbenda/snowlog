@@ -129,7 +129,8 @@ test('import notes in batches, without plaintext and resolving repeated names', 
   const japan = fresh.findByTitle('Trip to Japón');
   assert.equal(await fresh.read(japan.id), '# Japón\nSee [[Shopping list]] #trip');
   for (const [path, content] of fake.files()) {
-    assert.ok(!path.includes('Japón') && !content.includes('Japón') && !content.includes('milk'), path);
+    // "[ ] milk" can't appear in base64 by chance ("milk" alone sometimes did, in a random ciphertext).
+    assert.ok(!path.includes('Japón') && !content.includes('Japón') && !content.includes('[ ] milk'), path);
   }
 });
 
