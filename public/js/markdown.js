@@ -5,7 +5,8 @@
 // ever runs. Links only allow http(s), mailto and anchors.
 //
 // It supports what a vault uses day to day: frontmatter (properties),
-// tables, callouts (> [!info]), tasks, #tags and [[note]] links.
+// tables, callouts (> [!info]), tasks, #tags and [[note]] links, footnotes ([^1]),
+// highlights (==text==) and block references (^id, [[Note#^id]], ![[Note#^id]]).
 
 export function escapeHtml(s) {
   return String(s)
@@ -24,6 +25,10 @@ function safeUrl(url) {
 const EMBED_RE = /\.(png|jpe?g|gif|webp|avif|bmp|pdf|sketch)$/i;
 const TAG_RE = /(^|[\s(])#([\p{L}_][\p{L}\p{N}_/-]*)/gu;
 
+// Footnotes of the note being rendered: label → number (set by render, read by inline).
+let FOOTNOTES = null;
+const BLOCK_ID_RE = /\s\^([\w-]+)\s*$/;
+
 export function inline(raw) {
   const slots = [];
   const keep = (html) => `\u0000${slots.push(html) - 1}\u0000`;
@@ -31,6 +36,20 @@ export function inline(raw) {
 
   // Inline code: its content is not formatted.
   s = s.replace(/`([^`]+)`/g, (_, code) => keep(`<code>${code}</code>`));
+
+  // "text ^id" at the end: the block's id, an invisible anchor that [[Note#^id]] scrolls to.
+  s = s.replace(BLOCK_ID_RE, (_, id) => keep(`<span class="block-id" data-block="${id}"></span>`));
+
+  // [^1]: a footnote reference, when the note defines it.
+  s = s.replace(/\[\^([\w-]+)\]/g, (m, label) => {
+    const n = FOOTNOTES?.get(label);
+    return n ? keep(`<sup class="footnote-ref"><a href="#" data-fn="${label}">${n}</a></sup>`) : m;
+  });
+
+  // ![[Note#^id]]: one block of another note, filled in by the app.
+  s = s.replace(/!\[\[([^\]|#]+)#\^([\w-]+)\]\]/g, (_, note, id) => keep(
+    `<span class="embed-block" data-note="${note.trim()}" data-block="${id}">${note.trim()} › ${id}</span>`,
+  ));
 
   // ![[photo.png]] and ![[photo.png|300]]: a placeholder the app fills with the decrypted attachment.
   s = s.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, target, alias) => {
@@ -42,7 +61,7 @@ export function inline(raw) {
 
   // [[Note]] and [[Note|alias]]
   s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => keep(
-    `<a class="internal-link" href="#" data-target="${target.trim()}">${(alias || target).trim()}</a>`,
+    `<a class="internal-link" href="#" data-target="${target.trim()}">${(alias || target.replace(/#\^?/, ' › ')).trim()}</a>`,
   ));
 
   // [text](url)
@@ -216,7 +235,46 @@ function renderQuote(quoteLines) {
 
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 
+// "[^label]: text" lines (outside code), with their indented continuation lines, taken out of the text.
+const FOOTNOTE_DEF_RE = /^\[\^([\w-]+)\]:\s?(.*)$/;
+function takeFootnotes(lines) {
+  const defs = new Map();
+  const rest = [];
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const f = lines[i].match(/^\s*(```|~~~)/);
+    if (f) fence = fence === f[1] ? null : (fence || f[1]);
+    const m = !fence && lines[i].match(FOOTNOTE_DEF_RE);
+    if (!m) {
+      rest.push(lines[i]);
+      continue;
+    }
+    const body = [m[2]];
+    while (i + 1 < lines.length && /^( {2,}|\t)\S/.test(lines[i + 1])) body.push(lines[++i].trim());
+    if (!defs.has(m[1])) defs.set(m[1], body.join(' '));
+  }
+  return { defs, rest };
+}
+
 export function render(md, { frontmatter = false } = {}) {
+  // Callouts and quotes render their inside with render(): only the outermost call deals with footnotes.
+  if (FOOTNOTES) return renderBlocks(md, frontmatter);
+  const { defs, rest } = takeFootnotes(md.replace(/\r\n?/g, '\n').split('\n'));
+  // Numbered in the order they are first referenced.
+  const order = [];
+  for (const m of rest.join('\n').matchAll(/\[\^([\w-]+)\](?!:)/g)) if (defs.has(m[1]) && !order.includes(m[1])) order.push(m[1]);
+  FOOTNOTES = new Map(order.map((label, i) => [label, i + 1]));
+  try {
+    const html = renderBlocks(rest.join('\n'), frontmatter);
+    if (!order.length) return html;
+    const items = order.map((label) => `<li data-fn-def="${label}">${inline(defs.get(label))} <a href="#" class="footnote-back" data-fn-ref="${label}" aria-label="↩">↩</a></li>`);
+    return `${html}\n<section class="footnotes"><hr><ol>${items.join('')}</ol></section>`;
+  } finally {
+    FOOTNOTES = null;
+  }
+}
+
+function renderBlocks(md, frontmatter) {
   let text = md.replace(/\r\n?/g, '\n');
   const out = [];
   if (frontmatter) {
@@ -361,7 +419,7 @@ export function outline(md) {
     if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
     if (inCode) return;
     const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
-    if (h) heads.push({ level: h[1].length, text: h[2].replace(/[*_`=~]/g, ''), line: n });
+    if (h) heads.push({ level: h[1].length, text: h[2].replace(BLOCK_ID_RE, '').replace(/[*_`=~]/g, ''), line: n });
   });
   return heads;
 }
@@ -373,4 +431,25 @@ export function wordCount(md) {
   const cjk = (body.match(CJK_CHAR_RE) || []).length;
   const words = body.replace(CJK_CHAR_RE, ' ').trim().match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
   return cjk + (words ? words.length : 0);
+}
+
+// The Markdown of the block marked "^id": its paragraph, list item or heading, without the marker. Null if none.
+export function blockText(md, id) {
+  const lines = md.replace(/\r\n?/g, '\n').split('\n');
+  const skip = parseFrontmatter(lines.join('\n')).lines;
+  let fence = null;
+  for (let i = skip; i < lines.length; i++) {
+    const f = lines[i].match(/^\s*(```|~~~)/);
+    if (f) fence = fence === f[1] ? null : (fence || f[1]);
+    const m = !fence && lines[i].match(BLOCK_ID_RE);
+    if (!m || m[1] !== id) continue;
+    const line = lines[i].replace(BLOCK_ID_RE, '');
+    // A list item or a heading is one line; a paragraph goes back to its first line.
+    if (LIST_RE.test(line) || /^#{1,6}\s/.test(line)) return line.trim();
+    let start = i;
+    while (start > skip && lines[start - 1].trim() && !LIST_RE.test(lines[start - 1]) && !/^#{1,6}\s/.test(lines[start - 1])
+      && !/^\s*(```|~~~|>)/.test(lines[start - 1])) start -= 1;
+    return [...lines.slice(start, i), line].join('\n').trim();
+  }
+  return null;
 }

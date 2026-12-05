@@ -20,6 +20,8 @@
 - **Connections without AI:** each note shows related notes and the titles it mentions without a link, worked out
   in the browser.
 - **Quick capture** (Ctrl+Shift+Space, or share from the phone) into an inbox, to sort later.
+- **Shared vaults** for a team, in an organization's repository: each colleague with their own passphrase, let in
+  after comparing a short code, and removed with a new key ([ADR 0012](docs/decisions/0012-shared-vaults.md)).
 
 ## Ways to use it
 | Case | What you open | Where the notes are |
@@ -32,7 +34,8 @@
 | **A company's own copy** | `node scripts/configure-site.mjs --github https://…` and publish `public/` ([SELF_HOSTING.md](docs/SELF_HOSTING.md)) | The company's GitHub, one repository per person |
 
 More: [PORTABLE.md](docs/PORTABLE.md), [AGENT_ACCESS.md](docs/AGENT_ACCESS.md), [SUPPORT.md](SUPPORT.md). Every
-release file comes with its signed provenance.
+release file comes with its signed provenance. For a security team: the
+[security white paper](docs/SECURITY_WHITEPAPER.md) and the [accessibility report](docs/ACCESSIBILITY.md).
 
 ## Shortcuts
 

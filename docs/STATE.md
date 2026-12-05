@@ -8,7 +8,7 @@ Last updated: 2026-12-02
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none; P22 (related notes) and P23 (quick capture) done, waiting for the development → main PR
+- **Phase in progress:** S4 and S5, one phase at a time (owner, 2026-12-02: "empieza con S4, S5"); S4 done (P08–P12); S5: P13 and P16 done; P14 done (shared vaults, ADR 0012); P15 blocked (no signing)
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
   artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
   token only ([ADR 0011](decisions/0011-token-only-access.md))
@@ -29,7 +29,7 @@ Last updated: 2026-12-02
 - Ready to release: SUPPORT.md, `scripts/set-version.mjs`, RELEASING.md, both portable files attested by CI.
 - A second brain (S6): what assistants can read (P20), the assistant's tools and prompts (P19), seeing and undoing
   its changes (P21).
-- Company use (S5): any GitHub and any repository (P07), the portable file for GitHub (P17).
+- Company use (S5): any GitHub and any repository (P07), the portable file for GitHub (P17), company rules (P13), the security white paper, SBOM and accessibility report (P16).
 - Access with a personal token only (ADR 0011); R-002 (older versions put back) mitigated.
 
 ## Next

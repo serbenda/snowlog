@@ -25,6 +25,7 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
   async function fetchImpl(url, opts = {}) {
     const u = new URL(url);
     const method = opts.method || 'GET';
+    if (u.href === 'https://api.github.com/user' && method === 'GET') return json(200, { login: owner });
     if (!u.href.startsWith(base) && u.href !== 'https://api.github.com/graphql') return json(404, { message: 'Not Found' });
     const path = decodeURIComponent(u.pathname.slice(new URL(base).pathname.length));
     const body = opts.body ? JSON.parse(opts.body) : null;
@@ -43,7 +44,13 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
     if (path === '/git/ref/heads/main') return head ? json(200, { object: { sha: head } }) : json(409, { message: 'Git Repository is empty.' });
     if (path.startsWith('/contents/') && method === 'GET') {
       const c = commits.get(u.searchParams.get('ref') || head);
-      const file = c?.files.get(path.slice('/contents/'.length));
+      const name = path.slice('/contents/'.length);
+      const file = c?.files.get(name);
+      if (file == null) {
+        // A folder: the files directly in it.
+        const inDir = c ? [...c.files.keys()].filter((k) => k.startsWith(`${name}/`) && !k.slice(name.length + 1).includes('/')) : [];
+        if (inDir.length) return json(200, inDir.map((k) => ({ name: k.slice(name.length + 1), path: k, type: 'file' })));
+      }
       return file == null ? json(404, { message: 'Not Found' }) : new Response(file, { status: 200 });
     }
     if (path.startsWith('/contents/') && method === 'PUT') {

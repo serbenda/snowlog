@@ -7,6 +7,7 @@
 import { normalizePath, baseName, parentPath, validName } from '../public/js/vault.js';
 import { contentLines, toggleTaskLine, parseNote } from '../public/js/noteindex.js';
 import { parseFrontmatter } from '../public/js/markdown.js';
+import { setProperty as setProp } from '../public/js/properties.js';
 import { rewriteLinks, linkChanges } from '../public/js/links.js';
 import { parseQuery, runQuery, QueryError } from '../public/js/query.js';
 import { searchNotes, tagCounts } from '../public/js/search.js';
@@ -288,35 +289,14 @@ export function replaceSection(doc, heading, text) {
   return [...lines.slice(0, start + 1), ...(body ? [body] : []), ...(tail.length ? ['', ...tail] : [])].join('\n').replace(/\n*$/, '\n');
 }
 
-const PROP_KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_ -]{0,63}$/;
-const yamlValue = (v) => {
-  if (Array.isArray(v)) return `[${v.map((x) => yamlValue(x)).join(', ')}]`;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  const t = String(v).replace(/[\r\n]+/g, ' ').trim();
-  return /^[\w][\w ./#@+-]*$/.test(t) && !/^(true|false|yes|no|null|~|-?\d+(\.\d+)?)$/i.test(t) ? t : JSON.stringify(t);
-};
-
-// Sets a front matter property (or removes it with value null), keeping the other lines as they are.
+// Sets a front matter property (or removes it with value null), keeping the other lines as they are (properties.js).
 export function setProperty(doc, key, value) {
-  if (!PROP_KEY_RE.test(String(key ?? '')) || /\s$/.test(key)) throw new SessionError('bad_property', 'Property names use letters, digits, spaces, - and _.');
-  const text = doc.replace(/\r\n?/g, '\n');
-  const m = text.match(/^---\n([\s\S]*?)\n?---[ \t]*(?:\n|$)/);
-  const lines = m ? (m[1] ? m[1].split('\n') : []) : [];
-  const body = m ? text.slice(m[0].length) : text;
-  // The line "key:" (any spaces before the colon), compared as text.
-  const want = key.toLowerCase();
-  const isKey = (l) => {
-    const c = l.indexOf(':');
-    return c > 0 && l.slice(0, c).trimEnd().toLowerCase() === want && !/^\s/.test(l);
-  };
-  const at = lines.findIndex(isKey);
-  let endAt = at;
-  if (at !== -1) while (endAt + 1 < lines.length && /^\s+-\s|^-\s/.test(lines[endAt + 1])) endAt += 1;
-  const line = value == null ? [] : [`${key}: ${yamlValue(value)}`];
-  if (at === -1) lines.push(...line);
-  else lines.splice(at, endAt - at + 1, ...line);
-  if (!lines.length) return body;
-  return `---\n${lines.join('\n')}\n---\n${body}`;
+  try {
+    return setProp(doc, key, value);
+  } catch (e) {
+    if (e.message === 'bad_property') throw new SessionError('bad_property', 'Property names use letters, digits, spaces, - and _.');
+    throw e;
+  }
 }
 
 export async function appendNote(s, { path, text, heading, create = false }) {

@@ -17,6 +17,8 @@ import { GitDirRepo } from './gitdir.js';
 import { Session, SessionError } from './session.js';
 import { askPassphrase } from './askpass.js';
 import * as ops from './ops.js';
+import { CONFIG } from '../public/js/config.js';
+import { policyOf, ownerAllowed, lockMinutes } from '../public/js/policy.js';
 
 const VERSION = '1.2.0';
 const PROTOCOL = '2025-06-18';
@@ -201,6 +203,24 @@ const prompts = [
 ];
 const promptByName = new Map(prompts.map((p) => [p.name, p]));
 
+// The owner in a git remote's address: https://HOST/OWNER/REPO(.git), ssh://git@HOST/OWNER/REPO or git@HOST:OWNER/REPO.
+export function ownerOfRemote(url) {
+  const m = /^(?:[a-z+]+:\/\/(?:[^@/]+@)?[^/]+(?::\d+)?\/|[^@:/]+@[^:/]+:)([^/]+)\/[^/]+?(?:\.git)?\/?$/i.exec(String(url || '').trim());
+  return m ? m[1] : null;
+}
+
+// Why the company's rules (config.js → policy) don't let the agent server start, or null when they do.
+export function agentRefusal(policy, remoteUrl) {
+  if (!policy.agentAccess) return 'This copy of Snowlog does not allow the agent server (config.js → policy.agentAccess).';
+  if (policy.allowedOwners.length) {
+    const owner = ownerOfRemote(remoteUrl);
+    if (!owner || !ownerAllowed(policy, owner)) {
+      return `This copy of Snowlog only opens repositories of: ${policy.allowedOwners.join(', ')} (config.js → policy.allowedOwners).`;
+    }
+  }
+  return null;
+}
+
 function parseArgs(argv) {
   const o = { dir: process.env.SNOWLOG_VAULT_DIR, remote: 'origin', branch: 'main' };
   for (let i = 0; i < argv.length; i++) {
@@ -274,8 +294,14 @@ export function createServer(session, write) {
 
 async function main() {
   const o = parseArgs(process.argv.slice(2));
+  const policy = policyOf(CONFIG);
   const repo = new GitDirRepo({ dir: o.dir, remote: o.remote, branch: o.branch });
-  const session = new Session({ repo, askPassphrase });
+  const refused = agentRefusal(policy, policy.allowedOwners.length ? await repo.remoteUrl().catch(() => null) : null);
+  if (refused) {
+    process.stderr.write(`${refused}\n`);
+    process.exit(1);
+  }
+  const session = new Session({ repo, askPassphrase, lockAfterMs: lockMinutes(policy, CONFIG.lockAfterMinutes) * 60000 });
   const handle = createServer(session, (m) => process.stdout.write(`${JSON.stringify(m)}\n`));
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   rl.on('line', (line) => {

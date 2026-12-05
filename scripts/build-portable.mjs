@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG } from '../public/js/config.js';
+import { policyOf } from '../public/js/policy.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PUB = join(ROOT, 'public');
@@ -26,6 +27,14 @@ const OUT = resolve(args.find((a) => a !== '--github') || join(ROOT, 'dist', NAM
 // Only GitHub's API, when the variant talks to GitHub.
 const CONNECT = GITHUB ? [...new Set([new URL(CONFIG.github.api).origin, new URL(CONFIG.github.graphql).origin])].join(' ') : "'none'";
 const read = (p) => readFileSync(join(PUB, p), 'utf8');
+
+// The company's rules can leave the portable files out (policy.portable), or the one without GitHub (it only keeps
+// notes on the computer, policy.localFolders). Nothing is built then, and it says so.
+const POLICY = policyOf(CONFIG);
+if (!POLICY.portable || (!GITHUB && !POLICY.localFolders)) {
+  console.log(`${NAME}: not built (config.js → policy: ${POLICY.portable ? 'localFolders' : 'portable'} is false).`);
+  process.exit(0);
+}
 
 // --- Bundle the ES modules into a single classic script (file:// does not allow modules) ---
 const IMPORT_RE = /^import\s+(?:\*\s+as\s+(\w+)|\{([^}]*)\})\s+from\s+'\.\/([\w-]+)\.js';\s*$/gm;

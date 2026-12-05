@@ -8,7 +8,7 @@ import * as C from './crypto.js';
 import * as Auth from './auth.js';
 import { GitHubRepo } from './github.js';
 import { Vault, baseName, parentPath, normalizePath, extOf, isAttachmentName } from './vault.js';
-import { render, inline, outline, wordCount, escapeHtml } from './markdown.js';
+import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
 import { planImport, formatBytes } from './import.js';
 import { exampleSpace } from './examples.js';
 import { LocalVault } from './localvault.js';
@@ -22,14 +22,19 @@ import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch, serializeScene as serializeSketch, mergeScenes as mergeSketch } from './sketch-scene.js';
 import { toSvgElement as sketchSvg } from './sketch-render.js';
+import { textToElements } from './sketch-textdiagram.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
 import { merge3 } from './merge.js';
 import { aiScope, AI_MODES } from './aiscope.js';
+import { policyOf, ownerAllowed, lockMinutes } from './policy.js';
+import * as M from './members.js';
+import * as Share from './shared.js';
 import { openKvDir, browserBackend } from './kvdir.js';
 import { buildGraph, localGraph, initLayout, step as graphStep } from './graph.js';
 import { parseNote, toggleTaskLine, linksTo, contentLines, TASK_LINE_RE } from './noteindex.js';
 import { relatedNotes, suggestedLinks, linkMention } from './related.js';
 import { captureNote, sharedFromHash } from './capture.js';
+import { propertyKind, applyProperties, validKey } from './properties.js';
 import { parseQuery, runQuery, renderResult } from './query.js';
 import { applyTemplate, dailyPath, isoDate, parseIsoDate, DAILY_TEMPLATE, starterSpace, workspaceSettings } from './templates.js';
 
@@ -79,7 +84,9 @@ const ICONS = {
   settings: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
   settings: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
   key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20 M17 17l2-2',
+  users: 'M9 11a3 3 0 1 0 0-6a3 3 0 1 0 0 6z M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6 M16 5a3 3 0 0 1 0 6 M18 14c2 .7 3 2.8 3 6',
   inbox: 'M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5',
+  close: 'M6 6l12 12 M18 6L6 18',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -119,6 +126,7 @@ const S = {
   repo: null,
   vault: null,
   vaultFile: null,
+  identity: null, // this device's identity in a shared vault (members.js)
   current: null,
   mode: 'edit',
   dirty: false,
@@ -135,6 +143,10 @@ const S = {
 // Settings in force: config.js as the base, the vault's own ("Settings" in the app) on top.
 const DEFAULTS = { ...(CONFIG.workspace || {}), lockAfterMinutes: CONFIG.lockAfterMinutes, backupReminderDays: CONFIG.backupReminderDays };
 const WS = { ...DEFAULTS };
+// The company's rules for this copy (policy.js): what it offers, whatever each vault's settings say.
+const POLICY = policyOf(CONFIG);
+const canExportPlain = () => !S.local && POLICY.backups === 'all';
+const canBackUp = () => POLICY.backups !== 'none';
 function applySettings() {
   for (const k of Object.keys(WS)) delete WS[k];
   Object.assign(WS, workspaceSettings(DEFAULTS, S.vault?.getSettings?.() || {}, S.vault?.index));
@@ -178,6 +190,13 @@ function errText(e) {
     zip_compressed: 'This .zip is compressed and cannot be read here. Unzip it and use “Import folder”.',
     bad_type: 'Only images (png, jpg, gif, webp, avif, bmp) and PDFs can be attached.',
     too_big: 'The attachment is too large (20 MB at most).',
+    not_member: 'You are not in this shared vault: your request is waiting for a member, or you were removed.',
+    bad_request: 'That request is not valid any more, or it changed after you compared it. Nothing was changed.',
+    already_shared: 'This vault is already shared.',
+    remove_self: 'You cannot remove yourself.',
+    remove_creator: 'The person who created the vault cannot be removed: their recovery code would still open it.',
+    not_creator: 'Only the person who created the shared vault has a recovery code.',
+    too_many_members: 'A shared vault has room for 100 members at most.',
   };
   if (map[m]) return tr(map[m]);
   if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') return tr('The browser did not give permission to use the folder.');
@@ -249,6 +268,11 @@ function showLogin(message) {
       repoInput.focus();
       return false;
     }
+    if (!ownerAllowed(POLICY, r.owner)) {
+      showError(err, trf('This copy of Snowlog only opens repositories of: {owners}.', { owners: POLICY.allowedOwners.join(', ') }));
+      repoInput.focus();
+      return false;
+    }
     CONFIG.notesRepo = Auth.chooseRepo(r);
     return true;
   };
@@ -272,9 +296,9 @@ function showLogin(message) {
     repoField,
     tokenForm,
     h('div', { class: 'lock-links' },
-      h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub')),
-      portable() ? null : h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version')),
-      portable() ? null : h('a', { class: 'link-btn', href: 'snowlog-portable-github.html', download: 'snowlog-portable-github.html' }, tr('Download the portable version for GitHub (for computers where nothing can be installed)'))),
+      POLICY.localFolders ? h('button', { class: 'link-btn', type: 'button', onclick: () => showLocalStart() }, tr('Use notes on this computer, without GitHub')) : null,
+      portable() || !POLICY.portable ? null : h('a', { class: 'link-btn', href: 'snowlog-portable.html', download: 'snowlog-portable.html' }, tr('Download the portable version')),
+      portable() || !POLICY.portable ? null : h('a', { class: 'link-btn', href: 'snowlog-portable-github.html', download: 'snowlog-portable-github.html' }, tr('Download the portable version for GitHub (for computers where nothing can be installed)'))),
     err,
   );
 }
@@ -352,6 +376,8 @@ async function canUseBrowser() {
 }
 
 async function showLocalStart(message) {
+  // The company's rules may leave out notes on the computer (policy.localFolders): GitHub only.
+  if (!POLICY.localFolders) return showLogin(message);
   const err = errorLine();
   if (message) showError(err, message);
   const remembered = canPickFolder() ? await recallHandle() : null;
@@ -495,7 +521,7 @@ function saveBackupState(st) {
 
 function backupReminder() {
   const days = Number(WS.backupReminderDays) || 0;
-  if (!days || !S.vault || !S.vault.notes().length) return;
+  if (!days || !canBackUp() || !S.vault || !S.vault.notes().length) return;
   const st = backupState();
   const now = Date.now();
   if (!st.since) saveBackupState({ ...st, since: now });
@@ -512,14 +538,16 @@ function backupReminder() {
 
 // Online: an encrypted .snowlog file (opens with the passphrase or the code). Local: a .zip with the .md files.
 async function backupNow() {
-  if (!S.vault) return;
+  if (!S.vault || !canBackUp()) return;
   if (S.local) return exportZip();
   await saveNow();
   setStatus('');
   $('st-sync').textContent = tr('Preparing the encrypted backup…');
   try {
     const files = await collectFiles();
-    const vaultFile = (await Vault.fetchVaultFile(S.repo).catch(() => null)) || S.vaultFile;
+    let vaultFile = (await Vault.fetchVaultFile(S.repo).catch(() => null)) || S.vaultFile;
+    // A shared vault opens with the members' identities: the backup carries them.
+    if (M.isShared(vaultFile)) vaultFile = { ...vaultFile, identities: await Share.readIdentities(S.repo) };
     download(await makeBackup(vaultFile, S.dek, files), `snowlog-backup-${isoDate(new Date())}.snowlog`, 'application/octet-stream');
     saveBackupState({ ...backupState(), last: Date.now() });
     notice(trf('Encrypted backup downloaded: {n} files. It opens with your passphrase or your recovery code.', { n: files.length }));
@@ -602,7 +630,7 @@ async function restoreBackup(file) {
 }
 
 async function exportZip() {
-  if (!S.vault) return;
+  if (!S.vault || (!S.local && !canExportPlain()) || !canBackUp()) return;
   if (!S.local) {
     const ok = await confirmModal(tr('Export unencrypted copy'),
       tr('The .zip will hold all your notes in plaintext. Keep it somewhere safe.'), tr('Export'), false);
@@ -763,9 +791,16 @@ function showUnlock(vaultFile, { fresh = false, message = '' } = {}) {
     const done = busy(btn, tr('Decrypting…'));
     try {
       const pass = p1.value;
-      const opened = await C.openVault(vaultFile, pass);
+      const opened = await openVaultWith(vaultFile, pass, { allowWaiting: true });
+      // The passphrase opens a request nobody accepted yet (or someone removed).
+      if (opened.waiting) {
+        p1.value = '';
+        rememberIdentity(opened.waiting);
+        return showWaiting(vaultFile, opened.waiting);
+      }
       if (opened.epoch < Auth.knownEpoch()) throw new Error('rolled_back');
       S.dek = opened.dek;
+      if (opened.identity) rememberIdentity(opened.identity);
       Auth.rememberEpoch(opened.epoch);
       p1.value = '';
       S.vaultFile = vaultFile;
@@ -782,6 +817,7 @@ function showUnlock(vaultFile, { fresh = false, message = '' } = {}) {
     form,
     h('div', { class: 'lock-links' },
       h('button', { class: 'link-btn', type: 'button', onclick: () => showRecover(vaultFile, fresh) }, tr('I forgot the passphrase')),
+      M.isShared(vaultFile) && S.repo ? h('button', { class: 'link-btn', type: 'button', onclick: () => showJoin(vaultFile) }, tr('I am new here: ask to join this shared vault')) : null,
       h('button', { class: 'link-btn', type: 'button', onclick: () => forgetAndLogin() }, tr('Use another account or forget this device'))),
   );
 }
@@ -808,10 +844,10 @@ async function afterUnlock(fresh, pass = null) {
         // A lower epoch than this device has opened (or the same one with a different key) is a rollback: it is
         // not used, and the notes stay with the key this device trusts.
         let use = true;
-        if (pass && JSON.stringify(remote.keys.passphrase) !== JSON.stringify(S.vaultFile.keys.passphrase)) {
+        if (pass && slotOf(remote) !== slotOf(S.vaultFile)) {
           let opened = null;
           try {
-            opened = await C.openVault(remote, pass);
+            opened = await openVaultWith(remote, pass);
           } catch (e) {
             if (e.message === 'bad_vault') {
               use = false;
@@ -819,7 +855,7 @@ async function afterUnlock(fresh, pass = null) {
             } else {
               S.dek = null;
               Auth.cacheVault(remote);
-              return showUnlock(remote, { message: tr('The passphrase was changed on another device: use the new one.') });
+              return showUnlock(remote, { message: e.message === 'not_member' ? errText(e) : tr('The passphrase was changed on another device: use the new one.') });
             }
           }
           if (opened) {
@@ -830,6 +866,7 @@ async function afterUnlock(fresh, pass = null) {
             } else {
               S.dek = opened.dek;
               Auth.rememberEpoch(opened.epoch);
+              if (opened.identity) rememberIdentity(opened.identity);
             }
           }
         }
@@ -847,9 +884,11 @@ async function afterUnlock(fresh, pass = null) {
   await S.vault.loadIndex();
   enterApp();
   if (S.vault.outbox.size && !S.vault.offline) trySync();
+  if (M.isShared(S.vaultFile)) waitingRequestsNotice();
 }
 
 function showRecover(vaultFile, fresh) {
+  if (M.isShared(vaultFile)) return showRecoverShared(vaultFile, fresh);
   const err = errorLine();
   const code = h('input', { class: 'input', id: 'rc', autocomplete: 'off', spellcheck: 'false', placeholder: tr('XXXXX-XXXXX-XXXXX-XXXXX-XXXXX') });
   const [f1, p1] = passField('n1', tr('New passphrase (at least 12 characters)'), 'new-password');
@@ -891,6 +930,300 @@ function showRecover(vaultFile, fresh) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Shared vaults (P14, ADR 0012)
+
+// The slot this device opens vault.json with: its member slot in a shared vault, the passphrase slot otherwise.
+function slotOf(vf) {
+  if (!M.isShared(vf)) return JSON.stringify(vf?.keys?.passphrase ?? null);
+  const id = (S.identity || Auth.identity())?.id;
+  return JSON.stringify(id && Object.hasOwn(vf.members, id) ? vf.members[id] : null);
+}
+
+// Opens vault.json with the passphrase: { dek, epoch, identity } (identity only in a shared vault).
+// With allowWaiting, an identity that opens but has no slot comes back as { waiting }; otherwise it is not_member.
+async function openVaultWith(vaultFile, pass, { allowWaiting = false } = {}) {
+  if (!M.isShared(vaultFile)) return { ...(await C.openVault(vaultFile, pass)), identity: null };
+  const identities = S.repo ? await Share.readIdentities(S.repo).catch(() => []) : [];
+  return Share.openShared(vaultFile, pass, { remembered: Auth.identity(), identities, allowWaiting });
+}
+
+function rememberIdentity(identity) {
+  S.identity = identity || null;
+  if (identity) Auth.saveIdentity(identity);
+}
+
+function showJoin(vaultFile) {
+  const err = errorLine();
+  const name = h('input', { class: 'input', id: 'jn', autocomplete: 'name', required: true, maxlength: String(M.MAX_NAME) });
+  const [f1, p1] = passField('j1', tr('Your own passphrase (at least 12 characters)'), 'new-password');
+  const [f2, p2] = passField('j2', tr('Repeat the passphrase'), 'new-password');
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, tr('Ask to join'));
+  const form = h('form', {}, h('div', { class: 'field' }, h('label', { for: 'jn' }, tr('Your name, as your colleagues know you')), name), f1, f2, btn, err);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!name.value.trim()) return showError(err, tr('Write your name.'));
+    if (p1.value.length < 12) return showError(err, tr('Use at least 12 characters. A phrase of several words is best.'));
+    if (p1.value !== p2.value) return showError(err, tr('The two passphrases do not match.'));
+    const done = busy(btn, tr('Encrypting…'));
+    try {
+      const res = await Share.requestToJoin(S.repo, p1.value, name.value, { iterations: CONFIG.kdfIterations });
+      p1.value = '';
+      p2.value = '';
+      rememberIdentity(res.identity);
+      showWaiting(vaultFile, res.identity);
+    } catch (e) {
+      done();
+      showError(err, e);
+    }
+  });
+  lockScreen(
+    h('h1', {}, tr('Ask to join this shared vault')),
+    h('p', {}, tr('You choose your own passphrase: nobody else knows it. Your request holds only a public key, so writing it gives nothing away. A member compares a short code with you and lets you in.')),
+    form,
+    h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showUnlock(vaultFile, { fresh: true }) }, tr('Back'))),
+  );
+}
+
+async function showWaiting(vaultFile, identity) {
+  const code = await M.fingerprintOf(identity.pub).catch(() => '');
+  const err = errorLine();
+  const check = h('button', { class: 'btn primary', type: 'button' }, S.repo ? tr('Check again') : tr('Sign in to GitHub to check'));
+  check.addEventListener('click', async () => {
+    if (!S.repo) return showLogin();
+    const done = busy(check, tr('Checking…'));
+    try {
+      await S.repo.fetchHead();
+      const vf = await Vault.fetchVaultFile(S.repo);
+      done();
+      if (vf && M.isShared(vf) && Object.hasOwn(vf.members, identity.id)) {
+        notice(tr('You are in: unlock with your passphrase.'));
+        return showUnlock(vf, { fresh: true });
+      }
+      showError(err, tr('Not yet: no member has let you in.'));
+    } catch (e) {
+      done();
+      showError(err, e);
+    }
+  });
+  lockScreen(
+    h('h1', {}, tr('Waiting for a member')),
+    h('p', {}, tr('A member of this shared vault has to let you in. Tell them this code; they see it next to your request and must check that it is exactly the same:')),
+    h('div', { class: 'recovery-code', 'aria-label': tr('Your code') }, code),
+    check, err,
+    h('div', { class: 'lock-links' },
+      h('button', { class: 'link-btn', type: 'button', onclick: () => showUnlock(vaultFile, { fresh: !!S.repo }) }, tr('Back')),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => forgetAndLogin() }, tr('Use another account or forget this device'))),
+  );
+}
+
+// In a shared vault only the creator has a recovery code: it gives them a new key pair with a new passphrase.
+function showRecoverShared(vaultFile, fresh) {
+  const back = h('div', { class: 'lock-links' }, h('button', { class: 'link-btn', type: 'button', onclick: () => showUnlock(vaultFile, { fresh }) }, tr('Back')));
+  const intro = h('p', {}, tr('In a shared vault only the person who created it has a recovery code. If you joined later, ask to join again with a new passphrase, and ask a member to remove your old entry.'));
+  if (!S.repo) {
+    lockScreen(h('h1', {}, tr('Recover access')), intro,
+      h('p', {}, tr('To use the recovery code of a shared vault, sign in to GitHub first.')),
+      h('button', { class: 'btn primary', type: 'button', onclick: () => showLogin() }, tr('Sign in to GitHub')), back);
+    return;
+  }
+  const err = errorLine();
+  const code = h('input', { class: 'input', id: 'rc', autocomplete: 'off', spellcheck: 'false', placeholder: tr('XXXXX-XXXXX-XXXXX-XXXXX-XXXXX') });
+  const [f1, p1] = passField('n1', tr('New passphrase (at least 12 characters)'), 'new-password');
+  const [f2, p2] = passField('n2', tr('Repeat the new passphrase'), 'new-password');
+  const btn = h('button', { class: 'btn primary', type: 'submit' }, tr('Change the passphrase and enter'));
+  const form = h('form', {}, h('div', { class: 'field' }, h('label', { for: 'rc' }, tr('Recovery code')), code), f1, f2, btn, err);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (p1.value.length < 12) return showError(err, tr('Use at least 12 characters.'));
+    if (p1.value !== p2.value) return showError(err, tr('The two passphrases do not match.'));
+    const done = busy(btn, tr('Recovering…'));
+    try {
+      const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
+      p1.value = '';
+      p2.value = '';
+      Auth.rememberEpoch(res.epoch);
+      S.vault = res.vault;
+      S.dek = res.vault.dek;
+      S.vaultFile = res.vaultFile;
+      Auth.cacheVault(res.vaultFile);
+      rememberIdentity(res.identity);
+      await Auth.saveCred(S.dek, S.cred);
+      notice(tr('Passphrase changed.'));
+      enterApp();
+    } catch (e) {
+      S.dek = null;
+      done();
+      showError(err, e);
+    }
+  });
+  lockScreen(h('h1', {}, tr('Recover access')), intro, form, back);
+}
+
+// After unlocking: a reminder if someone is waiting to join.
+async function waitingRequestsNotice() {
+  try {
+    const n = (await Share.listRequests(S.repo, S.vaultFile)).length;
+    if (!n) return;
+    const el = h('div', { class: 'notice' },
+      trn(n, 'Someone asks to join the shared vault. ', '{n} people ask to join the shared vault. '),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => { el.remove(); sharedModal(); } }, tr('See')));
+    $('notices').append(el);
+    setTimeout(() => el.remove(), 30000);
+  } catch { /* offline: next time */ }
+}
+
+async function sharedModal() {
+  if (S.local || !S.vault || !S.repo) return;
+  let vf;
+  try {
+    await S.repo.fetchHead();
+    vf = await Vault.fetchVaultFile(S.repo);
+  } catch (e) {
+    notice(errText(e), 'error');
+    return;
+  }
+  if (!vf) return;
+  if (!M.isShared(vf)) {
+    await shareVaultModal();
+    return;
+  }
+  let listed;
+  let requests;
+  try {
+    await S.vault.loadIndex();
+    listed = await Share.listMembers(S.vault, vf, S.identity?.id);
+    requests = await Share.listRequests(S.repo, vf);
+  } catch (e) {
+    if (e?.message === 'key_changed') keyChanged();
+    else notice(errText(e), 'error');
+    return;
+  }
+  const { members, unknown } = listed;
+  const mine = members.find((m) => m.me);
+  const nameOf = (id) => members.find((m) => m.id === id)?.name || '?';
+  const action = await modal((close) => {
+    const reqRows = requests.map((r) => h('li', { class: 'member-row' },
+      h('div', { class: 'member-main' },
+        h('strong', {}, r.name), r.github ? h('span', { class: 'member-meta' }, ` @${r.github}`) : null,
+        h('div', { class: 'member-meta' }, trf('Asked on {date}', { date: r.date.slice(0, 10) })),
+        h('div', { class: 'fingerprint' }, r.fingerprint)),
+      h('div', { class: 'member-actions' },
+        h('button', { class: 'btn primary small', type: 'button', onclick: () => close({ kind: 'accept', req: r }) }, tr('Let in…')),
+        h('button', { class: 'btn small', type: 'button', onclick: () => close({ kind: 'refuse', req: r }) }, tr('Refuse')))));
+    const memberRows = members.map((m) => h('li', { class: 'member-row' },
+      h('div', { class: 'member-main' },
+        h('strong', {}, m.recovery ? tr('Recovery code (the creator\'s)') : m.name),
+        m.github ? h('span', { class: 'member-meta' }, ` @${m.github}`) : null,
+        m.me ? h('span', { class: 'member-tag' }, tr('you')) : null,
+        m.creator ? h('span', { class: 'member-tag' }, tr('created the vault')) : null,
+        m.added ? h('div', { class: 'member-meta' }, trf('Added by {name} on {date}', { name: nameOf(m.addedBy), date: String(m.added).slice(0, 10) })) : null,
+        h('div', { class: 'fingerprint' }, m.fingerprint)),
+      !m.me && !m.creator && !m.recovery
+        ? h('div', { class: 'member-actions' }, h('button', { class: 'btn danger small', type: 'button', onclick: () => close({ kind: 'remove', member: m }) }, tr('Remove…')))
+        : null));
+    return h('div', { class: 'modal settings', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Shared vault') },
+      h('h2', {}, tr('Shared vault')),
+      mine ? h('p', {}, tr('Your code (a colleague compares theirs with what you see next to their request):'), h('span', { class: 'fingerprint' }, ` ${mine.fingerprint}`)) : null,
+      h('h3', {}, trf('Requests to join ({n})', { n: requests.length })),
+      requests.length ? h('ul', { class: 'member-list' }, ...reqRows) : h('p', { class: 'field-hint' }, tr('No one is waiting.')),
+      h('h3', {}, trf('Members ({n})', { n: members.filter((m) => !m.recovery).length })),
+      h('ul', { class: 'member-list' }, ...memberRows),
+      unknown.length ? h('p', { class: 'error-text' }, trn(unknown.length, 'There is a key in vault.json that no member added: it gets nothing, and it is left out at the next key change.', 'There are {n} keys in vault.json that no member added: they get nothing, and they are left out at the next key change.')) : null,
+      h('p', { class: 'field-hint' }, tr('Everyone in the vault can let people in and remove them. Who can read and write the repository is decided on GitHub.')),
+      h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close'))));
+  });
+  if (!action) return;
+  if (action.kind === 'accept') await acceptRequestModal(action.req);
+  else if (action.kind === 'remove') await removeMemberModal(action.member);
+  else if (action.kind === 'refuse') {
+    if (!await confirmModal(trf('Refuse the request of {name}?', { name: action.req.name }), tr('Their request is deleted. They can ask again.'), tr('Refuse'))) return sharedModal();
+    try {
+      await Share.refuseRequest(S.vault, action.req.id);
+      notice(tr('Request refused.'));
+    } catch (e) {
+      notice(errText(e), 'error');
+    }
+  }
+  return sharedModal();
+}
+
+async function shareVaultModal() {
+  let personal = false;
+  try {
+    personal = (await S.repo.check())?.owner?.type === 'User';
+  } catch { /* the warning is only a hint */ }
+  const nameInput = h('input', { class: 'input', id: 'sh-name', autocomplete: 'name', maxlength: String(M.MAX_NAME) });
+  const [pf, passInput] = passField('sh-pass', tr('Your passphrase'));
+  const fields = [
+    personal ? [h('p', { class: 'error-text' }, tr('This repository belongs to a personal account. Colleagues usually can\'t reach it with their own tokens: move it to your organization on GitHub first.')), null] : null,
+    [h('div', { class: 'field' }, h('label', { for: 'sh-name' }, tr('Your name, as your colleagues know you')), nameInput), nameInput],
+    [pf, passInput],
+  ].filter(Boolean).map(([node, input]) => [node, input || { value: '' }]);
+  const res = await keyChangeForm(tr('Share this vault'),
+    tr('Colleagues open this repository in Snowlog and ask to join with their own passphrase; a member lets each one in after comparing a short code. Removing someone encrypts everything again with a new key. Your recovery code changes: you will see the new one next. Everyone needs this version of Snowlog or a later one.'),
+    fields, tr('Share'),
+    async () => {
+      if (!nameInput.value.trim()) throw new Error(tr('Write your name.'));
+      return Share.shareVault(S.vault, passInput.value, { name: nameInput.value, github: await S.repo.whoami(), iterations: CONFIG.kdfIterations });
+    });
+  if (!res) return;
+  S.vaultFile = res.vaultFile;
+  Auth.cacheVault(res.vaultFile);
+  rememberIdentity(res.identity);
+  await keepVaultFile(res.vaultFile);
+  await showNewRecoveryCode(res.recoveryCode);
+  notice(tr('The vault is shared. Colleagues open the repository in Snowlog and ask to join.'));
+}
+
+async function acceptRequestModal(req) {
+  const same = h('input', { type: 'checkbox', id: 'fp-same' });
+  const ok = await keyChangeForm(trf('Let {name} in', { name: req.name }),
+    trf('Ask {name} for the code their screen shows, in person or by phone or video (not by a message someone else could change). Let them in only if it is exactly this one:', { name: req.name }),
+    [
+      [h('div', { class: 'recovery-code' }, req.fingerprint), { value: '' }],
+      [h('label', { class: 'check', for: 'fp-same' }, same, tr('The code is exactly the same')), { value: '' }],
+      passField('ac-pass', tr('Your passphrase')),
+    ],
+    tr('Let in'),
+    async ([, , pass]) => {
+      if (!same.checked) throw new Error(tr('Compare the code first, and tick the box if it is the same.'));
+      await Share.acceptRequest(S.vault, req, pass, { remembered: S.identity });
+      return true;
+    });
+  if (ok) notice(trf('{name} is in the vault now.', { name: req.name }));
+}
+
+async function removeMemberModal(m) {
+  const res = await keyChangeForm(trf('Remove {name}', { name: m.name }),
+    trf('Everything is encrypted again with a new key, in a single step, and every other member receives it. What {name} read before stays with them; what is written from now on they can\'t read. Do not use Snowlog on another device meanwhile.', { name: m.name }),
+    [passField('rm-pass', tr('Your passphrase'))],
+    tr('Remove and re-encrypt'),
+    async ([pass]) => {
+      await saveNow();
+      const st = $('st-sync');
+      try {
+        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
+      } finally {
+        st.textContent = '';
+      }
+    });
+  if (!res) return;
+  await afterSharedRotate(res);
+  await modal((close) => h('div', { class: 'modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': trf('{name} was removed', { name: m.name }) },
+    h('h2', {}, trf('{name} was removed', { name: m.name })),
+    h('p', {}, tr('Now take away their access to the repository on GitHub too (the repository\'s collaborators or your organization\'s teams). Without the new key they can\'t read what is written next, but with write access they could still delete or spoil files.')),
+    h('div', { class: 'modal-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: () => close(true) }, tr('Done')))));
+}
+
+async function afterSharedRotate(res) {
+  S.dek = S.vault.dek;
+  await keepVaultFile(res.vaultFile);
+  await Auth.saveCred(S.dek, S.cred);
+  await saveExpanded();
+  if (res.dropped.length) notice(trn(res.dropped.length, 'A key that no member added was left out.', '{n} keys that no member added were left out.'), 'error');
+}
+
 async function forgetAndLogin() {
   const ok = await confirmModal(tr('Forget this device?'), tr('The session and the local encrypted copy are deleted. Your notes on GitHub are not touched.'), tr('Forget'));
   if (!ok) return;
@@ -908,6 +1241,7 @@ function wipe() {
   S.dek = null;
   S.repo = null;
   S.vault = null;
+  S.identity = null;
   S.current = null;
   S.dirty = false;
   $('editor').value = '';
@@ -941,6 +1275,9 @@ function wipe() {
   $('related').replaceChildren();
   $('suggested').replaceChildren();
   $('calendar').replaceChildren();
+  $('tabs').replaceChildren();
+  closeSide();
+  S.tabs = null;
   S.shared = null;
   S.notesIdx.clear();
   S.drawText.clear();
@@ -1015,7 +1352,7 @@ function trackActivity() {
   const mark = () => { S.lastActivity = Date.now(); };
   for (const ev of ['keydown', 'pointerdown', 'wheel', 'touchstart']) addEventListener(ev, mark, { passive: true });
   setInterval(() => {
-    if (S.vault && !S.local && Date.now() - S.lastActivity > (Number(WS.lockAfterMinutes) || 10) * 60000) lock();
+    if (S.vault && !S.local && Date.now() - S.lastActivity > lockMinutes(POLICY, WS.lockAfterMinutes) * 60000) lock();
   }, 15000);
 }
 
@@ -1153,6 +1490,7 @@ const collator = new Intl.Collator(LANG, { numeric: true, sensitivity: 'base' })
 function renderTree() {
   const tree = $('tree');
   if (!S.vault) return;
+  renderTabs();
   const frag = document.createDocumentFragment();
   const walk = (node, depth, parent) => {
     const folders = [...node.folders.values()].sort((a, b) => collator.compare(baseName(a.path), baseName(b.path)));
@@ -1661,6 +1999,7 @@ async function openNote(id, { focusTitle = false } = {}) {
   await closeDrawing();
   closeMobilePanels();
   S.current = id;
+  addTab(id);
   try { localStorage.setItem('snowlog.last', id); } catch { /* no storage */ }
   expandTo(S.vault.index.notes[id].path);
   renderTree();
@@ -1724,6 +2063,8 @@ function setMode(mode) {
     applyCssClasses(view, text);
     enableOwnTasks(view, text);
     fillEmbeds(view);
+    makeSortable(view);
+    renderTextDiagrams(view);
     runQueries();
   }
   finishMode(reading);
@@ -1881,6 +2222,16 @@ function editorKeydown(ev) {
     }
   }
   if (ev.isComposing || ev.altKey) return;
+  // Tab indents here, so the keyboard needs another way out (WCAG 2.1.2): Esc, then Tab moves the focus on as usual.
+  if (ev.key === 'Escape' && !mod) {
+    S.tabOut = true;
+    return;
+  }
+  if (ev.key === 'Tab' && S.tabOut) {
+    S.tabOut = false;
+    return;
+  }
+  if (ev.key !== 'Shift') S.tabOut = false;
   const { value, selectionStart: s, selectionEnd: e } = ed;
   let edit = null;
   if (ev.key === 'Enter' && !mod && !ev.shiftKey) edit = Ed.continueList(value, s, e);
@@ -2099,6 +2450,10 @@ function saveNow() {
       updatePlace();
       syncIndex();
       renderCalendar();
+      // Backlinks, related notes and suggested links follow what was just saved; so does the second pane.
+      if (S.current === id) refreshBacklinks();
+      if (S.side === id) renderSide();
+      renderTabs();
     })
     .catch((e) => {
       if (S.current === id) {
@@ -2128,10 +2483,41 @@ async function commitTitle() {
   if (!ok) $('title').value = baseName(S.vault.index.notes[id].path);
 }
 
-async function openByTitle(title) {
-  const hit = S.vault.findByTitle(title);
-  if (hit) return openNote(hit.id);
-  return newNoteAt(title);
+// "Note#Heading" or "Note#^block" → { title, anchor }; "#Heading" alone is the open note.
+function splitTarget(target) {
+  const i = target.indexOf('#');
+  return i < 0 ? { title: target.trim(), anchor: '' } : { title: target.slice(0, i).trim(), anchor: target.slice(i + 1).trim() };
+}
+
+async function openByTitle(target) {
+  const { title, anchor } = splitTarget(target);
+  const hit = title ? S.vault.findByTitle(title) : S.vault.index.notes[S.current] && { id: S.current };
+  if (!hit) return title ? newNoteAt(title) : undefined;
+  if (hit.id !== S.current) await openNote(hit.id);
+  if (anchor) scrollToAnchor(anchor);
+  return undefined;
+}
+
+// Scrolls the open note to a heading ("Section") or a block ("^id"), in reading or in editing.
+function scrollToAnchor(anchor) {
+  const text = $('editor').value;
+  const block = anchor.startsWith('^') ? anchor.slice(1) : null;
+  const heads = outline(text);
+  const index = block ? -1 : heads.findIndex((hd) => fold(hd.text.trim()) === fold(anchor));
+  if (S.mode === 'read') {
+    const el = block
+      ? [...$('reading').querySelectorAll('.block-id')].find((b) => b.dataset.block === block)?.closest('p, li, h1, h2, h3, h4, h5, h6')
+      : $('reading').querySelectorAll('h1,h2,h3,h4,h5,h6')[index];
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1600);
+    return;
+  }
+  if (block) {
+    const line = text.split('\n').findIndex((l) => l.trimEnd().endsWith(` ^${block}`));
+    if (line >= 0) jumpTo({ line }, -1);
+  } else if (index >= 0) jumpTo(heads[index], index);
 }
 
 // --- Rich reading: cssclasses, tickable tasks and queries ---
@@ -2154,7 +2540,7 @@ function enableOwnTasks(view, text) {
     box.disabled = false;
     box.classList.add('task-checkbox');
     box.dataset.line = String(lines[i].line);
-    box.setAttribute('aria-label', 'Toggle task');
+    box.setAttribute('aria-label', tr('Toggle task'));
   });
 }
 
@@ -2183,7 +2569,8 @@ function renderQueryBoxes(view) {
   for (const box of view.querySelectorAll('div.query')) {
     try {
       const res = runQuery(parseQuery(box.dataset.source), indexedNotes(), { exclude });
-      box.innerHTML = trusted(renderResult(res));
+      box.innerHTML = trusted(renderResult(res, { note: tr('Note'), noTasks: tr('No tasks.'), noResults: tr('No results.'), toggle: tr('Toggle task') }));
+      makeSortable(box);
     } catch (e) {
       box.replaceChildren(h('p', { class: 'query-error' }, trf('Query: {error}', { error: e.message })));
     }
@@ -2286,6 +2673,118 @@ async function linkSuggested(n) {
   syncIndex();
   if (S.mode === 'read') setMode('read');
   refreshBacklinks();
+}
+
+// --- Diagrams from text: a ```diagram block (an indented list, "A -> B" lines or a Mermaid flowchart), or a
+// ```mermaid flowchart, drawn by the sketch engine in the browser (sketch-textdiagram.js), offline. Anything it
+// can't read stays as code. ---
+function renderTextDiagrams(view) {
+  for (const code of view.querySelectorAll('pre > code.language-diagram, pre > code.language-mermaid')) {
+    const src = code.textContent;
+    const first = src.split('\n').find((l) => l.trim() && !l.trim().startsWith('%%')) || '';
+    if (code.classList.contains('language-mermaid') && !/^\s*(graph|flowchart)\b/i.test(first)) continue;
+    let out = null;
+    try { out = textToElements(src); } catch { out = null; }
+    if (!out?.elements.length) continue;
+    const pre = code.parentElement;
+    const svg = sketchSvg(document, { ...emptySketch(), elements: out.elements }, { maxWidth: 720 });
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', trf('Diagram: {n} boxes and {m} arrows', { n: out.nodes, m: out.edges }));
+    const source = h('details', { class: 'text-diagram-src' }, h('summary', {}, tr('Source')));
+    pre.before(h('figure', { class: 'text-diagram' }, svg, source));
+    source.append(pre);
+  }
+}
+
+// --- Sortable tables: a click on a column's header sorts by it (again: the other way) ---
+const sortCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+function makeSortable(view) {
+  for (const table of view.querySelectorAll('table')) {
+    const body = table.tBodies[0];
+    if (!body || body.rows.length < 2 || table.dataset.sortable) continue;
+    table.dataset.sortable = '1';
+    [...(table.tHead?.rows[0]?.cells || [])].forEach((th, col) => {
+      const btn = h('button', { class: 'th-sort', type: 'button', title: tr('Sort by this column') });
+      btn.append(...th.childNodes);
+      th.replaceChildren(btn);
+      btn.addEventListener('click', () => {
+        const dir = th.getAttribute('aria-sort') === 'ascending' ? -1 : 1;
+        for (const other of table.tHead.rows[0].cells) other.removeAttribute('aria-sort');
+        th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+        const key = (row) => (row.cells[col]?.textContent || '').trim();
+        // Empty cells always go last.
+        const rows = [...body.rows].sort((a, b) => (!key(a) - !key(b)) || dir * sortCollator.compare(key(a), key(b)));
+        body.append(...rows);
+      });
+    });
+  }
+}
+
+// --- Properties editor: the note's front matter as a form (properties.js writes it back) ---
+async function propertiesModal() {
+  if (!S.current || K.isBoard($('editor').value)) return;
+  const before = parseFrontmatter($('editor').value).data || {};
+  const KINDS = [['text', 'Text'], ['list', 'List'], ['number', 'Number'], ['checkbox', 'Checkbox'], ['date', 'Date']];
+  const result = await modal((close) => {
+    const list = h('div', { class: 'props-rows' });
+    const err = errorLine();
+    const addRow = (key = '', value = '', kind = 'text') => {
+      const keyIn = h('input', { class: 'input prop-key', value: key, 'aria-label': tr('Name'), placeholder: tr('Name'), autocomplete: 'off', spellcheck: 'false' });
+      const kindSel = h('select', { class: 'input prop-kind', 'aria-label': tr('Type') },
+        ...KINDS.map(([k, l]) => h('option', { value: k, selected: k === kind }, tr(l))));
+      const cell = h('span', { class: 'prop-value' });
+      let valueIn;
+      const draw = (v) => {
+        const k = kindSel.value;
+        if (k === 'checkbox') valueIn = h('input', { type: 'checkbox', checked: v === true || v === 'true', 'aria-label': tr('Value') });
+        else valueIn = h('input', {
+          class: 'input', 'aria-label': tr('Value'), type: k === 'date' ? 'date' : 'text', inputmode: k === 'number' ? 'decimal' : null,
+          value: Array.isArray(v) ? v.join(', ') : (v == null || typeof v === 'boolean' ? '' : String(v)),
+          placeholder: k === 'list' ? tr('a, b, c') : '',
+        });
+        cell.replaceChildren(valueIn);
+      };
+      draw(value);
+      kindSel.addEventListener('change', () => draw(valueIn.type === 'checkbox' ? valueIn.checked : valueIn.value));
+      const row = h('div', { class: 'prop-row' }, keyIn, kindSel, cell,
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': tr('Remove'), html: icon('trash'), onclick: () => row.remove() }));
+      row.read = () => ({ key: keyIn.value.trim(), kind: kindSel.value, value: valueIn.type === 'checkbox' ? valueIn.checked : valueIn.value });
+      list.append(row);
+      return keyIn;
+    };
+    for (const [k, v] of Object.entries(before)) addRow(k, v, propertyKind(v));
+    if (!Object.keys(before).length) addRow();
+    const form = h('form', { class: 'modal props-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Properties') },
+      h('h2', {}, tr('Properties')),
+      list,
+      h('button', { class: 'btn', type: 'button', onclick: () => addRow().focus() }, tr('Add a property')),
+      err,
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Cancel')),
+        h('button', { class: 'btn primary', type: 'submit' }, tr('Save'))));
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const rows = [...list.children].map((r) => r.read()).filter((r) => r.key);
+      const bad = rows.find((r) => !validKey(r.key));
+      if (bad) return showError(err, trf('“{name}”: names use letters, digits, spaces, - and _.', { name: bad.key }));
+      const seen = new Set();
+      const twice = rows.find((r) => seen.size === seen.add(r.key.toLowerCase()).size);
+      if (twice) return showError(err, trf('“{name}” is there twice.', { name: twice.key }));
+      close(rows);
+      return undefined;
+    });
+    return form;
+  });
+  if (!result || !S.current) return;
+  const text = applyProperties($('editor').value, before, result);
+  if (text === $('editor').value) return;
+  $('editor').value = text;
+  autosize();
+  S.dirty = true;
+  await saveNow();
+  syncIndex();
+  if (S.mode === 'read') setMode('read');
+  else refreshSide();
 }
 
 // --- Quick capture: a new note in the inbox folder, to sort later ---
@@ -2954,6 +3453,10 @@ function commands() {
     ['capture', tr('Quick capture'), 'Ctrl+Shift+Space', () => captureModal()],
     ['help', tr('Help and keyboard shortcuts'), '?', () => helpModal()],
     cur && ['graph-local', tr('Graph of this note'), '', () => graphView(cur)],
+    cur && ['properties', tr('Edit properties'), '', () => propertiesModal()],
+    cur && ['side', tr('Open this note in the second pane'), '', () => openInSide(cur, { byId: true })],
+    S.side && ['side-close', tr('Close the second pane'), '', () => closeSide()],
+    cur && ['tab-close', tr('Close this tab'), '', () => closeTab(cur)],
     ['board', tr('New Kanban board'), '', () => newBoard()],
     ['drawing', tr('New drawing'), '', () => newDrawing()],
     ...Object.keys(SKETCH_TEMPLATES).map((t) => ['drawing', trf('New drawing from a template: {name}', { name: sketchTemplate(t, LANG).name }), '', () => newDrawing({ template: t })]),
@@ -2971,10 +3474,11 @@ function commands() {
     ['setup', tr('Set up my space'), '', () => setupSpace()],
     ['examples', tr('Load examples'), '', () => loadExamples()],
     ['import', tr('Import a Markdown folder'), '', () => ACTIONS.import()],
-    ['backup', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), '', () => backupNow()],
+    canBackUp() && ['backup', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), '', () => backupNow()],
     ['restore', tr('Import a backup (.snowlog or .zip)'), '', () => $('backup-input').click()],
-    !S.local && ['export', tr('Export unencrypted (.zip)'), '', () => exportZip()],
+    canExportPlain() && ['export', tr('Export unencrypted (.zip)'), '', () => exportZip()],
     !S.local && ['security', tr('Passphrase and recovery'), '', () => securityModal()],
+    !S.local && ['shared', tr('Shared vault'), '', () => sharedModal()],
     !S.local && ['key', tr('Change the GitHub token'), '', () => changeToken()],
     !S.local && ['history', tr('Changes by assistants'), '', () => assistantChangesModal()],
     ['lock', S.local ? tr('Close folder') : tr('Lock'), '', () => lock()],
@@ -3005,7 +3509,7 @@ const HELP_KEYS = [
   ]],
   ['Writing', [
     ['Bold', ['Ctrl', 'B']], ['Italic', ['Ctrl', 'I']], ['Link', ['Ctrl', 'K']], ['Tick or untick a task', ['Ctrl', 'Enter']],
-    ['Continue a list', ['Enter']], ['Indent or outdent', ['Tab'], ['Shift', 'Tab']], ['Pick a suggestion ([[ or #)', ['Enter'], ['Tab']],
+    ['Continue a list', ['Enter']], ['Indent or outdent', ['Tab'], ['Shift', 'Tab']], ['Leave the editor (press Esc first)', ['Tab']], ['Pick a suggestion ([[ or #)', ['Enter'], ['Tab']],
   ]],
   ['Lists and dialogs', [['Move through results', ['↑'], ['↓']], ['Open the selected one', ['Enter']], ['Close', ['Esc']]]],
 ];
@@ -3082,7 +3586,7 @@ function setupHoverPreview() {
     if (!link || !S.vault || link.closest('#hover-preview')) return;
     clearTimeout(previewTimer);
     previewTimer = setTimeout(async () => {
-      const note = S.vault?.findByTitle(link.dataset.target || '');
+      const note = S.vault?.findByTitle(splitTarget(link.dataset.target || '').title);
       if (!note || !link.isConnected) return;
       let text;
       try { text = await S.vault.read(note.id); } catch { return; }
@@ -3106,6 +3610,7 @@ function setupHoverPreview() {
     setTimeout(() => { if (!box.matches(':hover')) hidePreview(); }, 150);
   });
   box.addEventListener('mouseleave', hidePreview);
+  addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('hover-preview').hidden) hidePreview(); });
   addEventListener('scroll', hidePreview, true);
 }
 
@@ -3135,7 +3640,7 @@ async function settingsModal() {
     const [fTpls, iTpls] = text('st-tpls', 'Templates folder', cur.templatesFolder, 'dl-folders', 'What is here does not show up in queries.');
     const [fAtt, iAtt] = text('st-att', 'Attachments folder', cur.attachmentsFolder, 'dl-folders');
     const openDaily = h('input', { type: 'checkbox', id: 'st-open', checked: !!cur.openDailyOnStart });
-    const [fLock, iLock] = num('st-lock', 'Lock after this many minutes unused', cur.lockAfterMinutes, 1, 240);
+    const [fLock, iLock] = num('st-lock', 'Lock after this many minutes unused', lockMinutes(POLICY, cur.lockAfterMinutes), 1, POLICY.maxLockMinutes);
     const [fBk, iBk] = num('st-bk', 'Backup reminder every (days)', cur.backupReminderDays, 0, 365, '0 = no reminder.');
     const themeSel = h('select', { class: 'input', id: 'st-theme' },
       ...[['auto', 'Automatic (the system\'s)'], ['light', 'Light'], ['dark', 'Dark']]
@@ -3163,11 +3668,11 @@ async function settingsModal() {
       h('h3', {}, tr('Day to day')), fHome, fDaily, fTpl,
       h('label', { class: 'check', for: 'st-open' }, openDaily, tr('Open today\'s note on start')),
       h('h3', {}, tr('Folders')), fTpls, fAtt,
-      h('h3', {}, tr('Security and backups')), S.local ? null : fLock, fBk,
-      S.local ? null : h('h3', {}, tr('Assistants (AI)')),
-      S.local ? null : h('div', { class: 'field' }, h('label', { for: 'st-ai-mode' }, tr('What assistants can read')), aiMode),
-      S.local ? null : aiFoldersField,
-      S.local ? null : h('p', { class: 'field-hint', id: 'st-ai-hint' }, tr('Assistants (Claude and others) only reach your notes through Snowlog\'s agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.')),
+      h('h3', {}, tr('Security and backups')), S.local ? null : fLock, canBackUp() ? fBk : null,
+      S.local || !POLICY.agentAccess ? null : h('h3', {}, tr('Assistants (AI)')),
+      S.local || !POLICY.agentAccess ? null : h('div', { class: 'field' }, h('label', { for: 'st-ai-mode' }, tr('What assistants can read')), aiMode),
+      S.local || !POLICY.agentAccess ? null : aiFoldersField,
+      S.local || !POLICY.agentAccess ? null : h('p', { class: 'field-hint', id: 'st-ai-hint' }, tr('Assistants (Claude and others) only reach your notes through Snowlog\'s agent server on your computer, and what they read is sent to them. A note with “ai: false” in its properties is never shown to them. They cannot change this setting.')),
       h('h3', {}, tr('This device')), h('div', { class: 'field' }, h('label', { for: 'st-theme' }, tr('Theme')), themeSel),
       h('div', { class: 'field' }, h('label', { for: 'st-lang' }, tr('Language')), langSel),
       h('p', { class: 'field-hint' }, S.local ? tr('Settings are stored in the folder (.snowlog/settings.json).') : tr('Settings are stored encrypted in your vault and apply on all your devices. The theme and the language are for this device only.')),
@@ -3180,7 +3685,7 @@ async function settingsModal() {
       const clean = (v) => normalizePath(v || '');
       const lockMin = Math.round(Number(iLock.value));
       const bkDays = Math.round(Number(iBk.value));
-      if (!S.local && !(lockMin >= 1 && lockMin <= 240)) return showError(err, tr('The lock must be between 1 and 240 minutes.'));
+      if (!S.local && !(lockMin >= 1 && lockMin <= POLICY.maxLockMinutes)) return showError(err, trf('The lock must be between 1 and {max} minutes.', { max: POLICY.maxLockMinutes }));
       if (!(bkDays >= 0 && bkDays <= 365)) return showError(err, tr('The reminder must be between 0 and 365 days.'));
       const aiList = [...new Set(aiFolders.value.split('\n').map(clean).filter(Boolean))];
       if (aiMode.value === 'only' && !aiList.length) return showError(err, tr('Write at least one folder that assistants can read, or choose “None”.'));
@@ -3198,7 +3703,7 @@ async function settingsModal() {
           openDailyOnStart: openDaily.checked,
           ...(S.local ? {} : { lockAfterMinutes: lockMin }),
           backupReminderDays: bkDays,
-          ...(S.local ? {} : { ai: aiSetting }),
+          ...(S.local || !POLICY.agentAccess ? {} : { ai: aiSetting }),
         },
       });
     });
@@ -3234,12 +3739,14 @@ async function settingsModal() {
 // --- Passphrase and recovery code ---
 async function securityModal() {
   if (S.local || !S.vaultFile) return;
+  const shared = M.isShared(S.vaultFile);
+  const creator = !shared || !!S.vault?.index?.members?.[S.identity?.id]?.creator;
   const choice = await modal((close) => h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Passphrase and recovery') },
     h('h2', {}, tr('Passphrase and recovery')),
     h('p', {}, tr('The key that encrypts your notes does not change: only how it is opened. Nothing needs re-encrypting.')),
     h('div', { class: 'security-options' },
       h('button', { class: 'btn', type: 'button', onclick: () => close('pass') }, tr('Change the passphrase')),
-      h('button', { class: 'btn', type: 'button', onclick: () => close('recovery') }, tr('Generate a new recovery code')),
+      creator ? h('button', { class: 'btn', type: 'button', onclick: () => close('recovery') }, tr('Generate a new recovery code')) : null,
       h('button', { class: 'btn', type: 'button', onclick: () => close('rotate') }, tr('Change the encryption key (re-encrypt everything)'))),
     h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close')))));
   if (choice === 'pass') changePassphraseModal();
@@ -3269,7 +3776,7 @@ async function keepVaultFile(written) {
   try { stored = await Vault.fetchVaultFile(S.repo); } catch { /* offline: kept on the next unlock */ }
   // Not readable back, or not what was written: this device's copy stays as it was, so the next key change (or
   // unlock) compares with GitHub's and asks before going on.
-  if (!stored || JSON.stringify(stored.keys) !== JSON.stringify(written.keys)) return;
+  if (!stored || JSON.stringify([stored.keys, stored.members ?? null]) !== JSON.stringify([written.keys, written.members ?? null])) return;
   S.vaultFile = stored;
   Auth.cacheVault(stored);
   Auth.rememberEpoch(C.epochHint(stored));
@@ -3279,13 +3786,14 @@ async function keepVaultFile(written) {
 // else) changed it meanwhile, nothing is changed and the user unlocks again first.
 async function currentVaultFile() {
   const remote = await Vault.fetchVaultFile(S.repo);
-  if (remote && JSON.stringify(remote.keys.passphrase) !== JSON.stringify(S.vaultFile.keys.passphrase)) throw new Error('key_changed');
+  if (remote && slotOf(remote) !== slotOf(S.vaultFile)) throw new Error('key_changed');
   return remote || S.vaultFile;
 }
 
 // Rotate the key: everything is encrypted again with a new key. For when someone may have learned the
 // old passphrase: from now on, neither that passphrase nor the old key open what is written.
 async function rotateKeyModal() {
+  if (M.isShared(S.vaultFile)) return rotateSharedModal();
   const result = await keyChangeForm(tr('Change the encryption key'),
     tr('All your notes and attachments are encrypted again with a new key, in a single step, and a new recovery code is generated. Your passphrase stays the same (change it afterwards if you want). Your other devices will ask for the passphrase next time. Do not use Snowlog on another device meanwhile.'),
     [passField('rk0', tr('Current passphrase'))],
@@ -3311,6 +3819,27 @@ async function rotateKeyModal() {
   await Auth.saveCred(S.dek, S.cred);
   await saveExpanded();
   await showNewRecoveryCode(result.recoveryCode);
+  notice(tr('Key changed: everything is encrypted with the new key.'));
+}
+
+// The same in a shared vault: every member receives the new key, and the recovery code keeps working.
+async function rotateSharedModal() {
+  const res = await keyChangeForm(tr('Change the encryption key'),
+    tr('All the notes and attachments are encrypted again with a new key, in a single step, and every member receives it. Passphrases and the recovery code stay the same. Do not use Snowlog on another device meanwhile.'),
+    [passField('rk0', tr('Current passphrase'))],
+    tr('Re-encrypt everything'),
+    async ([pass]) => {
+      await saveNow();
+      const st = $('st-sync');
+      try {
+        await currentVaultFile();
+        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
+      } finally {
+        st.textContent = '';
+      }
+    });
+  if (!res) return;
+  await afterSharedRotate(res);
   notice(tr('Key changed: everything is encrypted with the new key.'));
 }
 
@@ -3346,6 +3875,10 @@ async function changePassphraseModal() {
       if (p1.length < 12) throw new Error('Use at least 12 characters.');
       if (p1 !== p2) throw new Error('The two passphrases do not match.');
       if (p1 === old) throw new Error('The new passphrase is the same as the current one.');
+      if (M.isShared(S.vaultFile)) {
+        rememberIdentity(await Share.rewrapMemberKey(S.vault, old, p1, { remembered: S.identity, iterations: CONFIG.kdfIterations }));
+        return true;
+      }
       const current = await currentVaultFile();
       const updated = await C.changePassphrase(current, old, p1, CONFIG.kdfIterations);
       await S.vault.writeVaultFile(updated, 'change passphrase');
@@ -3361,6 +3894,11 @@ async function renewRecoveryModal() {
     [passField('sr0', tr('Current passphrase'))],
     tr('Generate code'),
     async ([pass]) => {
+      if (M.isShared(S.vaultFile)) {
+        const res = await Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations });
+        await keepVaultFile(res.vaultFile);
+        return res.recoveryCode;
+      }
       const current = await currentVaultFile();
       const { vault: updated, recoveryCode } = await C.renewRecoveryCode(current, pass, CONFIG.kdfIterations);
       await S.vault.writeVaultFile(updated, 'new recovery code');
@@ -3720,9 +4258,31 @@ function revokeBlobs() {
   blobUrls = [];
 }
 
+// Fills the ![[Note#^id]] placeholders with that block of the other note (rendered like any note text).
+async function fillBlockEmbeds(view, depth = 0) {
+  const vault = S.vault;
+  for (const slot of view.querySelectorAll('span.embed-block')) {
+    const note = vault.findByTitle(slot.dataset.note);
+    let md = null;
+    try { md = note && depth < 3 ? blockText(await vault.read(note.id), slot.dataset.block) : null; } catch { md = null; }
+    if (S.vault !== vault || !slot.isConnected) return;
+    if (md == null) {
+      slot.className = 'embed-block embed-missing';
+      slot.textContent = trf('Block “{name}” not found', { name: `${slot.dataset.note} › ${slot.dataset.block}` });
+      continue;
+    }
+    const box = h('div', { class: 'embedded-block markdown' });
+    box.innerHTML = trusted(render(md));
+    const open = h('a', { class: 'internal-link embedded-source', href: '#', 'data-target': `${slot.dataset.note}#^${slot.dataset.block}` }, baseName(note.path));
+    slot.replaceWith(h('div', { class: 'embedded-wrap' }, box, open));
+    await fillBlockEmbeds(box, depth + 1);
+  }
+}
+
 // Fills the ![[attachment]] placeholders in reading mode with the decrypted image or PDF.
 async function fillEmbeds(view) {
   const vault = S.vault;
+  fillBlockEmbeds(view);
   for (const slot of view.querySelectorAll('span.embed')) {
     const name = slot.dataset.embed;
     const f = vault.findFile(name);
@@ -3950,6 +4510,200 @@ async function renderTags() {
     : [h('p', { class: 'search-empty' }, tr('No tags yet. Write #something in a note.'))]));
 }
 
+// --- The phone: a Markdown toolbar above the keyboard while writing, and swipes for the side panels ---
+const MD_ACTIONS = {
+  heading: (v, s) => Ed.cycleHeading(v, s),
+  bold: (v, s, e) => Ed.toggleWrap(v, s, e, '**'),
+  italic: (v, s, e) => Ed.toggleWrap(v, s, e, '*'),
+  link: (v, s, e) => Ed.surround(v, s, e, '[[', ']]'),
+  tag: (v, s, e) => Ed.surround(v, s, e, '#'),
+  task: (v, s) => Ed.toggleTask(v, s),
+  bullet: (v, s) => Ed.toggleBullet(v, s),
+  indent: (v, s, e) => Ed.indentLines(v, s, e, false),
+  outdent: (v, s, e) => Ed.indentLines(v, s, e, true),
+};
+const touchScreen = () => matchMedia('(pointer: coarse)').matches;
+
+function setupPhone() {
+  const bar = $('md-toolbar');
+  const ed = $('editor');
+  // Above the on-screen keyboard: the visual viewport is what is left of the screen.
+  const place = () => {
+    const vv = window.visualViewport;
+    bar.style.bottom = vv ? `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px` : '0px';
+  };
+  const show = (on) => {
+    bar.hidden = !(on && touchScreen() && S.current && S.mode === 'edit');
+    $('app').classList.toggle('md-toolbar-on', !bar.hidden);
+    if (!bar.hidden) place();
+  };
+  ed.addEventListener('focus', () => show(true));
+  ed.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ed) show(false); }, 150));
+  window.visualViewport?.addEventListener('resize', place);
+  window.visualViewport?.addEventListener('scroll', place);
+  // pointerdown keeps the focus (and the keyboard) in the editor.
+  bar.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  bar.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-md]');
+    if (!btn) return;
+    const { value, selectionStart: s, selectionEnd: e } = ed;
+    const edit = MD_ACTIONS[btn.dataset.md]?.(value, s, e);
+    if (edit) applyEdit(edit);
+    ed.focus();
+  });
+
+  // Swipes: from the left edge opens the files, from the right edge the side panel; the other way closes them.
+  let start = null;
+  document.addEventListener('touchstart', (ev) => {
+    if (!isMobile() || ev.touches.length !== 1 || !S.vault || $('modal-root').childElementCount) { start = null; return; }
+    const t = ev.touches[0];
+    start = { x: t.clientX, y: t.clientY, edge: t.clientX < 24 ? 'left' : (t.clientX > innerWidth - 24 ? 'right' : null) };
+  }, { passive: true });
+  document.addEventListener('touchend', (ev) => {
+    if (!start) return;
+    const t = ev.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    const from = start;
+    start = null;
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    const app = $('app');
+    if (app.classList.contains('mobile-left') && dx < 0) closeMobilePanels();
+    else if (app.classList.contains('mobile-right') && dx > 0) closeMobilePanels();
+    else if (from.edge === 'left' && dx > 0 && !app.classList.contains('mobile-left')) togglePanel('left');
+    else if (from.edge === 'right' && dx < 0 && !app.classList.contains('mobile-right')) togglePanel('right');
+  }, { passive: true });
+}
+
+// --- Tabs: the notes opened lately, one click away (the order is kept on this device) ---
+const MAX_TABS = 12;
+function loadTabs() {
+  try { S.tabs = JSON.parse(localStorage.getItem('snowlog.tabs') || '[]').filter((id) => typeof id === 'string'); } catch { S.tabs = []; }
+}
+function saveTabs() {
+  try { localStorage.setItem('snowlog.tabs', JSON.stringify(S.tabs)); } catch { /* no storage */ }
+}
+function addTab(id) {
+  if (!S.tabs) loadTabs();
+  if (!S.tabs.includes(id)) {
+    const at = S.tabs.indexOf(S.current === id ? null : S.current);
+    S.tabs.splice(at === -1 ? S.tabs.length : at + 1, 0, id);
+    // The oldest ones that are not open go first.
+    while (S.tabs.length > MAX_TABS) S.tabs.splice(S.tabs.findIndex((t) => t !== id), 1);
+    saveTabs();
+  }
+  renderTabs();
+}
+async function closeTab(id) {
+  const i = S.tabs.indexOf(id);
+  if (i === -1) return;
+  S.tabs.splice(i, 1);
+  saveTabs();
+  if (S.current === id) {
+    const next = S.tabs[i] || S.tabs[i - 1];
+    if (next) await openNote(next);
+    else {
+      await saveNow();
+      showEmpty();
+    }
+  }
+  renderTabs();
+}
+function renderTabs() {
+  const bar = $('tabs');
+  if (!bar || !S.vault) return;
+  if (!S.tabs) loadTabs();
+  S.tabs = S.tabs.filter((id) => S.vault.index.notes[id]);
+  bar.hidden = S.tabs.length < 2;
+  bar.replaceChildren(...S.tabs.map((id) => {
+    const name = baseName(S.vault.index.notes[id].path);
+    const on = id === S.current;
+    const tab = h('div', { class: `tab${on ? ' active' : ''}` },
+      h('button', {
+        class: 'tab-open', type: 'button', role: 'tab', 'aria-selected': String(on), title: S.vault.index.notes[id].path,
+        onclick: (ev) => ((ev.ctrlKey || ev.metaKey) ? openInSide(id, { byId: true }) : openNote(id)),
+        onauxclick: (ev) => { if (ev.button === 1) { ev.preventDefault(); closeTab(id); } },
+      }, name),
+      h('button', { class: 'tab-close', type: 'button', 'aria-label': trf('Close “{name}”', { name }), html: icon('close'), onclick: () => closeTab(id) }));
+    return tab;
+  }));
+  bar.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+// --- The second pane: another note beside the open one, to read while writing (Ctrl+click on a link or a tab) ---
+async function openInSide(target, { byId = false } = {}) {
+  if (isMobile()) return byId ? openNote(target) : openByTitle(target);
+  const { title, anchor } = byId ? { title: '', anchor: '' } : splitTarget(target);
+  const id = byId ? target : S.vault.findByTitle(title)?.id;
+  if (!id) return openByTitle(target);
+  S.side = id;
+  S.sideAnchor = anchor;
+  await renderSide();
+  return undefined;
+}
+async function renderSide() {
+  const pane = $('side-pane');
+  const id = S.side;
+  const meta = id && S.vault?.index.notes[id];
+  if (!meta) {
+    closeSide();
+    return;
+  }
+  pane.hidden = false;
+  $('app').classList.add('with-side');
+  $('side-title').textContent = baseName(meta.path);
+  $('side-title').title = meta.path;
+  const view = $('side-reading');
+  let text;
+  try {
+    text = await S.vault.read(id);
+  } catch (e) {
+    view.replaceChildren(h('p', { class: 'query-error' }, errText(e)));
+    return;
+  }
+  if (S.side !== id) return;
+  const top = pane.scrollTop;
+  view.innerHTML = trusted(K.isBoard(text) ? render('') : render(text, { frontmatter: true }));
+  applyCssClasses(view, text);
+  view.classList.add('side-reading');
+  fillEmbeds(view);
+  makeSortable(view);
+  renderTextDiagrams(view);
+  const blocks = [...view.querySelectorAll('pre > code.language-dataview, pre > code.language-query')];
+  for (const code of blocks) code.parentElement.replaceWith(h('div', { class: 'query', 'data-source': code.textContent }, h('p', { class: 'query-empty' }, tr('Loading…'))));
+  if (blocks.length) ensureIndex().then(() => { if (S.side === id) renderQueryBoxes(view); }).catch(() => {});
+  if (S.sideAnchor) {
+    const block = S.sideAnchor.startsWith('^') ? S.sideAnchor.slice(1) : null;
+    const el = block
+      ? [...view.querySelectorAll('.block-id')].find((b) => b.dataset.block === block)?.closest('p, li, h1, h2, h3, h4, h5, h6')
+      : [...view.querySelectorAll('h1,h2,h3,h4,h5,h6')].find((x) => fold(x.textContent.trim()) === fold(S.sideAnchor));
+    S.sideAnchor = '';
+    el?.scrollIntoView({ block: 'start' });
+  } else pane.scrollTop = top;
+}
+function closeSide() {
+  S.side = null;
+  $('side-pane').hidden = true;
+  $('side-reading').replaceChildren();
+  $('app').classList.remove('with-side');
+}
+function setupPanes() {
+  $('side-open').innerHTML = trusted(icon('edit'));
+  $('side-close').innerHTML = trusted(icon('close'));
+  $('side-open').addEventListener('click', () => { const id = S.side; closeSide(); if (id) openNote(id); });
+  $('side-close').addEventListener('click', closeSide);
+  $('side-reading').addEventListener('click', (ev) => {
+    const fn = ev.target.closest('a[data-fn], a[data-fn-ref]');
+    if (fn) { ev.preventDefault(); return; }
+    const link = ev.target.closest('a.internal-link');
+    if (!link) return;
+    ev.preventDefault();
+    // In the second pane a link opens there; Ctrl+click opens it in the main one.
+    if (ev.ctrlKey || ev.metaKey) openByTitle(link.dataset.target);
+    else openInSide(link.dataset.target);
+  });
+}
+
 function closeMobilePanels() {
   $('app').classList.remove('mobile-left', 'mobile-right');
   $('backdrop').hidden = true;
@@ -3975,7 +4729,7 @@ function noteMenu(x, y) {
   const items = [];
   if (S.current) {
     const id = S.current;
-    items.push(['rename', tr('Rename'), () => renameNotePrompt(id)], ['move', tr('Move to…'), () => moveNotePrompt(id)], ['history', tr('Version history…'), () => historyModal(id)],
+    items.push(['tag', tr('Edit properties…'), () => propertiesModal()], ['rename', tr('Rename'), () => renameNotePrompt(id)], ['move', tr('Move to…'), () => moveNotePrompt(id)], ['history', tr('Version history…'), () => historyModal(id)],
       ['bookmark', isBookmarked(id) ? tr('Remove from bookmarks') : tr('Add to bookmarks'), () => toggleBookmark(id)]);
   }
   if (S.current) items.push(['template', tr('Insert template…'), () => insertTemplate()], ['import', tr('Attach an image, PDF or drawing…'), () => $('attach-input').click()], ['sketch', tr('Insert a new drawing'), () => newDrawing({ insert: true })]);
@@ -3992,13 +4746,13 @@ function noteMenu(x, y) {
     ['setup', tr('Set up my space…'), () => setupSpace()],
     ['example', tr('Load examples…'), () => loadExamples()],
     ['import', tr('Import folder…'), () => ACTIONS.import()],
-    ['download', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), () => backupNow()],
   );
-  if (!S.local) items.push(['download', tr('Export unencrypted (.zip)'), () => exportZip()]);
+  if (canBackUp()) items.push(['download', S.local ? tr('Backup (.zip)') : tr('Encrypted backup'), () => backupNow()]);
+  if (canExportPlain()) items.push(['download', tr('Export unencrypted (.zip)'), () => exportZip()]);
   items.push(['import', tr('Import a backup (.snowlog or .zip)…'), () => $('backup-input').click()]);
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
-  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);
+  else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['users', tr('Shared vault…'), () => sharedModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);
   if (S.current) items.push(null, ['trash', 'Delete note', () => deleteNote(S.current), 'danger']);
   items.push(null,
     ['lock', S.local ? tr('Close folder') : tr('Lock'), () => lock()],
@@ -4069,6 +4823,7 @@ function setupUi() {
     sideTimer = setTimeout(refreshSide, 300);
   });
   editor.addEventListener('keydown', editorKeydown);
+  setupPhone();
   editor.addEventListener('paste', (ev) => {
     const files = [...(ev.clipboardData?.files || [])];
     if (!files.length) return;
@@ -4122,11 +4877,27 @@ function setupUi() {
     if (box) toggleTask(box);
   });
   $('reading').addEventListener('click', (ev) => {
+    // Footnotes: from the number to its text at the end, and back.
+    const fn = ev.target.closest('a[data-fn], a[data-fn-ref]');
+    if (fn) {
+      ev.preventDefault();
+      const to = fn.dataset.fn
+        ? [...$('reading').querySelectorAll('li[data-fn-def]')].find((li) => li.dataset.fnDef === fn.dataset.fn)
+        : [...$('reading').querySelectorAll('a[data-fn]')].find((a) => a.dataset.fn === fn.dataset.fnRef);
+      to?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+    if (ev.target.closest('dl.properties') && !ev.target.closest('a, .tag')) {
+      propertiesModal();
+      return;
+    }
     const link = ev.target.closest('a.internal-link');
     if (!link) return;
     ev.preventDefault();
-    openByTitle(link.dataset.target);
+    if (ev.ctrlKey || ev.metaKey) openInSide(link.dataset.target);
+    else openByTitle(link.dataset.target);
   });
+  setupPanes();
 
   document.addEventListener('pointerdown', (ev) => {
     if (!$('menu').hidden && !ev.target.closest('#menu')) closeMenu();
@@ -4217,7 +4988,9 @@ async function boot() {
     showLocalStart();
     return undefined;
   }
-  CONFIG.notesRepo = Auth.chosenRepo();
+  // A repository remembered from before the company's rules (or from another copy) is dropped if they don't allow it.
+  const chosen = Auth.chosenRepo();
+  CONFIG.notesRepo = ownerAllowed(POLICY, chosen.owner) ? chosen : Auth.chooseRepo({ ...CONFIG.notesRepo });
   // Coming back from the sign-in with GitHub that existed before (?code=…): the address is cleaned up.
   if (/[?&](code|state|error)=/.test(location.search)) history.replaceState(null, '', `${location.origin}${location.pathname}`);
   const cached = Auth.cachedVault();

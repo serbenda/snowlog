@@ -2,7 +2,7 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { render, outline, wordCount } from '../public/js/markdown.js';
+import { render, outline, wordCount, blockText } from '../public/js/markdown.js';
 
 test('a note\'s HTML never runs', () => {
   const html = render('<script>alert(1)</script>\n<img src=x onerror=alert(1)>');
@@ -136,4 +136,31 @@ test('fences with an info string, more backticks or in a quote never hang the re
     assert.ok(html.length < 1000, JSON.stringify(text));
   }
   assert.match(render('```js title\nlet a = 1;\n```'), /<pre><code class="language-js">/);
+});
+
+test('footnotes: numbered by first reference, gathered at the end; undefined ones stay text; not in code', () => {
+  const html = render('B[^b] then A[^a] and B again[^b], [^none].\n\n[^a]: First *note*.\n[^b]: Second\n  continues.\n[^unused]: never shown\n\n```\n[^a]: code\n```');
+  assert.match(html, /B<sup class="footnote-ref"><a href="#" data-fn="b">1<\/a><\/sup> then A<sup class="footnote-ref"><a href="#" data-fn="a">2<\/a><\/sup>/);
+  assert.match(html, /\[\^none\]/);
+  assert.match(html, /<li data-fn-def="b">Second continues\. .*<li data-fn-def="a">First <em>note<\/em>\./);
+  assert.ok(!html.includes('never shown'));
+  assert.match(html, /<pre><code>\[\^a\]: code<\/code><\/pre>/);
+  // Inside a callout they are numbered with the rest of the note.
+  assert.match(render('> [!note]\n> In[^1]\n\n[^1]: Def'), /data-fn="1">1<\/a>.*<section class="footnotes">/s);
+  assert.equal(render('No footnotes here.'), '<p>No footnotes here.</p>');
+});
+
+test('block references: ^id anchors, [[Note#^id]] links, ![[Note#^id]] placeholders, and the block text', () => {
+  assert.equal(render('Key idea ^idea'), '<p>Key idea<span class="block-id" data-block="idea"></span></p>');
+  assert.match(render('- item ^it'), /<li>item<span class="block-id" data-block="it"><\/span><\/li>/);
+  assert.match(render('See [[Plan#^idea]] and [[Plan#Goals|goals]]'), /data-target="Plan#\^idea">Plan › idea<\/a> and .*data-target="Plan#Goals">goals<\/a>/);
+  assert.match(render('![[Plan#^idea]]'), /<span class="embed-block" data-note="Plan" data-block="idea">Plan › idea<\/span>/);
+  assert.match(render('![[<b>x</b>#^idea]]'), /data-note="&lt;b&gt;x&lt;\/b&gt;"/);
+  const md = '---\ntags: x\n---\nFirst line\nsecond line ^p\n\n- one\n- two ^li\n\n## Goal ^h\n\n```\nfake ^c\n```';
+  assert.equal(blockText(md, 'p'), 'First line\nsecond line');
+  assert.equal(blockText(md, 'li'), '- two');
+  assert.equal(blockText(md, 'h'), '## Goal');
+  assert.equal(blockText(md, 'c'), null);
+  assert.equal(blockText(md, 'none'), null);
+  assert.deepEqual(outline(md).map((x) => x.text), ['Goal']);
 });

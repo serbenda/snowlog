@@ -9,8 +9,31 @@ and versions follow [SemVer](https://semver.org/).
 - **Related notes and suggested links** in the right panel: the notes closest to the open one (shared tags, links
   and rare words) and the titles it mentions without a link, with "Add link". Worked out in the browser, with no AI
   and no network.
+- **Footnotes** (`[^1]`), and **block references**: `^id` at the end of a paragraph, `[[Note#^id]]` opens the note
+  there, `![[Note#^id]]` shows that block inside another note. Links to a heading (`[[Note#Heading]]`) now open at
+  the heading.
+- **Properties editor** (note menu, palette, or a click on the properties): name, type and value per property;
+  only what changes is written. **Tables sort** by a column with a click, in reading and in query results.
+- **Diagrams from text**: a ` ```diagram ` block (a list, `A -> B` lines) or a ` ```mermaid ` flowchart is drawn in
+  reading, hand-drawn like the drawings, offline.
+- **Tabs** for the notes opened lately, and a **second pane**: Ctrl+click (Cmd on a Mac) on a link shows that note
+  beside the one you are writing.
+- **On the phone**: a Markdown toolbar above the keyboard while writing, and swipes from the edges for the panels.
 - **Quick capture** (Ctrl+Shift+Space, a ribbon button or the palette): a new note in the inbox folder with the time
   it was captured. On Android, with Snowlog installed, share a page or text to it from any app.
+- **Shared vaults** (⋯ → Shared vault): the creator shares an encrypted vault in an organization's repository;
+  colleagues ask to join with their own passphrase, and a member lets each one in after comparing a short code with
+  them. Removing someone encrypts everything again with a new key that only the others receive. Names stay inside
+  the encrypted index. Everyone using a shared vault needs this version or a later one: older versions can't open it.
+- **Company rules** for a company's own copy (`config.js` → `policy`): whose repositories can hold notes, the
+  longest lock, notes outside GitHub, the portable files, backups (all, encrypted only, none) and the agent server.
+- For a company's security team: a security white paper (how notes are protected and where data goes), an
+  accessibility conformance report (WCAG 2.2 AA), and an SBOM (CycloneDX) of each release.
+- The system's "reduce motion" setting turns off the interface's transitions.
+
+### Fixed
+- A query's own words ("Note", "No results.") are shown in the interface's language.
+- The keyboard can leave the editor: Esc, then Tab (Tab alone indents). Esc closes a link preview.
 
 ## [1.2.0] - 2026-12-02
 

@@ -15,7 +15,15 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P06](P06-fuzz-and-performance.md) | S3 | Fuzzing and a big vault | ✅ |
 | [P07](P07-any-github.md) | S5 | Any GitHub and any repository | ✅ |
 | [P17](P17-portable-github.md) | S5 | The portable file for GitHub | ✅ |
+| [P13](P13-company-rules.md) | S5 | Company rules | ✅ |
+| [P16](P16-security-documents.md) | S5 | The documents a security team asks for | ✅ |
+| [P14](P14-shared-vaults.md) | S5 | Shared vaults | ✅ |
 | [P19](P19-assistant-tools.md) | S6 | The assistant as the vault's helper | ✅ |
+| [P08](P08-footnotes-blocks.md) | S4 | Footnotes, highlights and block references | ✅ |
+| [P09](P09-tabs-panes.md) | S4 | Tabs and a second pane | ✅ |
+| [P10](P10-properties-tables.md) | S4 | A properties editor, and sortable tables | ✅ |
+| [P11](P11-text-diagrams.md) | S4 | Diagrams from text inside notes | ✅ |
+| [P12](P12-phone.md) | S4 | The phone | ✅ |
 | [P20](P20-ai-scope.md) | S6 | What assistants can read | ✅ |
 | [P21](P21-assistant-undo.md) | S6 | See and undo what an assistant changed | ✅ |
 | [P22](P22-related-notes.md) | S6 | Related notes and suggested links | ✅ |

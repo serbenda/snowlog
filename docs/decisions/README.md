@@ -19,3 +19,4 @@ One record per decision that is costly to undo or that someone (you or Claude) m
 | [0009](0009-company-use-and-desktop-parity.md) | Company use, and the day-to-day features of desktop notes apps | accepted; its sign-in Worker superseded by 0011 |
 | [0010](0010-portable-file-for-github.md) | A portable file that opens the vault on GitHub | accepted |
 | [0011](0011-token-only-access.md) | Access to GitHub with a personal token only: no sign-in service | accepted |
+| [0012](0012-shared-vaults.md) | Shared vaults: one key pair per colleague, the data key wrapped for each | accepted |

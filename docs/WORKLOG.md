@@ -16,6 +16,195 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — CodeQL findings on the shared vaults code
+- **Phase / issue:** P14
+- **What:** a passphrase that opens a request still waiting now comes back as `{ waiting }` from `openShared`
+  (`allowWaiting`), not as an error carrying the identity; `changeMemberPassphrase` is `rewrapMemberKey`; the e2e
+  test compares the member code in Node instead of building browser code with it.
+- **Why:** CodeQL on PR #38 flagged js/clear-text-storage-of-sensitive-data (the stored identity came from an Error
+  and from a function named after the passphrase; what is stored is the identity with its private key already
+  encrypted) and js/bad-code-sanitization in the e2e test. The PR's CodeQL check blocked the merge.
+- **Rejected:** dismissing or suppressing the alerts (only the owner does that).
+- **Files:** public/js/shared.js, public/js/app.js, tests/shared.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md
+- **Commits:** fix: CodeQL findings on the shared vaults code
+- **Tested:** `npm test` 250, e2e "shared vault" in Chrome, Semgrep clean. CodeQL itself only runs in CI.
+- **Pending:** confirm the alerts close in CI.
+
+## 2026-12-05 — Vault fixture of the shared vaults version
+- **Phase / issue:** P14
+- **What:** `tests/fixtures/vaults/2026-12-05-pr38.json`, a vault made by 14e8fb5, and its line in
+  `scripts/make-vault-fixtures.mjs`.
+- **Why:** the format's promise (FORMAT.md, rule 5): every change to the vault code adds a vault made by it.
+- **Rejected:** —
+- **Files:** scripts/make-vault-fixtures.mjs, tests/fixtures/vaults/2026-12-05-pr38.json, docs/WORKLOG.md
+- **Commits:** test: vault fixture of the shared vaults version
+- **Tested:** `vault-compat.test.mjs` 11 pass.
+- **Pending:** —
+
+## 2026-12-05 — Shared vaults (P14)
+- **Phase / issue:** P14
+- **What:** shared vaults as ADR 0012 accepted them (option C, one approver, recovery code for the creator only).
+  Member identities and slots (`members.js`), the operations (`shared.js`), `Vault.rotateWith`, folder listing and
+  the token's login in `github.js`/`gitdir.js`, the interface (⋯ → Shared vault, join and waiting screens, member
+  unlock, the creator's recovery), backups and the agent server for shared vaults, 68 strings in 7 languages.
+  FORMAT, THREAT_MODEL, the white paper, the ADR's implementation notes, the P14 file, ROADMAP, STATE, CHANGELOG.
+- **Why:** the owner accepted the design ("Yes, option C") and said to start ("Sí, empieza").
+- **Rejected:** keeping the old key slots valid (a colleague's rotation can't rewrap the creator's passphrase slot;
+  stale slots would let an old passphrase or code open the current key): they open nothing once shared. Removing the
+  creator (their recovery code would still open the vault). An epoch in the HKDF info (the seal carries it).
+- **Files:** public/js/members.js, public/js/shared.js, public/js/vault.js, public/js/crypto.js, public/js/github.js,
+  public/js/auth.js, public/js/backup.js, public/js/app.js, public/js/i18n-*.js, public/css/app.css, public/sw.js,
+  agent/gitdir.js, agent/session.js, tests/shared.test.mjs, tests/fake-github.mjs, tests/e2e/flows.e2e.mjs, docs
+- **Commits:** feat: shared vaults (P14)
+- **Tested:** `npm test` 249 pass (14 new); e2e 24 pass in Chrome (new: share, ask to join, let in after the code,
+  remove; no names in plaintext files); Semgrep `p/default` clean.
+- **Pending:** the owner tries it with a colleague in an organization's repository.
+
+## 2026-12-05 — SBOM: CodeQL finding on the npm purl
+- **Phase / issue:** P16
+- **What:** `scripts/make-sbom.mjs` writes the leading `@` of a scoped npm package as `%40` explicitly (only the
+  first character), instead of `replace('@', …)`. Same output.
+- **Why:** CodeQL (js/incomplete-sanitization, high) flagged the replace of only the first `@` on PR #38, and the
+  CodeQL check blocked the PR. The intent was right; the code now says it.
+- **Rejected:** suppressing the alert (only the owner dismisses alerts).
+- **Files:** scripts/make-sbom.mjs, docs/WORKLOG.md
+- **Commits:** fix: purl of scoped npm packages in the SBOM
+- **Tested:** `npm test` (sbom tests); the generated SBOM is unchanged (`pkg:npm/%40tauri-apps/…`).
+- **Pending:** —
+
+## 2026-12-05 — Shared vaults: design accepted (P14)
+- **Phase / issue:** P14
+- **What:** ADR 0012 marked accepted with the owner's three answers: option C (a key pair per member), one member
+  approves a request after the fingerprint comparison, and only the creator has a recovery code. ROADMAP, STATE,
+  the P14 file and the indexes updated.
+- **Why:** the owner answered the ADR's questions ("Yes, option C"; one approver; creator's recovery code only).
+- **Rejected:** two approvers (a two-person team could not add anyone while one is away); a recovery code per member
+  (a member who forgets their passphrase simply asks to join again).
+- **Files:** docs/decisions/0012-shared-vaults.md, docs/decisions/README.md, docs/phases/P14-shared-vaults.md,
+  docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** docs: accept the shared vaults design (P14)
+- **Tested:** documents only.
+- **Pending:** P14 code.
+
+## 2026-12-04 — Shared vaults: the design for review (P14)
+- **Phase / issue:** P14
+- **What:** ADR 0012 (proposed): a key pair per colleague (ECDH P-256), the data key wrapped to each public key,
+  joining by a request whose fingerprint a member compares, removing by key rotation; optional format fields only;
+  names only in the encrypted index. P14 file with the scope and the questions for the owner. P15 marked blocked
+  (no signing, R-005).
+- **Why:** the ROADMAP asks for P14's design to be reviewed before any code.
+- **Rejected:** a shared passphrase, and invitation codes (rotation can't reach colleagues whose passphrase-derived
+  key nobody else has).
+- **Files:** docs/decisions/0012-shared-vaults.md, docs/decisions/README.md, docs/phases/P14-shared-vaults.md,
+  docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md
+- **Commits:** docs: shared vaults design for review (P14)
+- **Tested:** documentation only; the claims about fine-grained tokens and Web Crypto checked against what the app
+  already relies on.
+- **Pending:** the owner's answers to the ADR's three questions.
+
+## 2026-12-04 — SAST green again: query table headers
+- **Phase / issue:** P10 (follow-up)
+- **What:** Semgrep's `raw-html-format` rule flagged the query table built in `renderResult` since P10 passed it
+  translated labels; every header and cell was already escaped. The header is now built by one `th()` helper and
+  the table is joined from its escaped parts (no suppression). A test checks labels and headers are escaped.
+- **Why:** CI's SAST job failed on every push since P10 (ac13979); I had only watched Tests and Records.
+- **Rejected:** dropping the translated labels (they fixed English-only words).
+- **Files:** public/js/query.js, tests/query.test.mjs
+- **Commits:** fix: query table headers for the SAST check
+- **Tested:** Semgrep `p/default` locally (no findings); `npm test`.
+- **Pending:** watch the whole CI run, not only some jobs.
+
+## 2026-12-02 — Security white paper, SBOM and accessibility report (P16)
+- **Phase / issue:** P16
+- **What:** docs/SECURITY_WHITEPAPER.md (data flows, crypto, access, limits, supply chain), scripts/make-sbom.mjs
+  (CycloneDX 1.6, reproducible) with tests, docs/ACCESSIBILITY.md (WCAG 2.2 A/AA, self-assessed). Fixes from the
+  accessibility check: Esc then Tab leaves the editor (it kept the focus), Esc closes a link preview, reduced motion.
+  `snowlog-release.sh` (outside the repo) attaches the SBOM when the Desktop workflow makes it.
+- **Why:** S5 (the owner's "empieza con S4, S5").
+- **Rejected:** claiming a third-party audit or screen-reader results; changing desktop.yml myself (guardrail: the
+  change is in the P16 file for the owner).
+- **Files:** docs (white paper, accessibility, P16, SELF_HOSTING, RELEASING, ROADMAP, phases, STATE),
+  scripts/make-sbom.mjs, tests/sbom.test.mjs, public/js/app.js, public/js/i18n-*.js, public/css/app.css, CHANGELOG
+- **Commits:** feat: security white paper, SBOM and accessibility report (P16)
+- **Tested:** `npm test`; e2e; in the browser (names, labels, contrast in both themes, Esc then Tab).
+- **Pending:** owner: add the SBOM step to desktop.yml (in the P16 file). Next: P14's design.
+
+## 2026-12-02 — Company rules (P13)
+- **Phase / issue:** P13
+- **What:** `config.js` → `policy` (policy.js): allowed repository owners (sign-in, start, agent server's remote),
+  the longest lock (app and agent), local folders, portable files (links and build), backups (all, encrypted, none)
+  and the agent server on or off. SELF_HOSTING "Company rules", THREAT_MODEL row, P13 file.
+- **Why:** S5, after S4 (the owner's "empieza con S4, S5").
+- **Rejected:** rules fetched from a server or per person (the copy is the rule); presenting them as enforcement
+  against someone running another copy (a web page can't; GitHub and the managed computers are the limits).
+- **Files:** public/js/policy.js, public/js/app.js, public/js/config.js, public/js/i18n-*.js, public/sw.js,
+  agent/mcp.js, agent/gitdir.js, scripts/build-portable.mjs, tests/policy.test.mjs, docs, CHANGELOG
+- **Commits:** feat: company rules (P13)
+- **Tested:** `npm test` 232; in the browser with test rules (links gone, another owner refused).
+- **Pending:** P16, then P14's design.
+
+## 2026-12-02 — Tabs and a second pane (P09)
+- **Phase / issue:** P09
+- **What:** a tab bar of the notes opened lately; a reading pane beside the editor (Ctrl+click on a link or tab),
+  following saves and anchors; palette commands; cleared on lock. ROADMAP's S4 row fixed (P09 was still open).
+- **Why:** the owner's "empieza con S4, S5"; S4 done.
+- **Rejected:** two editors at once (saving, merging and conflicts per pane); dragging tabs.
+- **Files:** public/js/app.js, public/index.html, public/css/app.css, public/js/i18n-*.js, docs (P09, ROADMAP,
+  phases, STATE), CHANGELOG
+- **Commits:** feat: tabs and a second pane (P09)
+- **Tested:** in the browser; `npm test` 225, e2e 23 pass.
+- **Pending:** nothing.
+
+## 2026-12-02 — The phone: Markdown toolbar and swipes (P12)
+- **Phase / issue:** P12
+- **What:** a toolbar on touch screens while editing (above the keyboard), swipes from the edges for the panels,
+  `cycleHeading`, `toggleBullet` and `surround` in `editor.js`.
+- **Why:** the owner's "empieza con S4, S5".
+- **Rejected:** the toolbar on desktop (shortcuts cover it).
+- **Files:** public/js/editor.js, public/js/app.js, public/index.html, public/css/app.css, public/js/i18n-*.js,
+  tests/editor.test.mjs, docs (P12, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat: the phone's Markdown toolbar and swipes (P12)
+- **Tested:** `npm test`; in the browser with the phone preset.
+- **Pending:** nothing.
+
+## 2026-12-02 — Diagrams from text inside notes (P11)
+- **Phase / issue:** P11
+- **What:** reading view draws ` ```diagram ` blocks and ` ```mermaid ` flowcharts with the sketch engine's
+  `textToElements`, as SVG with an accessible label; the source under "Source". CHANGELOG tidied.
+- **Why:** the owner's "empieza con S4, S5".
+- **Rejected:** sequence diagrams written only in Snowlog (the engine is bsketch's; it goes there first); a Mermaid
+  library (no runtime dependencies).
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js, docs (P11, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat: diagrams from text inside notes (P11)
+- **Tested:** in the browser; `npm test` 224 pass.
+- **Pending:** sequence diagrams in bsketch's engine (a bsketch phase), then here.
+
+## 2026-12-02 — Properties editor and sortable tables (P10)
+- **Phase / issue:** P10
+- **What:** `properties.js` (the YAML writer moved from `agent/ops.js`, plus kinds, values and `applyProperties`),
+  a properties form in the app, sortable tables in reading, query words translated.
+- **Why:** the owner's "empieza con S4, S5".
+- **Rejected:** rewriting every property on save (changes lines the owner did not touch); inline editing in reading.
+- **Files:** public/js/properties.js, agent/ops.js, public/js/query.js, public/js/app.js, public/css/app.css,
+  public/sw.js, public/js/i18n-*.js, tests/properties.test.mjs, docs (P10, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat: properties editor and sortable tables (P10)
+- **Tested:** `npm test` 224 pass, e2e 23 pass; in the browser with the examples.
+- **Pending:** nothing.
+
+## 2026-12-02 — Footnotes and block references (P08)
+- **Phase / issue:** P08
+- **What:** `markdown.js`: footnotes (gathered by the outermost `render`), `^id` anchors, `![[Note#^id]]`
+  placeholders, `blockText`. `app.js`: links with `#Heading` or `#^id` open the note there, footnote jumps,
+  embedded blocks filled in (three levels at most), panels refreshed after each save.
+- **Why:** the owner's "empieza con S4, S5"; P08 is the first phase of S4.
+- **Rejected:** `id` attributes for footnotes (they would clash between notes shown together and change the address);
+  embedding whole notes (not asked).
+- **Files:** public/js/markdown.js, public/js/app.js, public/css/app.css, public/js/i18n-*.js,
+  tests/markdown.test.mjs, docs (P08, ROADMAP, phases, STATE), CHANGELOG
+- **Commits:** feat(markdown): footnotes and block references (P08)
+- **Tested:** `npm test` 221 pass; in the browser: an embedded block, a link to a heading, a footnote jump.
+- **Pending:** nothing.
+
 ## 2026-12-02 — Related notes: titles found without a RegExp (Semgrep)
 - **Phase / issue:** P22
 - **What:** `related.js` finds a title in a line with a plain, accent-folding text search and checks the letters

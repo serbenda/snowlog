@@ -25,6 +25,7 @@ const VERSIONS = [
   ['2026-11-21-pr9', '2c0ba02'],
   ['2026-11-26-pr16', 'cb22268'],
   ['2026-12-01-pr24', '625dcca'], // R-002: the index's sequence and each file's fingerprint
+  ['2026-12-05-pr38', '14e8fb5'], // P14: shared vaults (a vault never shared is unchanged)
 ];
 const only = process.argv.slice(2);
 const PASS = 'compatibility test passphrase';

@@ -10,7 +10,7 @@
 | S1 | Secure core | Sign-in, encrypted vault, notes and folders, nothing in plaintext in the repository (tested), automatic lock | ✅ |
 | S2 | Day to day | Daily note, templates, queries, calendar, backlinks, editor, search, attachments, conflict merging, history, backups, offline use, settings, palette, Kanban, graph, portable file, desktop builds, agent access, e2e in CI | ✅ |
 | S3 | Release | Independent security review with no open High findings; portable file tested on real Firefox and Safari; the repo on the template's guardrails; no High risks open | ✅ |
-| S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ⬜ |
+| S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ✅ |
 | S5 | Company use | A company runs its own copy against its own GitHub (Enterprise Cloud or Server) with its own rules; colleagues share a vault without anyone else reading it; signed installers for managed computers; the documents a security team asks for | ⏳ |
 | S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ✅ |
 
@@ -38,13 +38,13 @@ dependencies, nothing in plaintext, strict CSP).
 
 | Phase | What | Status |
 |---|---|---|
-| P08 | Footnotes, highlights (`==text==`), block references (`^id`, `[[Note#^id]]` and embedding one block) | ⬜ |
-| P09 | Panes side by side and tabs; open a link in a new pane | ⬜ |
-| P10 | A properties editor for the front matter, and queries shown as sortable tables | ⬜ |
-| P11 | Diagrams from text inside notes (flowcharts and sequences, drawn by the sketch engine, offline) | ⬜ |
+| P08 | [Footnotes, highlights (`==text==`), block references](phases/P08-footnotes-blocks.md) (`^id`, `[[Note#^id]]` and embedding one block) | ✅ |
+| P09 | [Panes side by side and tabs](phases/P09-tabs-panes.md); open a link in a new pane (the second pane is for reading) | ✅ |
+| P10 | [A properties editor for the front matter, and queries shown as sortable tables](phases/P10-properties-tables.md) | ✅ |
+| P11 | [Diagrams from text inside notes](phases/P11-text-diagrams.md) (flowcharts, drawn by the sketch engine, offline; sequences wait for the engine) | ✅ |
 | P24 | German and Italian (the languages: English, Spanish, French, Portuguese, German, Italian, Chinese and Japanese; Catalan removed on 2026-12-01); the same in bsketch | ✅ |
 | P25 | Chinese (simplified) and Japanese: search without spaces between words, and the drawing engine's font (bsketch P29) | ✅ |
-| P12 | The phone: a toolbar for Markdown, swipe for the sidebar, share to Snowlog | ⬜ |
+| P12 | [The phone](phases/P12-phone.md): a toolbar for Markdown, swipe for the sidebar, share to Snowlog (P23) | ✅ |
 
 ## S5 — Company use
 
@@ -52,11 +52,11 @@ dependencies, nothing in plaintext, strict CSP).
 |---|---|---|
 | P07 | [Any GitHub and any repository: GitHub Enterprise Cloud and Server, the repository chosen at sign-in, a guide for a company running its own copy](phases/P07-any-github.md) | ✅ |
 | P17 | [The portable file for GitHub: one HTML file, nothing installed, the encrypted vault on GitHub with a personal token](phases/P17-portable-github.md) | ✅ |
-| P13 | Company rules (a policy file in its copy): allowed repository owners, the longest lock time, local folders, the portable file, backups and agent access on or off | ⬜ |
-| P14 | Shared vaults: each colleague's own key slot, add and remove people (removing rotates the key), designed and reviewed before code | ⬜ |
-| P15 | Signed installers for managed computers (MSI, pkg) with silent install; depends on signing ([R-005](RISKS.md)); after P17, only for companies that want them | ⬜ |
+| P13 | Company rules (a policy file in its copy): allowed repository owners, the longest lock time, local folders, the portable file, backups and agent access on or off | ✅ |
+| P14 | Shared vaults: each colleague's own key slot, add and remove people (removing rotates the key), designed and reviewed before code ([P14](phases/P14-shared-vaults.md), [ADR 0012](decisions/0012-shared-vaults.md)) | ✅ 2026-12-05 |
+| P15 | Signed installers for managed computers (MSI, pkg) with silent install; depends on signing ([R-005](RISKS.md)); after P17, only for companies that want them | ⛔ blocked: the owner decided not to sign for now (R-005, 2026-12-01) |
 | P18 | An encrypted local folder: the vault's format on disk (OneDrive, a USB stick), for computers with no GitHub at all | ⛔ dropped by the owner (2026-12-01): the portable file for GitHub covers the work computer |
-| P16 | The documents a security team asks for: a security white paper, an SBOM and provenance per release, an accessibility conformance report, how data flows | ⬜ |
+| P16 | The documents a security team asks for: a security white paper, an SBOM and provenance per release, an accessibility conformance report, how data flows | ✅ |
 
 ## S6 — A second brain
 

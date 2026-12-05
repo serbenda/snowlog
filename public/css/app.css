@@ -863,3 +863,81 @@ select.input { appearance: auto; }
 .assistant-head .sub, .assistant-change .sub { color: var(--text-muted); font-size: 13px; }
 .assistant-notes { margin: 4px 0 0; padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
 .assistant-notes .badge { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text-muted); }
+
+/* Footnotes, block references and embedded blocks (P08) */
+.markdown .footnote-ref a { text-decoration: none; padding: 0 1px; }
+.markdown .footnotes { font-size: 0.9em; color: var(--text-muted); margin-top: 2em; }
+.markdown .footnotes hr { margin: 0 0 0.8em; }
+.markdown .footnote-back { text-decoration: none; }
+.markdown .flash { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 4px; transition: background 1.2s; }
+.markdown .embedded-wrap { display: block; border-left: 3px solid var(--accent); padding: 4px 12px; margin: 8px 0; background: var(--hover); border-radius: 0 6px 6px 0; }
+.markdown .embedded-block > :first-child { margin-top: 0; }
+.markdown .embedded-block > :last-child { margin-bottom: 4px; }
+.markdown .embedded-source { font-size: 12px; color: var(--text-faint); }
+
+/* Properties editor and sortable tables (P10) */
+.props-modal { width: min(640px, 100%); }
+.props-rows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.prop-row { display: grid; grid-template-columns: minmax(0, 1fr) 8.5em minmax(0, 1.6fr) auto; gap: 6px; align-items: center; }
+.prop-row .prop-value { display: flex; align-items: center; min-width: 0; }
+.prop-row .prop-value .input { width: 100%; }
+@media (max-width: 560px) { .prop-row { grid-template-columns: 1fr 1fr auto; } .prop-row .prop-value { grid-column: 1 / -1; grid-row: 2; } }
+.markdown dl.properties { cursor: pointer; }
+.markdown th .th-sort { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+.markdown th .th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.markdown th[aria-sort=ascending] .th-sort::after { content: '▲'; font-size: 0.7em; }
+.markdown th[aria-sort=descending] .th-sort::after { content: '▼'; font-size: 0.7em; }
+
+/* Diagrams from text (P11) */
+.markdown .text-diagram { margin: 1em 0; }
+.markdown .text-diagram svg { display: block; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); }
+.markdown .text-diagram-src summary { cursor: pointer; font-size: 12px; color: var(--text-faint); margin-top: 4px; }
+
+/* The phone's Markdown toolbar (P12) */
+.md-toolbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; gap: 2px; overflow-x: auto;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--bg-elevated);
+  border-top: 1px solid var(--border); scrollbar-width: none;
+}
+.md-toolbar[hidden] { display: none; }
+.md-toolbar button {
+  flex: 0 0 auto; min-width: 44px; height: 40px; border: 0; border-radius: 8px; background: none;
+  color: var(--text-normal); font: inherit; font-size: 16px;
+}
+.md-toolbar button:active { background: var(--active); }
+.md-toolbar-on .editor-wrap { padding-bottom: 60px; }
+
+/* Tabs and the second pane (P09) */
+.tab-bar { display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px 0; border-bottom: 1px solid var(--border); flex: none; scrollbar-width: thin; }
+.tab-bar[hidden] { display: none; }
+.tab { display: flex; align-items: center; max-width: 220px; border-radius: 6px 6px 0 0; color: var(--text-muted); }
+.tab.active { background: var(--bg-elevated); color: var(--text-normal); box-shadow: inset 0 -2px 0 var(--accent); }
+.tab:hover { background: var(--hover); }
+.tab-open { all: unset; cursor: pointer; padding: 5px 4px 6px 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tab-open:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+.tab-close { border: 0; background: none; color: inherit; width: 22px; height: 22px; padding: 3px; margin-right: 4px; border-radius: 4px; opacity: 0.5; cursor: pointer; }
+.tab-close svg { width: 14px; height: 14px; }
+.tab-close:hover, .tab.active .tab-close { opacity: 1; }
+.panes { flex: 1; display: flex; min-height: 0; }
+.panes > .view-content { flex: 1; min-width: 0; }
+.side-pane { flex: 0 0 42%; min-width: 0; border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+.side-pane[hidden] { display: none; }
+.side-pane-header { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--border); flex: none; }
+.side-pane-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-reading { overflow: auto; flex: 1; padding: 20px 24px 80px; }
+@media (max-width: 760px) { .side-pane { display: none !important; } }
+
+/* Reduced motion (the system's setting): no transitions or animations. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* Shared vaults (P14): members and requests */
+.member-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.member-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.member-main { min-width: 0; }
+.member-meta { font-size: 12px; color: var(--text-muted); }
+.member-tag { font-size: 11px; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: var(--code-bg); color: var(--text-muted); }
+.member-actions { display: flex; gap: 6px; flex: none; }
+.fingerprint { font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.04em; user-select: all; }
+.modal .error-text { color: var(--danger); font-size: 13px; }
