@@ -8,7 +8,7 @@ Last updated: 2026-12-05
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** S4 and S5, one phase at a time (owner, 2026-12-02: "empieza con S4, S5"); S4 done (P08–P12); S5: P13 and P16 done; P14 done (shared vaults, ADR 0012); P15 blocked (no signing)
+- **Phase in progress:** S4 and S5, one phase at a time (owner, 2026-12-02: "empieza con S4, S5"); S4 done (P08–P12); S5: P13 and P16 done; P14 done (shared vaults, ADR 0012); P15 blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done (secrets hidden from assistants, review dates, honest counts)
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
   artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
   token only ([ADR 0011](decisions/0011-token-only-access.md))
@@ -33,8 +33,8 @@ Last updated: 2026-12-05
 - Access with a personal token only (ADR 0011); R-002 (older versions put back) mitigated.
 
 ## Next
-1. [P26](phases/P26-assistant-care.md) planned (owner, 2026-12-05): secrets hidden from assistants, review dates,
-   honest counts. Its plan waits for the owner's go before code.
+1. Owner: merge the PR with P26 (PR #38, with P08–P14 and P16, is merged); try P26 with Claude on real notes, and its screens on a phone and in
+   both themes.
 2. Owner: try sharing to Snowlog from an Android phone with the app installed (P23).
 3. Then S4 (P08–P12) and S5 (P13–P16), one at a time, or a 1.3.0 release with P22 and P23.
 

@@ -13,6 +13,8 @@ import { parseQuery, runQuery, QueryError } from '../public/js/query.js';
 import { searchNotes, tagCounts } from '../public/js/search.js';
 import { applyTemplate, dailyPath, isoDate, parseIsoDate, DAILY_TEMPLATE } from '../public/js/templates.js';
 import { aiScope, aiPathAllowed, aiFolderVisible, aiHiddenByNote } from '../public/js/aiscope.js';
+import { hideSecrets, restoreSecrets } from '../public/js/secrets.js';
+import { reviewsDue } from '../public/js/review.js';
 import { SessionError } from './session.js';
 
 const LINK_RE = /!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
@@ -62,7 +64,35 @@ async function sharedNow(s, { refresh = false } = {}) {
   const sc = aiScope(v.getSettings());
   if (sc.mode === 'none') throw new SessionError('no_access', NO_ACCESS);
   const notes = (await s.allNotes((m) => aiPathAllowed(sc, m.path))).filter((n) => !aiHiddenByNote(n.fm));
-  return { v, sc, notes };
+  return { v, sc, notes: sc.secrets ? notes.map(hiddenNote) : notes };
+}
+
+// Passwords and tokens (secrets.js): every tool reads, searches and queries the notes with them hidden, so an
+// assistant can't even find one by searching for it. Writes put them back from the note as it was.
+const hiddenCache = new WeakMap(); // the session's parsed note → the same with its secrets hidden
+function hiddenNote(n) {
+  let h = hiddenCache.get(n);
+  if (!h) {
+    const { text, secrets } = hideSecrets(n.text);
+    h = secrets.length ? { ...parseNote({ id: n.id, path: n.path, text, created: n.ctime, updated: n.mtime }), secretsHidden: secrets.length } : n;
+    hiddenCache.set(n, h);
+  }
+  return h;
+}
+const shownText = (sc, text) => (sc.secrets ? hideSecrets(text).text : text);
+// A change to a note, made on the text as the assistant sees it and saved with the secrets put back: nothing the
+// assistant does can depend on a value it can't see (finding a heading by guessing a secret in it, say).
+const onShown = (sc, doc, change) => restore(sc, change(shownText(sc, doc)), doc);
+
+function restore(sc, next, before) {
+  if (!sc.secrets) return next;
+  try {
+    return restoreSecrets(next, before);
+  } catch (e) {
+    if (e.message === 'bad_secret_ref') throw new SessionError('bad_secret_ref', 'A “[secret hidden #N]” that the note does not have: hidden secrets can be kept where they are or moved, never made up. Nothing was written.');
+    if (e.message === 'secret_moved') throw new SessionError('secret_moved', 'A hidden secret can only go where it is still hidden (after “Password:”, for example). Nothing was written.');
+    throw e;
+  }
 }
 
 function sharedFind(notes, ref) {
@@ -75,6 +105,14 @@ function sharedMust(notes, ref) {
   const hit = sharedFind(notes, ref);
   if (!hit) throw new SessionError('not_found', `The note “${cleanRef(ref)}” does not exist.`);
   return hit;
+}
+
+// Every list says how much it holds and how much it left out (by `limit`), with the answer's size in tokens (about
+// one per four characters), so the assistant knows whether to ask for more.
+function counted(out, returned, total) {
+  const res = { ...out, returned, total, omitted: Math.max(0, total - returned), tokens: 0 };
+  res.tokens = Math.ceil(JSON.stringify(res, null, 2).length / 4); // as the MCP server sends it
+  return res;
 }
 
 // What a tool tells the assistant about its access: the mode, and the folders only when they are what it can see.
@@ -124,22 +162,20 @@ export async function listNotes(s, { folder = '', recursive = true } = {}) {
     .filter((x) => !prefix || x.toLowerCase().startsWith(prefix))
     .filter((x) => recursive || parentPath(x).toLowerCase() === f.toLowerCase())
     .sort((a, b) => a.localeCompare(b, 'en'));
-  return { folder: f, folders, notes };
+  return counted({ folder: f, folders, notes }, notes.length, notes.length);
 }
 
 export async function readNote(s, { path }) {
   const { notes } = await shared(s);
   const n = sharedMust(notes, path);
-  return { path: n.path, created: n.ctime, updated: n.mtime, text: n.text };
+  return { path: n.path, created: n.ctime, updated: n.mtime, text: n.text, ...(n.secretsHidden ? { secretsHidden: n.secretsHidden } : {}) };
 }
 
 export async function search(s, { query, limit = 20 }) {
   const { notes } = await shared(s);
   const res = searchNotes(notes, String(query || ''), { limit, perNote: 3 });
-  return {
-    total: res.total || 0,
-    results: res.map((r) => ({ path: r.note.path, count: r.count, matches: r.matches.map((m) => ({ line: m.line + 1, text: m.text })) })),
-  };
+  const results = res.map((r) => ({ path: r.note.path, count: r.count, matches: r.matches.map((m) => ({ line: m.line + 1, text: m.text })) }));
+  return counted({ results }, results.length, res.total || 0);
 }
 
 export async function listTags(s) {
@@ -188,15 +224,19 @@ export async function backlinks(s, { path }) {
 // --- Escritura ---
 
 // A template the assistant can see (a hidden one counts as missing).
-function templateText(s, notes, ref, fallback) {
+async function templateText(s, v, notes, ref, fallback) {
   if (!ref) return fallback;
   const t = sharedFind(notes, ref) || sharedFind(notes, `${s.settings().templatesFolder}/${cleanRef(ref)}`);
   if (!t) {
     if (fallback != null) return fallback;
     throw new SessionError('not_found', `The template “${cleanRef(ref)}” does not exist.`);
   }
-  return t.text;
+  return v.read(t.id);
 }
+
+// A template filled in (title, date) on its text as the assistant sees it, with the template's secrets put back: a
+// title can't push a secret out of the place that hides it.
+const fillTemplate = (sc, tpl, vars) => onShown(sc, tpl, (t) => applyTemplate(t, vars));
 
 export async function createNote(s, { path, text = '', template }) {
   const { v, sc, notes } = await shared(s, { refresh: true });
@@ -205,10 +245,10 @@ export async function createNote(s, { path, text = '', template }) {
   if (!aiPathAllowed(sc, p)) throw notShared();
   const there = v.findByPath(p);
   if (there) throw notes.some((n) => n.id === there.id) ? new SessionError('exists', `The note “${p}” already exists.`) : notShared();
-  let body = text;
+  let body = restore(sc, text, '');
   if (template) {
-    const tpl = applyTemplate(templateText(s, notes, template), { title: baseName(p), date: new Date() });
-    body = text ? `${tpl.replace(/\s*$/, '')}\n\n${text}` : tpl;
+    const tpl = fillTemplate(sc, await templateText(s, v, notes, template), { title: baseName(p), date: new Date() });
+    body = body ? `${tpl.replace(/\s*$/, '')}\n\n${body}` : tpl;
   }
   await v.createNote(p, body);
   s.assertSaved();
@@ -217,14 +257,14 @@ export async function createNote(s, { path, text = '', template }) {
 
 export async function writeNote(s, { path, text, create = false }) {
   if (typeof text !== 'string') throw new SessionError('bad_text', 'The note text is missing.');
-  const { v, notes } = await shared(s, { refresh: true });
+  const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedFind(notes, path);
   if (!hit) {
     if (!create) throw new SessionError('not_found', `The note “${cleanRef(path)}” does not exist. Use create: true to create it.`);
     return createNote(s, { path, text });
   }
-  await v.read(hit.id); // base for merging if it changed on another device
-  const res = await v.saveNote(hit.id, text);
+  const before = await v.read(hit.id); // also the base for merging if it changed on another device
+  const res = await v.saveNote(hit.id, restore(sc, text, before));
   s.assertSaved();
   return { path: hit.path, saved: true, ...saveInfo(v, res) };
 }
@@ -301,14 +341,14 @@ export function setProperty(doc, key, value) {
 
 export async function appendNote(s, { path, text, heading, create = false }) {
   if (typeof text !== 'string' || !text.trim()) throw new SessionError('bad_text', 'The text to append is missing.');
-  const { v, notes } = await shared(s, { refresh: true });
+  const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedFind(notes, path);
   if (!hit) {
     if (!create || heading) throw new SessionError('not_found', `The note “${cleanRef(path)}” does not exist.`);
     return createNote(s, { path, text });
   }
   const doc = await v.read(hit.id);
-  const res = await v.saveNote(hit.id, appendText(doc, text, heading));
+  const res = await v.saveNote(hit.id, onShown(sc, doc, (t) => appendText(t, text, heading)));
   s.assertSaved();
   return { path: hit.path, saved: true, ...saveInfo(v, res) };
 }
@@ -328,11 +368,11 @@ export async function dailyNote(s, { date, create = true } = {}) {
     return { path: p, created: false, text: seen.text };
   }
   if (!create) return { path: p, created: false, exists: false };
-  const tpl = templateText(s, notes, ws.dailyTemplate || '', DAILY_TEMPLATE);
-  const text = applyTemplate(tpl, { title: isoDate(d), date: d });
+  const tpl = await templateText(s, v, notes, ws.dailyTemplate || '', DAILY_TEMPLATE);
+  const text = fillTemplate(sc, tpl, { title: isoDate(d), date: d });
   await v.createNote(p, text);
   s.assertSaved();
-  return { path: p, created: true, text };
+  return { path: p, created: true, text: shownText(sc, text) };
 }
 
 // --- The vault's helper (P19) ---
@@ -347,24 +387,26 @@ async function saveText(s, v, hit, text) {
 export async function editSection(s, { path, heading, text }) {
   if (typeof text !== 'string') throw new SessionError('bad_text', 'The section text is missing.');
   if (!heading) throw new SessionError('bad_heading', 'The heading is missing.');
-  const { v, notes } = await shared(s, { refresh: true });
+  const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedMust(notes, path);
-  return saveText(s, v, hit, replaceSection(await v.read(hit.id), heading, text));
+  const doc = await v.read(hit.id);
+  return saveText(s, v, hit, onShown(sc, doc, (t) => replaceSection(t, heading, text)));
 }
 
 export async function setNoteProperty(s, { path, key, value = null }) {
-  const { v, notes } = await shared(s, { refresh: true });
+  const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedMust(notes, path);
-  const next = setProperty(await v.read(hit.id), String(key ?? '').trim(), value);
-  return { ...(await saveText(s, v, hit, next)), properties: parseFrontmatter(next).data || {} };
+  const doc = await v.read(hit.id);
+  const next = onShown(sc, doc, (t) => setProperty(t, String(key ?? '').trim(), value));
+  return { ...(await saveText(s, v, hit, next)), properties: parseFrontmatter(shownText(sc, next)).data || {} };
 }
 
 // Ticks (or unticks) a task, by its line number (1-based, as list_tasks and search give it) or by its text.
 export async function toggleTask(s, { path, line, text, done = true }) {
-  const { v, notes } = await shared(s, { refresh: true });
+  const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedMust(notes, path);
   const doc = await v.read(hit.id);
-  const n = parseNote({ id: hit.id, path: hit.path, text: doc });
+  const n = parseNote({ id: hit.id, path: hit.path, text: shownText(sc, doc) });
   let task = null;
   if (Number.isInteger(line)) task = n.tasks.find((t) => t.line === line - 1);
   else if (typeof text === 'string' && text.trim()) {
@@ -392,7 +434,8 @@ export async function listTasks(s, { folder = '', path, done = false, limit = 10
     }
   }
   out.sort((a, b) => a.path.localeCompare(b.path, 'en') || a.line - b.line);
-  return { total: out.length, tasks: out.slice(0, limit) };
+  const tasks = out.slice(0, limit);
+  return counted({ tasks }, tasks.length, out.length);
 }
 
 // Moves or renames a note and rewrites the links that pointed to it in every note, as the app does. Links in notes
@@ -408,19 +451,23 @@ export async function moveNote(s, { path, to }) {
   if (there) throw notes.some((n) => n.id === there.id) ? new SessionError('exists', `The note “${dest}” already exists.`) : notShared();
   const allPaths = v.notes().map((n) => n.path);
   const from = hit.path;
-  await v.renameNote(hit.id, dest);
-  s.assertSaved();
   const changes = linkChanges([{ from, to: dest }], allPaths);
+  // The links are worked out before anything moves. In a note the assistant can see, they are rewritten on the text
+  // as it sees it and the secrets put back, so the new name can't push a secret out of the place that hides it
+  // (that refuses the move, before anything is saved).
+  const visible = new Set(notes.map((n) => n.id));
   const updates = [];
   for (const n of v.notes()) {
-    const next = rewriteLinks(await v.read(n.id), changes);
-    if (next != null) updates.push({ id: n.id, text: next });
+    const doc = await v.read(n.id);
+    const next = visible.has(n.id) ? onShown(sc, doc, (t) => rewriteLinks(t, changes) ?? t) : rewriteLinks(doc, changes);
+    if (next != null && next !== doc) updates.push({ id: n.id, text: next });
   }
+  await v.renameNote(hit.id, dest);
+  s.assertSaved();
   if (updates.length) {
     await v.saveMany(updates, 'update links');
     s.assertSaved();
   }
-  const visible = new Set(notes.map((n) => n.id));
   return { from, path: dest, moved: true, linksUpdatedIn: updates.filter((u) => visible.has(u.id)).length };
 }
 
@@ -446,10 +493,10 @@ export async function query(s, { query: src }) {
   const res = runQuery(q, notes, { exclude: [s.settings().templatesFolder], now: new Date() });
   const val = (x) => (x && typeof x === 'object' && x.link ? x.link.path : Array.isArray(x) ? x.map(val) : x);
   if (res.type === 'TASK') {
-    return { type: 'TASK', count: res.count, groups: res.groups.map((g) => ({ key: g.key, path: g.note.path, tasks: g.tasks.map((t) => ({ line: t.line + 1, text: t.text, done: t.completed })) })) };
+    return counted({ type: 'TASK', count: res.count, groups: res.groups.map((g) => ({ key: g.key, path: g.note.path, tasks: g.tasks.map((t) => ({ line: t.line + 1, text: t.text, done: t.completed })) })) }, res.count, res.matched ?? res.count);
   }
-  if (res.type === 'LIST') return { type: 'LIST', count: res.count, notes: res.notes.map((n) => n.path) };
-  return { type: 'TABLE', count: res.count, headers: res.headers, rows: res.rows.map((r) => ({ path: r.note.path, values: r.values.map(val) })) };
+  if (res.type === 'LIST') return counted({ type: 'LIST', count: res.count, notes: res.notes.map((n) => n.path) }, res.count, res.matched ?? res.count);
+  return counted({ type: 'TABLE', count: res.count, headers: res.headers, rows: res.rows.map((r) => ({ path: r.note.path, values: r.values.map(val) })) }, res.count, res.matched ?? res.count);
 }
 
 // Notes nobody links to, links to notes that don't exist, and empty notes (among the shared ones).
@@ -469,14 +516,26 @@ export async function vaultHealth(s, { limit = 50 } = {}) {
   const ordinary = (n) => !skip.some((f) => n.path.toLowerCase().startsWith(f)) && n.path.toLowerCase() !== String(ws.home || '').toLowerCase();
   const orphans = notes.filter((n) => ordinary(n) && !linked.has(n.id) && !n.links.size).map((n) => n.path).sort();
   const empty = notes.filter((n) => ordinary(n) && !(parseFrontmatter(n.text).body || '').trim()).map((n) => n.path).sort();
-  return { orphans: orphans.slice(0, limit), orphanCount: orphans.length, unresolved: unresolved.slice(0, limit), unresolvedCount: unresolved.length, empty: empty.slice(0, limit) };
+  // Notes whose review date has come (`review: YYYY-MM-DD`, with `review-reason`), the most overdue first.
+  const tpls = ws.templatesFolder ? `${ws.templatesFolder.toLowerCase()}/` : null;
+  const due = reviewsDue(notes.filter((n) => !tpls || !n.path.toLowerCase().startsWith(tpls)), new Date())
+    .map((r) => ({ path: r.note.path, date: r.date, ...(r.reason ? { reason: r.reason } : {}), daysLate: r.daysLate }));
+  const out = {
+    reviewDue: due.slice(0, limit), reviewDueCount: due.length,
+    orphans: orphans.slice(0, limit), orphanCount: orphans.length,
+    unresolved: unresolved.slice(0, limit), unresolvedCount: unresolved.length,
+    empty: empty.slice(0, limit), emptyCount: empty.length,
+  };
+  const lists = [out.reviewDue, out.orphans, out.unresolved, out.empty];
+  return counted(out, lists.reduce((n, l) => n + l.length, 0), due.length + orphans.length + unresolved.length + empty.length);
 }
 
 export async function recentChanges(s, { days = 7, limit = 30 } = {}) {
   const { notes } = await shared(s);
   const since = Date.now() - Math.max(0, Number(days) || 0) * 86400000;
   const out = notes.filter((n) => Date.parse(n.mtime) >= since).sort((a, b) => b.mtime.localeCompare(a.mtime));
-  return { days, total: out.length, notes: out.slice(0, limit).map((n) => ({ path: n.path, updated: n.mtime, created: n.ctime })) };
+  const list = out.slice(0, limit).map((n) => ({ path: n.path, updated: n.mtime, created: n.ctime }));
+  return counted({ days, notes: list }, list.length, out.length);
 }
 
 // The owner's instructions for assistants: a note (“Assistant” by default) that says how the vault is organized.

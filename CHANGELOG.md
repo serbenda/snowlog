@@ -6,6 +6,14 @@ and versions follow [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Passwords and tokens never reach an AI assistant** (P26): the agent server hands it `[secret hidden #N]` in their
+  place (token shapes, the value after "Password:" or "API key:", private keys, and what you mark with
+  `%%secret …%%` or a ```secret block), and puts them back when it writes the note. On by default; Settings →
+  Assistants.
+- **Review dates**: `review: YYYY-MM-DD` (and `review-reason`) in a note's properties; ⋯ → **Notes to review** lists
+  the ones due, and an assistant sees them in `vault_health`.
+- Every list an assistant gets says how much it holds and how much it left out (`returned`, `total`, `omitted`,
+  `tokens`).
 - **Related notes and suggested links** in the right panel: the notes closest to the open one (shared tags, links
   and rare words) and the titles it mentions without a link, with "Add link". Worked out in the browser, with no AI
   and no network.

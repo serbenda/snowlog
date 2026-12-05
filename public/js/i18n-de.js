@@ -638,4 +638,13 @@ export const DE = {
   "The person who created the vault cannot be removed: their recovery code would still open it.": "Die Person, die den Tresor erstellt hat, kann nicht entfernt werden: Ihr Wiederherstellungscode würde ihn weiterhin öffnen.",
   "Only the person who created the shared vault has a recovery code.": "Nur die Person, die den geteilten Tresor erstellt hat, hat einen Wiederherstellungscode.",
   "A shared vault has room for 100 members at most.": "Ein geteilter Tresor hat Platz für höchstens 100 Mitglieder.",
+  "Notes to review": "Zu prüfende Notizen",
+  "Notes to review…": "Zu prüfende Notizen…",
+  "1 day late": "1 Tag überfällig",
+  "{n} days late": "{n} Tage überfällig",
+  "Due today": "Heute fällig",
+  "No note is due for review. Give a note the property “review” with a date (YYYY-MM-DD), and “review-reason” with what to check.": "Keine Notiz ist zur Prüfung fällig. Gib einer Notiz die Eigenschaft „review“ mit einem Datum (JJJJ-MM-TT) und „review-reason“ mit dem, was zu prüfen ist.",
+  "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "Notizen, deren Prüfdatum gekommen ist, die überfälligsten zuerst. Wenn du das Datum verschiebst oder löschst, verschwindet die Notiz aus der Liste.",
+  "Hide passwords and tokens from assistants": "Passwörter und Tokens vor Assistenten verbergen",
+  "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "Verborgen werden: bekannte Token-Formate, der Wert nach „Password:“, „Token:“ oder „API key:“ (auch „Passwort:“), private Schlüssel und was du mit %%secret …%% oder einem ```secret-Block markierst. Ein Muster kann eines übersehen: Für das, was nie hinausgehen darf, nutze diese Markierungen oder „ai: false“.",
 };

@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { aiScope, aiPathAllowed, aiFolderVisible, aiHiddenByNote, aiNoteVisible } from '../public/js/aiscope.js';
 
 test('the scope from the settings: everything by default, and nonsense falls back to it', () => {
-  assert.deepEqual(aiScope(undefined), { mode: 'all', folders: [] });
-  assert.deepEqual(aiScope({ ai: { mode: 'weird', folders: 'x' } }), { mode: 'all', folders: [] });
-  assert.deepEqual(aiScope({ ai: { mode: 'only', folders: [' /Work/ ', 'Work', '', null, 'A\\B//C'] } }), { mode: 'only', folders: ['Work', 'A/B/C'] });
+  assert.deepEqual(aiScope(undefined), { mode: 'all', folders: [], secrets: true });
+  assert.deepEqual(aiScope({ ai: { mode: 'weird', folders: 'x' } }), { mode: 'all', folders: [], secrets: true });
+  assert.deepEqual(aiScope({ ai: { mode: 'only', folders: [' /Work/ ', 'Work', '', null, 'A\\B//C'] } }), { mode: 'only', folders: ['Work', 'A/B/C'], secrets: true });
 });
 
 test('folders: left out, only these, nothing; a folder is matched whole, not by its start', () => {

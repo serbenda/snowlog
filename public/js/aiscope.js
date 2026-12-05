@@ -4,11 +4,13 @@
 // settings (`ai`), and enforced by the agent server on the owner's computer (agent/ops.js), which is the only part
 // that hands notes to an assistant. No assistant tool can change it.
 //
-//   settings.ai = { mode: 'all' | 'only' | 'none', folders: ['Private', 'Work/HR'] }
+//   settings.ai = { mode: 'all' | 'only' | 'none', folders: ['Private', 'Work/HR'], hideSecrets: false }
+//     (`hideSecrets` is only stored when the owner turns it off: on by default)
 //     all:  every note except those in `folders` (the default)
 //     only: only the notes in `folders`
 //     none: nothing
 //   A note whose properties say `ai: false` (or no, off, private) is never shown, whatever the mode.
+//   Passwords and tokens in what is shown are hidden (secrets.js) unless `hideSecrets` is false.
 
 export const AI_MODES = ['all', 'only', 'none'];
 
@@ -19,7 +21,7 @@ export function aiScope(settings) {
   const ai = settings?.ai && typeof settings.ai === 'object' ? settings.ai : {};
   const mode = AI_MODES.includes(ai.mode) ? ai.mode : 'all';
   const folders = [...new Set((Array.isArray(ai.folders) ? ai.folders : []).map(clean).filter(Boolean))];
-  return { mode, folders };
+  return { mode, folders, secrets: ai.hideSecrets !== false };
 }
 
 const inFolder = (path, folder) => {

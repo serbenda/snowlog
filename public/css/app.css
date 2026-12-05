@@ -858,6 +858,9 @@ select.input { appearance: auto; }
 .assistant-changes { width: min(640px, 100%); }
 .assistant-list { max-height: 60vh; overflow: auto; }
 .assistant-change { padding: 8px 0; border-top: 1px solid var(--border); }
+.review-row { padding: 6px 0; border-top: 1px solid var(--border); }
+.review-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.review-row p.sub { margin: 2px 0 0; }
 .assistant-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .assistant-head .btn { margin-left: auto; }
 .assistant-head .sub, .assistant-change .sub { color: var(--text-muted); font-size: 13px; }

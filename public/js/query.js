@@ -343,6 +343,7 @@ export function runQuery(q, notes, { exclude = [], now } = {}) {
       }
     }
     rows = sortRows(rows, (r) => ({ note: r.note, task: r.task, now }));
+    const matched = rows.length; // before LIMIT
     if (q.limit != null) rows = rows.slice(0, q.limit);
     const groups = new Map();
     for (const r of rows) {
@@ -352,20 +353,22 @@ export function runQuery(q, notes, { exclude = [], now } = {}) {
     }
     const list = [...groups.values()];
     if (!q.sort.length) list.sort((a, b) => a.note.path.localeCompare(b.note.path, 'en'));
-    return { type: 'TASK', groups: list, count: rows.length };
+    return { type: 'TASK', groups: list, count: rows.length, matched };
   }
 
   let rows = pool.filter((note) => pass({ note, now }));
   if (q.sort.length) rows = sortRows(rows, (n) => ({ note: n, now }));
   else rows.sort((a, b) => a.path.localeCompare(b.path, 'en'));
+  const matched = rows.length; // before LIMIT
   if (q.limit != null) rows = rows.slice(0, q.limit);
-  if (q.type === 'LIST') return { type: 'LIST', notes: rows, count: rows.length };
+  if (q.type === 'LIST') return { type: 'LIST', notes: rows, count: rows.length, matched };
   return {
     type: 'TABLE',
     headers: q.columns.map((c) => c.label),
     withoutId: Boolean(q.withoutId),
     rows: rows.map((note) => ({ note, values: q.columns.map((c) => evalExpr(c.expr, { note, now })) })),
     count: rows.length,
+    matched,
   };
 }
 

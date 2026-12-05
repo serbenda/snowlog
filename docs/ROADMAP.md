@@ -12,7 +12,7 @@
 | S3 | Release | Independent security review with no open High findings; portable file tested on real Firefox and Safari; the repo on the template's guardrails; no High risks open | ✅ |
 | S4 | Day to day, better than desktop notes apps | Footnotes, block references, panes side by side and tabs, a properties editor and table views, diagrams from text in notes; all in every language, tested | ✅ |
 | S5 | Company use | A company runs its own copy against its own GitHub (Enterprise Cloud or Server) with its own rules; colleagues share a vault without anyone else reading it; signed installers for managed computers; the documents a security team asks for | ⏳ |
-| S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ⏳ (P26 planned) |
+| S6 | A second brain | An assistant (through the agent server on the owner's computer) captures, organizes, distills and answers from the notes, reading only what the owner shares, with every change it makes visible and reversible | ✅ |
 
 Legend: ⬜ not started · ⏳ in progress · ✅ done
 
@@ -72,4 +72,4 @@ of its own, since VISION rules out third parties in the page.
 | P21 | [See and undo what an assistant changed](phases/P21-assistant-undo.md): its commits marked as its own, a list in the app with "undo" | ✅ |
 | P22 | [Related notes and suggested links](phases/P22-related-notes.md), computed in the browser with no AI and no network (works in the portable file too) | ✅ |
 | P23 | [Quick capture](phases/P23-quick-capture.md): an inbox, a capture shortcut, share to Snowlog from the phone | ✅ |
-| P26 | [What the assistant gets](phases/P26-assistant-care.md): passwords and tokens in a note hidden from assistants (and kept when they write), review dates with a reason, lists that say how much they left out | ⬜ |
+| P26 | [What the assistant gets](phases/P26-assistant-care.md): passwords and tokens in a note hidden from assistants (and kept when they write), review dates with a reason, lists that say how much they left out | ✅ |

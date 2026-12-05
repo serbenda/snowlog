@@ -434,6 +434,116 @@ test('the vault\'s helper: tasks, moving and archiving with links, queries, heal
   }
 });
 
+test('P26: secrets hidden from assistants and kept when they write; review dates; every list says what it left out', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await appRepo.fetchHead();
+  await app.loadIndex();
+  const GH = `ghp_${'a1B2c3D4e5'.repeat(4)}`;
+  const WIFI = `# Wifi\nPassword: CasaRural2026\nCI token ${GH}\n- [ ] change the router\n- [ ] call the landlord\n`;
+  await app.createNote('Keys/Wifi', WIFI);
+  await app.createNote('Keys/Todo', `---\napi_key: k-123456\n---\n- [ ] rotate ${GH} soon\nsee [[Keys/Wifi]] with ${GH}\n`);
+  await app.createNote('Templates/Keys', 'Password: from-the-template\n');
+  await app.createNote('Keys/Review', '---\nreview: 2020-01-02\nreview-reason: is the plan still paid?\n---\nplan');
+  await app.createNote('Keys/Later', '---\nreview: 2999-01-01\n---\nlater');
+  await app.createNote('Keys/Bad', '---\nreview: someday\n---\nbad date');
+  const real = async (path) => { await appRepo.fetchHead(); await app.loadIndex(); return app.read(app.findByPath(path).id); };
+  let { session } = newSession(agentDir);
+  try {
+    // Reading, searching and querying never show them, nor find them.
+    const r = await ops.readNote(session, { path: 'Keys/Wifi' });
+    assert.equal(r.text, '# Wifi\nPassword: [secret hidden #1]\nCI token [secret hidden #2]\n- [ ] change the router\n- [ ] call the landlord\n');
+    assert.equal(r.secretsHidden, 2);
+    for (const q of ['CasaRural2026', GH, 'a1B2c3D4e5']) assert.equal((await ops.search(session, { query: q })).total, 0, q);
+    const found = await ops.search(session, { query: 'Wifi' });
+    assert.ok(!JSON.stringify(found).includes('CasaRural2026'));
+    // Every other tool that hands over text: tasks, queries (properties too), backlinks, a template, the daily note.
+    const leaks = (x) => /CasaRural2026|a1B2c3D4e5|k-123456|from-the-template/.test(JSON.stringify(x));
+    const todo = await ops.listTasks(session, { path: 'Keys/Todo' });
+    assert.deepEqual(todo.tasks.map((t) => t.text), ['rotate [secret hidden #2] soon']);
+    assert.ok(Number.isInteger(todo.tokens) && todo.returned + todo.omitted === todo.total);
+    for (const res of [
+      todo,
+      await ops.query(session, { query: 'TASK FROM "Keys"' }),
+      await ops.query(session, { query: 'TABLE api_key FROM "Keys"' }),
+      await ops.backlinks(session, { path: 'Keys/Wifi' }),
+      await ops.links(session, { path: 'Keys/Todo' }),
+      await ops.readNote(session, { path: 'Templates/Keys' }),
+    ]) assert.ok(!leaks(res), JSON.stringify(res));
+    await assert.rejects(ops.toggleTask(session, { path: 'Keys/Todo', text: 'a1B2c3D4e5' }), (e) => e.code === 'task_not_found', 'not found by its secret');
+    await ops.createNote(session, { path: 'Keys/From template', template: 'Keys' });
+    assert.equal(await real('Keys/From template'), 'Password: from-the-template\n', 'a template keeps its secret');
+    assert.ok(!leaks(await ops.readNote(session, { path: 'Keys/From template' })));
+
+    // Writing back what it was given keeps every secret; an edit around them too.
+    await ops.writeNote(session, { path: 'Keys/Wifi', text: r.text.replace('# Wifi', '# Wifi at home') });
+    assert.equal(await real('Keys/Wifi'), WIFI.replace('# Wifi', '# Wifi at home'));
+    await ops.editSection(session, { path: 'Keys/Wifi', heading: 'Wifi at home', text: 'Old password: [secret hidden #1]\nCI token [secret hidden #2]' });
+    assert.equal(await real('Keys/Wifi'), `# Wifi at home\nOld password: CasaRural2026\nCI token ${GH}\n`);
+    await ops.setNoteProperty(session, { path: 'Keys/Wifi', key: 'tags', value: 'home' });
+    assert.match(await real('Keys/Wifi'), /Old password: CasaRural2026/);
+
+    // Made up, or moved where it would show: refused, nothing written.
+    const before = await real('Keys/Wifi');
+    await assert.rejects(ops.writeNote(session, { path: 'Keys/Wifi', text: 'x [secret hidden #9]' }), (e) => e.code === 'bad_secret_ref');
+    await assert.rejects(ops.appendNote(session, { path: 'Keys/Wifi', text: 'It is [secret hidden #1]' }), (e) => e.code === 'secret_moved');
+    await assert.rejects(ops.createNote(session, { path: 'Keys/Copy', text: 'Password: [secret hidden #1]' }), (e) => e.code === 'bad_secret_ref');
+    assert.equal(await real('Keys/Wifi'), before);
+    assert.equal(app.findByPath('Keys/Copy'), null);
+
+    // An assistant steered against the owner (the security review's cases) gets nothing back:
+    // a move whose new name would push a password out of its place is refused before anything moves;
+    await app.createNote('Keys/Bank', 'my bank');
+    await app.createNote('Keys/Links', '- [[Bank]] password: hunter2\n');
+    await assert.rejects(ops.moveNote(session, { path: 'Keys/Bank', to: 'Keys/Bank=x' }), (e) => e.code === 'secret_moved');
+    await assert.rejects(ops.moveNote(session, { path: 'Keys/Bank', to: `Keys/${'B'.repeat(45)}` }), (e) => e.code === 'secret_moved');
+    assert.equal(await real('Keys/Links'), '- [[Bank]] password: hunter2\n');
+    assert.ok(app.findByPath('Keys/Bank'), 'not moved');
+    // a heading made of a secret can't be found by guessing it (right and wrong guesses answer the same);
+    await app.createNote('Keys/Pin', '## %%secret 4821%%\nbody\n');
+    await appRepo.fetchHead();
+    const guess = (g) => ops.appendNote(session, { path: 'Keys/Pin', heading: `%%secret ${g}%%`, text: 'x' }).then(() => 'ok', (e) => e.code);
+    assert.deepEqual([await guess('1234'), await guess('4821')], ['heading_not_found', 'heading_not_found']);
+    assert.equal(await real('Keys/Pin'), '## %%secret 4821%%\nbody\n');
+    // a template's title can't push its secret out either.
+    await app.createNote('Templates/Login', '{{title}} password: tpl-secret\n');
+    await assert.rejects(ops.createNote(session, { path: 'Keys/Site=1', template: 'Login' }), (e) => e.code === 'secret_moved');
+    await ops.createNote(session, { path: 'Keys/Site', template: 'Login' });
+    assert.equal(await real('Keys/Site'), 'Site password: tpl-secret\n');
+
+    // Review dates: due ones with their reason, not future ones or bad dates.
+    const health = await ops.vaultHealth(session);
+    assert.deepEqual(health.reviewDue.map((x) => x.path), ['Keys/Review']);
+    assert.equal(health.reviewDue[0].reason, 'is the plan still paid?');
+    assert.ok(health.reviewDue[0].daysLate > 365);
+
+    // Counts: returned, total, omitted and tokens, and they add up.
+    const tasks = await ops.listTasks(session, { folder: 'Helper', limit: 0 });
+    assert.equal(tasks.returned + tasks.omitted, tasks.total);
+    const one = await ops.search(session, { query: 'Keys', limit: 1 });
+    assert.deepEqual([one.returned, one.results.length], [1, 1]);
+    assert.ok(one.total >= 1 && one.omitted === one.total - 1);
+    const cut = await ops.query(session, { query: 'LIST FROM "Keys" LIMIT 2' });
+    assert.deepEqual([cut.returned, cut.omitted], [2, cut.total - 2], 'what LIMIT cut is counted');
+    assert.ok(cut.total >= 5);
+    for (const res of [one, cut, health, await ops.listNotes(session), await ops.recentChanges(session, { days: 1, limit: 2 }), await ops.query(session, { query: 'LIST FROM "Keys"' })]) {
+      assert.ok(Number.isInteger(res.tokens) && res.tokens > 0);
+      assert.equal(res.returned + res.omitted, res.total);
+    }
+    session.lock();
+
+    // The owner turns it off: the text is as it is.
+    await app.saveSettings({ ...app.getSettings(), ai: { mode: 'all', folders: [], hideSecrets: false } });
+    ({ session } = newSession(agentDir));
+    assert.match((await ops.readNote(session, { path: 'Keys/Wifi' })).text, /Old password: CasaRural2026/);
+  } finally {
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    await app.saveSettings({ ...app.getSettings(), ai: { mode: 'all', folders: [] } });
+    session.lock();
+  }
+});
+
 test('MCP prompts for a second brain', async () => {
   const out = [];
   const { session } = newSession(agentDir);

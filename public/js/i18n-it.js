@@ -638,4 +638,13 @@ export const IT = {
   "The person who created the vault cannot be removed: their recovery code would still open it.": "Chi ha creato la cassaforte non può essere rimosso: il suo codice di recupero la aprirebbe ancora.",
   "Only the person who created the shared vault has a recovery code.": "Solo chi ha creato la cassaforte condivisa ha un codice di recupero.",
   "A shared vault has room for 100 members at most.": "Una cassaforte condivisa ha posto per 100 membri al massimo.",
+  "Notes to review": "Note da rivedere",
+  "Notes to review…": "Note da rivedere…",
+  "1 day late": "1 giorno di ritardo",
+  "{n} days late": "{n} giorni di ritardo",
+  "Due today": "Da rivedere oggi",
+  "No note is due for review. Give a note the property “review” with a date (YYYY-MM-DD), and “review-reason” with what to check.": "Nessuna nota è da rivedere. Dai a una nota la proprietà «review» con una data (AAAA-MM-GG) e «review-reason» con cosa controllare.",
+  "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "Le note la cui data di revisione è arrivata, prima le più in ritardo. Spostare avanti la data o toglierla toglie la nota dall’elenco.",
+  "Hide passwords and tokens from assistants": "Nascondere password e token agli assistenti",
+  "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "Vengono nascosti: i formati noti di token, il valore dopo «Password:», «Token:» o «API key:», le chiavi private e ciò che segni con %%secret …%% o un blocco ```secret. Un modello può non vederne uno: per ciò che non deve mai uscire, usa questi segni o «ai: false».",
 };

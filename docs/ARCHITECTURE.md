@@ -34,7 +34,7 @@ flowchart LR
 | Service worker | Stores the web app itself for offline use; never GitHub or sign-in responses | — | `public/sw.js` |
 | Portable build | Bundles `public/` into one HTML file with hashed script and style: `connect-src 'none'`, or (`--github`) only the GitHub API | Node script | `scripts/build-portable.mjs` |
 | GitHub token | The personal token: the link to GitHub's form, its kind, the reminder; stored encrypted with the DEK | — | `public/js/auth.js` |
-| Assistants | What assistants can read (`aiscope.js`), used by the agent server; their commits listed and undone in the app (`Vault.assistantChanges`, `undoAssistantChange`) | — | `public/js/aiscope.js`, `public/js/vault.js` |
+| Assistants | What assistants can read (`aiscope.js`) and the passwords and tokens hidden from them (`secrets.js`), both enforced by the agent server; review dates (`review.js`), in the app and the agent; their commits listed and undone in the app (`Vault.assistantChanges`, `undoAssistantChange`) | — | `public/js/aiscope.js`, `public/js/secrets.js`, `public/js/review.js`, `public/js/vault.js` |
 | Desktop app | A window that loads `public/` as is, with no commands exposed to the page | Tauri 2 | `desktop/` |
 | Agent access | MCP server (JSON-RPC over stdio) and session for scripts, over a local clone of the notes repository | Node, no dependencies | `agent/` (see [AGENT_ACCESS.md](AGENT_ACCESS.md)) |
 

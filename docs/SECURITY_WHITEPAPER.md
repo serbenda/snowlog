@@ -46,7 +46,9 @@ the encrypted index ([ADR 0012](decisions/0012-shared-vaults.md), [format](FORMA
 5. **Backups:** an encrypted `.snowlog` file downloaded to the device; an unencrypted export only if the company's
    rules allow it.
 6. **Assistants (optional):** only through the agent server on the person's computer, only the folders the person
-   allows, never notes marked `ai: false`; every change is a commit they can undo. The company can switch it off.
+   allows, never notes marked `ai: false`, and never the passwords and tokens inside the notes it does read (they
+   reach it as `[secret hidden #N]` and are kept when it writes); every change is a commit they can undo. The
+   company can switch it off.
 7. **Shared from another app (Android):** the text goes from the share sheet to the page after `#` in the address,
    never to a server, and is not stored until the person saves it as a note.
 
