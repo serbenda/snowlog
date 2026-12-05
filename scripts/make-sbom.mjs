@@ -66,7 +66,8 @@ export function makeSbom() {
     })),
     ...npm.map(([path, p]) => {
       const name = path.replace(/^.*node_modules\//, '');
-      const purl = `pkg:npm/${name.replace('@', '%40')}@${p.version}`;
+      // A scoped package's leading @ is written %40 in a purl (pkg:npm/%40tauri-apps/cli@…).
+      const purl = `pkg:npm/${name.startsWith('@') ? `%40${name.slice(1)}` : name}@${p.version}`;
       const [alg, b64] = String(p.integrity || '').split('-');
       return {
         type: 'application', 'bom-ref': purl, name, version: p.version, purl, scope: 'excluded',

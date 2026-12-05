@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — SBOM: CodeQL finding on the npm purl
+- **Phase / issue:** P16
+- **What:** `scripts/make-sbom.mjs` writes the leading `@` of a scoped npm package as `%40` explicitly (only the
+  first character), instead of `replace('@', …)`. Same output.
+- **Why:** CodeQL (js/incomplete-sanitization, high) flagged the replace of only the first `@` on PR #38, and the
+  CodeQL check blocked the PR. The intent was right; the code now says it.
+- **Rejected:** suppressing the alert (only the owner dismisses alerts).
+- **Files:** scripts/make-sbom.mjs, docs/WORKLOG.md
+- **Commits:** fix: purl of scoped npm packages in the SBOM
+- **Tested:** `npm test` (sbom tests); the generated SBOM is unchanged (`pkg:npm/%40tauri-apps/…`).
+- **Pending:** —
+
 ## 2026-12-05 — Shared vaults: design accepted (P14)
 - **Phase / issue:** P14
 - **What:** ADR 0012 marked accepted with the owner's three answers: option C (a key pair per member), one member
