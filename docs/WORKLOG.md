@@ -18,8 +18,8 @@
 
 ## 2026-12-05 — What the assistant gets: secrets hidden, review dates, honest counts
 - **Phase / issue:** [P26](phases/P26-assistant-care.md)
-- **What:** `public/js/secrets.js` finds passwords and tokens (token shapes, the password in a URL, private key and
-  ```secret blocks, labelled values in eight languages, `%%secret …%%`) and hides them as `[secret hidden #N]`; the
+- **What:** `public/js/secrets.js` finds passwords and tokens (token shapes, the password in a URL, private key blocks
+  and fenced blocks marked `secret`, labelled values in eight languages, `%%secret …%%`) and hides them as `[secret hidden #N]`; the
   agent server gives every tool the hidden text (search and queries included) and, on every write, puts them back
   from the note as it was, refusing made-up numbers and secrets moved where they would show. Setting in Settings →
   Assistants, on by default. `public/js/review.js`: `review:` and `review-reason:`, due notes in `vault_health` and
