@@ -1,18 +1,18 @@
 # P14 — Shared vaults
 
 - **Stage:** S5
-- **Status:** ⏳ design written, waiting for the owner's review ([ADR 0012](../decisions/0012-shared-vaults.md));
-  no code before it is accepted
+- **Status:** ⏳ design accepted 2026-12-05 ([ADR 0012](../decisions/0012-shared-vaults.md)); code next
 - **Issue:** —
 - **Dates:** 2026-12-04 →
-- **Owner approvals:** 2026-12-02 "empieza con S4, S5" (the ROADMAP asks for the design to be reviewed before code)
+- **Owner approvals:** 2026-12-02 "empieza con S4, S5" (the ROADMAP asks for the design to be reviewed before code);
+  2026-12-05 "Yes, option C"; one approver; recovery code for the creator only
 
 ## Goal
 Colleagues share one encrypted vault in their organization's repository, each with their own passphrase; removing
 someone cuts them off from what is written next.
 
 ## Scope
-**In (once the design is accepted):** key pairs per member, joining by request and fingerprint, removing with key
+**In:** key pairs per member, joining by request and fingerprint, removing with key
 rotation, the members list, format and threat model updates, vault fixtures, unit and e2e tests.
 
 **Out:** sharing single notes or folders; roles enforced by Snowlog (GitHub's permissions decide who writes); any

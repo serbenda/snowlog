@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-05 — Shared vaults: design accepted (P14)
+- **Phase / issue:** P14
+- **What:** ADR 0012 marked accepted with the owner's three answers: option C (a key pair per member), one member
+  approves a request after the fingerprint comparison, and only the creator has a recovery code. ROADMAP, STATE,
+  the P14 file and the indexes updated.
+- **Why:** the owner answered the ADR's questions ("Yes, option C"; one approver; creator's recovery code only).
+- **Rejected:** two approvers (a two-person team could not add anyone while one is away); a recovery code per member
+  (a member who forgets their passphrase simply asks to join again).
+- **Files:** docs/decisions/0012-shared-vaults.md, docs/decisions/README.md, docs/phases/P14-shared-vaults.md,
+  docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** docs: accept the shared vaults design (P14)
+- **Tested:** documents only.
+- **Pending:** P14 code.
+
 ## 2026-12-04 — Shared vaults: the design for review (P14)
 - **Phase / issue:** P14
 - **What:** ADR 0012 (proposed): a key pair per colleague (ECDH P-256), the data key wrapped to each public key,

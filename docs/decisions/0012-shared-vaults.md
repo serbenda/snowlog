@@ -1,6 +1,6 @@
 # 0012 — Shared vaults: one key pair per colleague, the data key wrapped for each
 
-- **Status:** proposed (waiting for the owner's review; no code before it is accepted)
+- **Status:** accepted (2026-12-05, by the owner: option C, one approver, recovery code for the creator only)
 - **Date:** 2026-12-04
 
 ## Context
@@ -75,7 +75,7 @@ permissions, branch rules). The interface shows who added whom and when.
 - **Ruled out:** a server that holds keys or brokers invitations; sharing single notes or folders (a vault is the
   unit; a folder for others is a second vault).
 
-## Questions for the owner
-1. Option C, or something simpler first (A, for a team that accepts a shared passphrase)?
-2. Should accepting a request need **two** members (a second pair of eyes), or one?
-3. Does the creator's recovery code stay the only one, or does each member get their own?
+## Questions for the owner (answered)
+1. ~~Option C, or something simpler first?~~ **Answered 2026-12-05: option C.**
+2. ~~One approver or two?~~ **Answered 2026-12-05: one member is enough, after the fingerprint comparison.**
+3. ~~Recovery code per member?~~ **Answered 2026-12-05: the creator's only; a member who forgets their passphrase asks to join again.**
