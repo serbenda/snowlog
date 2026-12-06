@@ -1,4 +1,4 @@
-# P27 — After the audit: assistants, key epochs, damaged index and attachments
+# P27 — After the audit, security now: key epochs, the agent, attachments
 
 - **Stage:** S7
 - **Status:** ⬜ planned
@@ -7,60 +7,56 @@
 - **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found)
 
 ## Goal
-The verified findings of the 2026-12-05 audit are fixed, except the shared-vault key swap, which needs a design of its
-own ([P28](P28-signed-member-slots.md)).
+The verified security findings of the 2026-12-05 audit that don't need a new design are fixed. The shared-vault key
+swap is [P28](P28-signed-member-slots.md); robustness and interface fixes are [P29](P29-audit-robustness.md).
 
 ## Scope
 **In:**
 - **C2** The next key epoch comes only from authenticated values (the opened slot's sealed epoch and this device's
-  highest epoch), never from the plaintext field; `wrapSlot` and `memberSlot` refuse an epoch over the limit; an
-  out-of-range plaintext epoch is ignored (`crypto.js:119-123`, `:213`, `:250`; `members.js:196`; `app.js:3785-3789`).
-- **C3** The agent keeps the highest epoch and index sequence it has seen in a small state file next to the clone and
-  refuses anything lower (`agent/session.js:56-63`).
-- **A2** The assistant guide is found only at its exact path, the agent's write tools refuse to change it, and the app
+  highest epoch), never from the plaintext field; `wrapSlot` and `memberSlot` refuse an epoch over the limit; the
+  plaintext epoch is never stored as "highest seen" (`crypto.js:119-123`, `:213`, `:250`; `members.js:196`;
+  `app.js:3785-3789`). Two devices rotating at once are reported as a conflict, not as a rollback.
+- **C3** The agent keeps the highest epoch and index sequence it has seen, outside the clone and outside any folder the
+  A1 setup lets the assistant write; it refuses anything lower, and warns (does not silently start over) when the
+  state is missing for a clone it has opened before (`agent/session.js:56-63`).
+- **A1** `docs/AGENT_ACCESS.md` and R-007: the sharing settings don't stop an assistant that can run commands; the
+  recommended setup starts the server with `node --disable-sigusr1` from a copy the assistant can't write, and keeps
+  the agent's state there.
+- **A2** The assistant guide is found only at its exact path; the agent's write tools refuse to change it; the app
   says when it changed (`agent/ops.js:542-547`, `resolveTarget`, `mcp.js:27-29`).
 - **A3** `set_property`, `move_note` and `archive_note` marked `destructiveHint: true` (`mcp.js:133`, `:151`, `:157`).
-- **A1** `docs/AGENT_ACCESS.md` and R-007: the sharing settings don't stop an assistant that can run commands; the
-  recommended setup starts the server with `node --disable-sigusr1` from a copy the assistant can't write.
 - **W1** An attachment's type is worked out again from its extension on every read, against the allowlist; attachments
   open with `noopener` (`app.js:4352-4355`).
-- **W2/W3** Bounded patterns and a line-length cap in `markdown.js` and the editor highlighter; a nesting limit for
-  quotes; a failed render shows the note as escaped text instead of breaking the view.
-- **Q8** A damaged index is told apart from a wrong key, and the app offers the previous index from the git history
-  or the local cache (`vault.js:153-158`).
-- **Q6** The drawing editor is translated (`t: tr`, the editor's strings in every language), with a test that every
-  `tr('…')` literal has a key and an e2e that opens a drawing.
-- **D1** A test for a drawing whose file can't be read: it must never be saved over (`app.js:4154-4167`); fix it if the
-  test fails.
-- The engine copied again from sketch after its P30 (`scripts/update-sketch.mjs`, refusing a dirty tree).
 
 **Out:**
-- C1, the shared-vault key swap: [P28](P28-signed-member-slots.md).
+- C1, the shared-vault key swap: [P28](P28-signed-member-slots.md) (after this phase: it builds on C2).
+- W2, W3, Q8, Q6, D1 and the engine copy: [P29](P29-audit-robustness.md).
 - C4, C5, C7 and the metadata items (Low): noted in RISKS for a later phase.
-- Splitting `app.js`, the performance test, an update check.
 
 ## Acceptance criteria
 - [ ] A `vault.json` with `epoch: 1000000000`: rotation, passphrase change and recovery all keep working (test that
-  fails today).
-- [ ] The agent refuses a `vault.json` or index older than one it has seen (test).
+  fails today); two concurrent rotations end in a conflict message, not a lockout (test).
+- [ ] The agent refuses a `vault.json` or index older than one it has seen; a missing state file for a known clone
+  warns (tests).
 - [ ] A note named `Assistant` outside the root is not the guide; `write_note`/`edit_section` on the guide are refused.
+- [ ] The three tools report `destructiveHint: true`.
 - [ ] An index entry claiming `text/html` for a `.pdf` opens as a PDF, or not at all; the tab has no opener.
-- [ ] `'[['×50000` and `'>'×5000` render in under 200 ms and don't throw.
-- [ ] A corrupted index shows "damaged" (not "key changed") and the previous index can be restored.
-- [ ] The drawing editor shows no English in Spanish; the new i18n test and the drawing e2e pass.
-- [ ] Every existing vault test (`vault-compat`) passes; `npm test`, `npm run test:e2e` and both portable builds pass.
+- [ ] Every existing vault test (`vault-compat`, `shared`) passes; `npm test`, `npm run test:e2e` and both portable
+  builds pass.
 
 ## Plan
 1. Tests first for each item (they fail on today's code).
-2. `crypto.js`, `members.js`, `app.js`: authenticated epochs. `agent/`: state file, guide by path, tool hints.
-3. `vault.js`, `app.js`: attachment types, damaged index and recovery. `markdown.js`, `editor.js`: bounded patterns.
-4. Drawing editor translations; the drawing test; engine copy from sketch.
-5. THREAT_MODEL, RISKS (R-007, new entries for C4, C5, C7), AGENT_ACCESS, WORKLOG.
+2. `crypto.js`, `members.js`, `app.js`: authenticated epochs and the conflict case.
+3. `agent/`: state file and its location, guide by path, tool hints; `docs/AGENT_ACCESS.md`.
+4. `vault.js`/`app.js`: attachment types and `noopener`.
+5. THREAT_MODEL, RISKS (R-007; new entries for C4, C5, C7), WORKLOG.
 
 ## Security impact
-- Touches the threat model's rows on key slots, rollback, assistants and attachments: each gets stricter. The new
-  agent state file holds two numbers, no secrets. No network, no dependency, CSP unchanged.
+- Touches the threat model's rows on key slots, rollback, assistants and attachments: each gets stricter. The agent's
+  state file holds two numbers per vault, no secrets. No network, no dependency, CSP unchanged.
 
 ## Risks and open questions
 - A vault that already has an out-of-range epoch (none known) must still open: covered by a test.
+- Challenge on the first draft changed: split into P27 (security) and P29 (robustness); the agent's state outside
+  anything the assistant can write, with a warning when it is missing; the concurrent-rotation case.
 - An independent review of the plan and of the patch by another model (Codex) is pending: the owner runs it.
