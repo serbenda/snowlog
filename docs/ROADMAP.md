@@ -73,3 +73,10 @@ of its own, since VISION rules out third parties in the page.
 | P22 | [Related notes and suggested links](phases/P22-related-notes.md), computed in the browser with no AI and no network (works in the portable file too) | ✅ |
 | P23 | [Quick capture](phases/P23-quick-capture.md): an inbox, a capture shortcut, share to Snowlog from the phone | ✅ |
 | P26 | [What the assistant gets](phases/P26-assistant-care.md): passwords and tokens in a note hidden from assistants (and kept when they write), review dates with a reason, lists that say how much they left out | ✅ |
+
+## S7 — Hardening after the audit (2026-12-05)
+
+| Phase | What | Status |
+|---|---|---|
+| P27 | [Assistants, key epochs, damaged index, attachments, regex limits, drawing editor translated](phases/P27-audit-hardening.md) (plan awaiting the owner's approval) | ⬜ |
+| P28 | [Shared vaults: signed key slots, so nobody with write access can swap the key](phases/P28-signed-member-slots.md) (design first: ADR 0013) | ⬜ |
