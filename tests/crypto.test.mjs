@@ -151,3 +151,24 @@ test('vaults made before epochs still open (epoch 0) and get a seal on their nex
   assert.equal((await C.openVault(changed, 'another passphrase')).epoch, 1);
   assert.ok(changed.keys.passphrase.seal);
 });
+
+test('audit: a plaintext epoch raised to the limit can\'t lock the owner out (key change, passphrase, recovery)', async () => {
+  const { vault, recoveryCode } = await C.createVault('a long passphrase', ITER);
+  const raised = structuredClone(vault);
+  raised.epoch = 1000000000; // anyone with write access to the repository can set this
+  // Rotation: the new vault still opens, with the passphrase and with the new recovery code.
+  const rotated = await C.rotateVault(raised, 'a long passphrase', 0, { knownEpoch: 1 });
+  assert.equal(rotated.epoch, 2);
+  assert.equal((await C.openVault(rotated.vault, 'a long passphrase')).epoch, 2);
+  await C.unlockWithAny(rotated.vault, rotated.recoveryCode);
+  // Passphrase change and recovery: the same.
+  const changed = await C.changePassphrase(raised, 'a long passphrase', 'another passphrase', 0, { knownEpoch: 1 });
+  assert.equal((await C.openVault(changed, 'another passphrase')).epoch, 2);
+  const rec = await C.recoverVault(raised, recoveryCode, 'recovered passphrase', { knownEpoch: 1 });
+  assert.equal(rec.epoch, 2);
+  assert.equal((await C.openVault(rec.vault, 'recovered passphrase')).epoch, 2);
+  // The device's own highest epoch is honoured, and nothing past the limit is ever sealed.
+  assert.equal((await C.rotateVault(vault, 'a long passphrase', 0, { knownEpoch: 40 })).epoch, 41);
+  await assert.rejects(C.rotateVault(vault, 'a long passphrase', 0, { knownEpoch: 1000000000 }), /epoch_limit/);
+  assert.throws(() => C.checkEpoch(1000000001), /epoch_limit/);
+});

@@ -1,10 +1,10 @@
 # P29 — After the audit, robustness: Markdown limits, damaged index, drawings
 
 - **Stage:** S7
-- **Status:** ⬜ planned
+- **Status:** ⏳ in progress
 - **Issue:** —
 - **Dates:** 2026-12-06 → —
-- **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found)
+- **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found); 2026-12-06 plan approved ("Empieza ya, Codex revisa después")
 
 ## Goal
 A crafted note can't freeze or break the reading view, a damaged index can be recovered without losing newer notes,

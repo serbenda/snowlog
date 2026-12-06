@@ -248,7 +248,7 @@ export async function refuseRequest(vault, id) {
 // member the index vouches for, except `remove` (whose slot, identity file and index entry go). Keys in vault.json
 // that the index doesn't vouch for are left out too (returned in `dropped`).
 // Returns { vaultFile, dropped }.
-export async function rotateShared(vault, passphrase, { remembered, remove = null, onProgress } = {}) {
+export async function rotateShared(vault, passphrase, { remembered, remove = null, onProgress, knownEpoch = 0 } = {}) {
   let dropped = [];
   let removeFile = false;
   const res = await vault.rotateWith(async (index) => {
@@ -267,7 +267,7 @@ export async function rotateShared(vault, passphrase, { remembered, remove = nul
       const { trusted, unknown } = await M.trustedMembers(vf, idx);
       if (!trusted.includes(me.memberId)) throw new Error('not_member');
       dropped = unknown;
-      const epoch = Math.max(me.epoch, C.epochHint(vf)) + 1;
+      const epoch = Math.max(me.epoch, knownEpoch) + 1; // never the plaintext epoch (see crypto.js epochHint)
       const next = structuredClone(vf);
       next.epoch = epoch;
       next.rotated = now();

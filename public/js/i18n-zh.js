@@ -647,4 +647,6 @@ export const ZH = {
   "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "复查日期已到的笔记，逾期最久的在前。把日期往后推或清除它，笔记就会离开列表。",
   "Hide passwords and tokens from assistants": "对助手隐藏密码和令牌",
   "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "会被隐藏的有：常见格式的令牌、“Password:”“Token:”“API key:”（以及“密码:”）后面的值、私钥，以及你用 %%secret …%% 或 ```secret 代码块标记的内容。按模式识别可能会漏掉：绝不能外泄的内容，请使用这些标记或“ai: false”。",
+  "The key was changed on another device at the same time as on this one. This device keeps using its own key; open Snowlog on the other device, then change the key again from one device only.": "密钥在另一台设备上与本设备同时被更改。本设备继续使用自己的密钥；请在另一台设备上打开 Snowlog，然后只在一台设备上重新更改密钥。",
+  "The vault file (.snowlog/vault.json) cannot take another key change. Nothing was changed. Check the repository's history.": "保险库文件 (.snowlog/vault.json) 无法再更改密钥。未做任何更改。请检查仓库的历史记录。",
 };

@@ -37,6 +37,9 @@ export const ATTACHMENT_TYPES = {
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 export const extOf = (name) => (name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
 export const isAttachmentName = (name) => Object.hasOwn(ATTACHMENT_TYPES, extOf(name));
+// The type an attachment is shown or opened as: always worked out again from its name, never taken from the index,
+// whose `type` anyone who can write the index could set to text/html (audit 2026-12-05). Null when not allowed.
+export const attachmentType = (path) => (typeof path === 'string' && Object.hasOwn(ATTACHMENT_TYPES, extOf(path)) ? ATTACHMENT_TYPES[extOf(path)] : null);
 
 // The first note of a new vault (English unless the app passes the interface's language: welcome.js).
 const WELCOME = WELCOMES.en;
@@ -644,8 +647,8 @@ export class Vault {
   // Rotates the key: everything (notes, attachments, index) is encrypted again with a new DEK in a single
   // commit. The old DEK goes to the keyring, encrypted with the new one, to be able to read the history.
   // Returns { vaultFile, recoveryCode }. Nobody else should write while it runs.
-  async rotate(vaultFile, passphrase, iterations, onProgress = () => {}) {
-    return this.rotateWith(() => C.rotateVault(vaultFile, passphrase, iterations), onProgress);
+  async rotate(vaultFile, passphrase, iterations, onProgress = () => {}, { knownEpoch = 0 } = {}) {
+    return this.rotateWith(() => C.rotateVault(vaultFile, passphrase, iterations, { knownEpoch }), onProgress);
   }
 
   // The same, with the new key made by `rekey()` → { vault: next vault.json, dek, oldKey, recoveryCode? } (after the

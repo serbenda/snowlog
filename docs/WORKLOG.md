@@ -16,6 +16,35 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — P27: key epochs, the agent's records, the assistant guide, attachment types
+- **Phase / issue:** [P27](phases/P27-audit-hardening.md) — verified findings of the 2026-12-05 audit
+- **What:**
+  - **C2** The next key epoch comes from the opened seal and this device's highest epoch, never from the plaintext
+    field; `checkEpoch` refuses to seal past the limit (`wrapSlot`, `memberSlot`); after a key change the device keeps
+    the epoch it wrote, not GitHub's plaintext copy. Two devices changing the key at once are reported as a conflict
+    (`key_conflict`), not as a rollback.
+  - **C3** The agent keeps the highest epoch and index sequence it has opened in `~/.config/snowlog-agent/`
+    (`agent/state.js`, `--state-dir`), outside the clone; it refuses older ones, and refuses to start if the records
+    vanished for a clone it has opened (`--reset-state` to start over).
+  - **A2** The assistant guide is only the note at its exact path; no tool may create, change, move or archive it.
+  - **A3** `set_property`, `move_note` and `archive_note` marked `destructiveHint: true`.
+  - **A1** AGENT_ACCESS.md says what the sharing settings don't protect against (an assistant with a shell) and the
+    setup that limits it (a copy it can't write, `--disable-sigusr1`); R-007 updated.
+  - **W1** An attachment's type is worked out from its name on every read (`attachmentType`), never taken from the
+    index; attachments open in a tab with no opener.
+- **Why:** a plaintext epoch set to the limit made the next key change lock the owner out; the agent had no
+  rollback check; any note named like the guide, or an assistant itself, could change the instructions the server
+  tells assistants to follow; an index entry could make a "PDF" open as a page on Snowlog's origin.
+- **Rejected:** the agent's records next to the clone (git or an assistant could roll them back); trusting the
+  plaintext epoch "only to go higher" (that was the lockout).
+- **Files:** public/js/crypto.js, members.js, shared.js, vault.js, app.js, i18n-*.js; agent/state.js (new),
+  session.js, ops.js, mcp.js; tests/crypto, shared, vault, agent; docs/AGENT_ACCESS.md, THREAT_MODEL.md, RISKS.md
+- **Commits:** fix: authenticated key epochs, the agent's rollback check, the guide and attachment types (P27)
+- **Tested:** `npm test` 271 (new: plaintext epoch at the limit, member slot past the limit, attachment types, the
+  agent's rollback of vault.json and index, lost records, the guide); `npm run test:e2e` 25 in Chrome; both portable
+  builds.
+- **Pending:** P28 (ADR 0013, signed key changes); P29; Codex's review on the owner's Mac.
+
 ## 2026-12-05 — A test that failed by chance
 - **Phase / issue:** — (CI on PR #39)
 - **What:** the import test checked that no encrypted file contains the word "milk"; it now checks "[ ] milk".

@@ -121,13 +121,24 @@ const epochFrom = (text) => {
   return n;
 };
 
-// The plaintext hint of the epoch (unauthenticated: only used to pick a higher number, never to trust one).
+// The plaintext copy of the epoch. It is not authenticated, so nothing trusts it: the next epoch comes from the
+// opened slot's seal and from the highest epoch this device has opened (`knownEpoch`), never from this field, which
+// anyone with write access could set to the limit and so make every later key change unsealable (audit 2026-12-05).
+// Still written, for people reading vault.json; read only for display.
 export function epochHint(vault) {
   const n = vault?.epoch;
   return Number.isInteger(n) && n >= 0 && n <= MAX_EPOCH ? n : 0;
 }
 
+// The epoch sealed in a slot must be one that openSlot accepts back: a key change past the limit is refused here
+// instead of producing a vault that nobody can open.
+export function checkEpoch(epoch) {
+  if (!Number.isInteger(epoch) || epoch < 0 || epoch > MAX_EPOCH) throw new Error('epoch_limit');
+  return epoch;
+}
+
 async function wrapSlot(raw, secret, iterations, epoch) {
+  checkEpoch(epoch);
   const salt = randomBytes(16);
   const kek = await deriveKek(secret, salt, iterations);
   return {
@@ -179,9 +190,10 @@ export async function createVault(passphrase, iterations) {
 
 // Changes the passphrase: checks the current one and wraps the same DEK again with the new one
 // (notes are not re-encrypted). Raises the iterations if `iterations` is higher than the stored ones.
-export async function changePassphrase(vault, oldPassphrase, newPassphrase, iterations = 0) {
+// `knownEpoch`: the highest epoch this device has opened.
+export async function changePassphrase(vault, oldPassphrase, newPassphrase, iterations = 0, { knownEpoch = 0 } = {}) {
   const { raw, epoch } = await openSlot(vault.keys.passphrase, oldPassphrase);
-  const next = Math.max(epoch, epochHint(vault)) + 1;
+  const next = Math.max(epoch, knownEpoch) + 1;
   const updated = structuredClone(vault);
   updated.epoch = next;
   updated.keys.passphrase = await wrapSlot(raw, newPassphrase, Math.max(iterations, vault.keys.passphrase.kdf.iterations), next);
@@ -215,9 +227,9 @@ export async function openVault(vault, passphrase) {
 // Rotates the key: a new random DEK, wrapped with the passphrase (which is checked) and with a new
 // recovery code, at the next epoch. Also returns the old DEK in base64 (`oldKey`) to store it encrypted with the new
 // one in the keyring, so the history can still be read.
-export async function rotateVault(vault, passphrase, iterations = 0) {
+export async function rotateVault(vault, passphrase, iterations = 0, { knownEpoch = 0 } = {}) {
   const { raw, epoch } = await openSlot(vault.keys.passphrase, passphrase);
-  const next = Math.max(epoch, epochHint(vault)) + 1;
+  const next = Math.max(epoch, knownEpoch) + 1;
   const fresh = randomBytes(32);
   const recoveryCode = newRecoveryCode();
   const updated = structuredClone(vault);
@@ -262,7 +274,7 @@ export async function unlockWithAny(vault, secret) {
 export async function recoverVault(vault, recoveryCode, newPassphrase, { iterations = 0, knownEpoch = 0 } = {}) {
   const { raw, epoch } = await openSlot(vault.keys.recovery, normalizeRecoveryCode(recoveryCode));
   iterationsOf(vault.keys.passphrase); // a malformed slot is refused, not copied
-  const next = Math.max(epoch, epochHint(vault), knownEpoch) + 1;
+  const next = Math.max(epoch, knownEpoch) + 1;
   const updated = structuredClone(vault);
   updated.epoch = next;
   updated.keys.passphrase = await wrapSlot(raw, newPassphrase, Math.max(iterations, KDF_LIMITS.min, vault.keys.passphrase.kdf.iterations), next);

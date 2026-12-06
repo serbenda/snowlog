@@ -211,3 +211,13 @@ test('a backup of a shared vault opens with the passphrase or the recovery code'
   await openBackup(bytes, code);
   await assert.rejects(openBackup(bytes, 'wrong passphrase'), /bad_secret/);
 });
+
+test('audit: a member slot past the epoch limit is refused instead of written', async () => {
+  const M = await import('../public/js/members.js');
+  const C = await import('../public/js/crypto.js');
+  const me = await M.newIdentity('a long passphrase here', 1000);
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  await assert.rejects(M.memberSlot(raw, me.pub, 'm1', 1000000001), /epoch_limit/);
+  assert.ok(await M.memberSlot(raw, me.pub, 'm1', 1000000000));
+  assert.throws(() => C.checkEpoch(-1), /epoch_limit/);
+});

@@ -574,3 +574,11 @@ test('fingerprints written by another version (or none) are not compared: older 
   b.cache.clear();
   assert.equal(await b.read(id), 'text');
 });
+
+test('audit: an attachment\'s type comes from its name, never from the index', async () => {
+  const { attachmentType } = await import('../public/js/vault.js');
+  assert.equal(attachmentType('a/report.pdf'), 'application/pdf');
+  assert.equal(attachmentType('pic.PNG'), 'image/png');
+  // Whatever the index says, these are not opened as pages.
+  for (const p of ['page.html', 'x.svg', 'noext', '', null, 'report.pdf.html']) assert.equal(attachmentType(p), null, String(p));
+});

@@ -647,4 +647,6 @@ export const JA = {
   "Notes whose review date has come, the most overdue first. Moving the date forward or clearing it takes a note off the list.": "見直しの日付が来たノートです。遅れているものが先に表示されます。日付を先に延ばすか消すと、リストから外れます。",
   "Hide passwords and tokens from assistants": "パスワードとトークンをアシスタントから隠す",
   "Hidden: well-known token shapes, the value after “Password:”, “Token:” or “API key:”, private keys, and what you mark with %%secret …%% or a ```secret block. A pattern can miss one: for what must never leave, use those marks or “ai: false”.": "隠されるもの：よく知られた形式のトークン、「Password:」「Token:」「API key:」（および「パスワード:」）の後の値、秘密鍵、%%secret …%% や ```secret ブロックで印を付けたもの。パターンでは見逃すことがあります。絶対に外に出してはいけないものには、これらの印か「ai: false」を使ってください。",
+  "The key was changed on another device at the same time as on this one. This device keeps using its own key; open Snowlog on the other device, then change the key again from one device only.": "このデバイスと同時に、別のデバイスでも鍵が変更されました。このデバイスは自分の鍵を使い続けます。もう一方のデバイスで Snowlog を開き、鍵の変更は1台だけから行ってください。",
+  "The vault file (.snowlog/vault.json) cannot take another key change. Nothing was changed. Check the repository's history.": "保管庫ファイル (.snowlog/vault.json) はこれ以上鍵を変更できません。何も変更していません。リポジトリの履歴を確認してください。",
 };

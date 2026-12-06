@@ -165,6 +165,7 @@ async function slotKey(privateKey, publicKey, memberId) {
 
 // The DEK (raw bytes) wrapped to a member's public key, at an epoch: the member's entry in vault.json → members.
 export async function memberSlot(rawDek, pub, memberId, epoch, added = new Date().toISOString()) {
+  C.checkEpoch(epoch); // a slot past the limit would never open again
   const eph = await subtle.generateKey(EC, true, ['deriveBits']);
   const key = await slotKey(eph.privateKey, await importPub(pub), memberId);
   return {

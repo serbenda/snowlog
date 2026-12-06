@@ -22,8 +22,10 @@ export class SessionError extends Error {
 export class Session {
   // maxUnlockedMs: however busy the agent keeps it, the vault locks this long after it was unlocked (the user types
   // the passphrase again), so a looping agent can't keep it open for ever.
-  constructor({ repo, askPassphrase, lockAfterMs = CONFIG.lockAfterMinutes * 60000, maxUnlockedMs = 8 * 3600000, refreshMs = 10000, attempts = 3 }) {
+  // state: the highest key epoch and index sequence opened before (agent/state.js), or null not to check them.
+  constructor({ repo, askPassphrase, lockAfterMs = CONFIG.lockAfterMinutes * 60000, maxUnlockedMs = 8 * 3600000, refreshMs = 10000, attempts = 3, state = null }) {
     this.repo = repo;
+    this.state = state;
     this.maxUnlockedMs = maxUnlockedMs;
     this.unlockedAt = 0;
     this.maxTimer = null;
@@ -46,23 +48,44 @@ export class Session {
     if (this.vault) return this.vault;
     const vaultFile = await Vault.fetchVaultFile(this.repo);
     if (!vaultFile) throw new SessionError('no_vault', 'There is no Snowlog vault in this repository.');
+    // What this agent opened before. Lost numbers for a clone it has opened are not taken as "nothing seen yet".
+    const known = this.state ? this.state.load() : null;
+    if (this.state && !known && this.state.seenBefore()) {
+      throw new SessionError('state_missing', `The record of the newest key and index this agent has opened is missing (${this.state.path || 'memory'}). It protects against an older key being put back. If you deleted it on purpose, start the server once with --reset-state.`);
+    }
     let message = 'Snowlog vault passphrase';
-    let dek = null;
-    for (let i = 0; i < this.attempts && !dek; i++) {
+    let opened = null;
+    for (let i = 0; i < this.attempts && !opened; i++) {
       const secret = await this.askPassphrase(message);
       if (secret == null) throw new SessionError('cancelled', 'Unlock cancelled.');
       try {
         // A shared vault (P14) opens with this person's identity: the passphrase is theirs, not the creator's.
-        dek = isShared(vaultFile)
-          ? (await openShared(vaultFile, secret, { identities: await readIdentities(this.repo) })).dek
-          : await C.unlockVault(vaultFile, secret);
+        opened = isShared(vaultFile)
+          ? await openShared(vaultFile, secret, { identities: await readIdentities(this.repo) })
+          : await C.openVault(vaultFile, secret);
+        if (!opened?.dek) opened = null;
       } catch {
         message = 'Wrong passphrase. Type the Snowlog passphrase again';
       }
     }
-    if (!dek) throw new SessionError('bad_secret', 'Wrong passphrase.');
-    const vault = new Vault(this.repo, dek, { author: 'assistant' });
-    await vault.loadIndex();
+    if (!opened) throw new SessionError('bad_secret', 'Wrong passphrase.');
+    // The epoch is sealed in the slot (only the passphrase can make one): lower than one opened before means an older
+    // vault.json was put back, perhaps to bring back a key that leaked.
+    if (known && Number.isInteger(opened.epoch) && opened.epoch < known.epoch) {
+      throw new SessionError('rolled_back', 'The vault file (.snowlog/vault.json) is older than one this agent has opened: it may have been put back on purpose. It is not used. Check the repository\'s history.');
+    }
+    this.state?.save({ epoch: opened.epoch || 0 });
+    const vault = new Vault(this.repo, opened.dek, {
+      author: 'assistant',
+      knownSeq: this.state ? () => this.state.seq() : null,
+      onSeq: this.state ? (seq) => this.state.save({ seq }) : null,
+    });
+    try {
+      await vault.loadIndex();
+    } catch (e) {
+      if (e.message === 'index_rolled_back') throw new SessionError('rolled_back', 'The index of the notes (.snowlog/index.enc) is older than one this agent has opened: it may have been put back on purpose. It is not used. Check the repository\'s history.');
+      throw e;
+    }
     this.vault = vault;
     this.freshAt = Date.now();
     this.unlockedAt = Date.now();

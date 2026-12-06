@@ -1,10 +1,10 @@
 # P27 — After the audit, security now: key epochs, the agent, attachments
 
 - **Stage:** S7
-- **Status:** ⬜ planned
+- **Status:** ⏳ in progress
 - **Issue:** —
 - **Dates:** 2026-12-06 → —
-- **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found)
+- **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found); 2026-12-06 plan approved ("Empieza ya, Codex revisa después")
 
 ## Goal
 The verified security findings of the 2026-12-05 audit that don't need a new design are fixed. The shared-vault key

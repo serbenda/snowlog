@@ -101,6 +101,15 @@ function sharedFind(notes, ref) {
   return resolveTarget(notes, p);
 }
 
+// The owner's guide for assistants is instructions the server tells them to follow, so only the owner writes it:
+// it is found only at its exact path (another note with the same name, in the inbox say, is not the guide), and no
+// tool here may create, change, move or archive it (audit 2026-12-05).
+const guidePath = (s) => cleanRef(s.settings().assistantNote || 'Assistant');
+const isGuide = (s, p) => typeof p === 'string' && p.toLowerCase() === guidePath(s).toLowerCase();
+function notGuide(s, p) {
+  if (isGuide(s, p)) throw new SessionError('guide_read_only', 'The assistant guide is written by the owner only: assistants can read it but not change, move or archive it.');
+}
+
 function sharedMust(notes, ref) {
   const hit = sharedFind(notes, ref);
   if (!hit) throw new SessionError('not_found', `The note “${cleanRef(ref)}” does not exist.`);
@@ -243,6 +252,7 @@ export async function createNote(s, { path, text = '', template }) {
   const p = cleanRef(path);
   checkPath(p);
   if (!aiPathAllowed(sc, p)) throw notShared();
+  notGuide(s, p);
   const there = v.findByPath(p);
   if (there) throw notes.some((n) => n.id === there.id) ? new SessionError('exists', `The note “${p}” already exists.`) : notShared();
   let body = restore(sc, text, '');
@@ -263,6 +273,7 @@ export async function writeNote(s, { path, text, create = false }) {
     if (!create) throw new SessionError('not_found', `The note “${cleanRef(path)}” does not exist. Use create: true to create it.`);
     return createNote(s, { path, text });
   }
+  notGuide(s, hit.path);
   const before = await v.read(hit.id); // also the base for merging if it changed on another device
   const res = await v.saveNote(hit.id, restore(sc, text, before));
   s.assertSaved();
@@ -347,6 +358,7 @@ export async function appendNote(s, { path, text, heading, create = false }) {
     if (!create || heading) throw new SessionError('not_found', `The note “${cleanRef(path)}” does not exist.`);
     return createNote(s, { path, text });
   }
+  notGuide(s, hit.path);
   const doc = await v.read(hit.id);
   const res = await v.saveNote(hit.id, onShown(sc, doc, (t) => appendText(t, text, heading)));
   s.assertSaved();
@@ -378,6 +390,7 @@ export async function dailyNote(s, { date, create = true } = {}) {
 // --- The vault's helper (P19) ---
 
 async function saveText(s, v, hit, text) {
+  notGuide(s, hit.path);
   await v.read(hit.id);
   const res = await v.saveNote(hit.id, text);
   s.assertSaved();
@@ -389,6 +402,7 @@ export async function editSection(s, { path, heading, text }) {
   if (!heading) throw new SessionError('bad_heading', 'The heading is missing.');
   const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedMust(notes, path);
+  notGuide(s, hit.path);
   const doc = await v.read(hit.id);
   return saveText(s, v, hit, onShown(sc, doc, (t) => replaceSection(t, heading, text)));
 }
@@ -396,6 +410,7 @@ export async function editSection(s, { path, heading, text }) {
 export async function setNoteProperty(s, { path, key, value = null }) {
   const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedMust(notes, path);
+  notGuide(s, hit.path);
   const doc = await v.read(hit.id);
   const next = onShown(sc, doc, (t) => setProperty(t, String(key ?? '').trim(), value));
   return { ...(await saveText(s, v, hit, next)), properties: parseFrontmatter(shownText(sc, next)).data || {} };
@@ -405,6 +420,7 @@ export async function setNoteProperty(s, { path, key, value = null }) {
 export async function toggleTask(s, { path, line, text, done = true }) {
   const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedMust(notes, path);
+  notGuide(s, hit.path);
   const doc = await v.read(hit.id);
   const n = parseNote({ id: hit.id, path: hit.path, text: shownText(sc, doc) });
   let task = null;
@@ -443,8 +459,10 @@ export async function listTasks(s, { folder = '', path, done = false, limit = 10
 export async function moveNote(s, { path, to }) {
   const { v, sc, notes } = await shared(s, { refresh: true });
   const hit = sharedMust(notes, path);
+  notGuide(s, hit.path);
   const dest = cleanRef(to);
   checkPath(dest);
+  notGuide(s, dest);
   if (!aiPathAllowed(sc, dest)) throw notShared();
   if (dest.toLowerCase() === hit.path.toLowerCase()) return { path: hit.path, moved: false };
   const there = v.findByPath(dest);
@@ -541,8 +559,8 @@ export async function recentChanges(s, { days = 7, limit = 30 } = {}) {
 // The owner's instructions for assistants: a note (“Assistant” by default) that says how the vault is organized.
 export async function assistantGuide(s) {
   const { notes } = await shared(s);
-  const name = s.settings().assistantNote || 'Assistant';
-  const n = sharedFind(notes, name);
+  const name = guidePath(s);
+  const n = notes.find((x) => x.path.toLowerCase() === name.toLowerCase()) || null;
   if (!n) return { exists: false, path: name, hint: `There is no “${name}” note shared with assistants. The owner can write one with how the vault is organized.` };
   return { exists: true, path: n.path, text: n.text };
 }

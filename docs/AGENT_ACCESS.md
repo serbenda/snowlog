@@ -178,12 +178,39 @@ node agent/test-vault.mjs /path/to/new/folder
 node agent/mcp.js --dir ~/path/to/the/snowlog-notes/clone
 ```
 
-Options: `--remote origin` and `--branch main` (the defaults), or `SNOWLOG_VAULT_DIR` instead of `--dir`.
+Options: `--remote origin` and `--branch main` (the defaults), or `SNOWLOG_VAULT_DIR` instead of `--dir`;
+`--state-dir <folder>` and `--reset-state` for the agent's records (see below).
 
 From Claude Code (never against the real notes unless the owner asks):
 `claude mcp add snowlog -- node <repo>/agent/mcp.js --dir <clone of the notes repository>`. The passphrase is
 always typed by the owner in the system dialog; it is never asked for or passed through the chat, arguments or
 environment.
+
+### What the sharing settings protect, and what they don't
+
+Settings → Assistants and `ai: false` decide what the server's **tools** return. They are not a wall against an
+assistant that can also run commands or edit files on the same computer (Claude Code, for one): it runs as the same
+user, so it could show its own copy of the passphrase dialog, edit the server's code before its next start, or attach
+a debugger to the running server and read the key from memory (audit 2026-12-05). With such an assistant:
+
+- Run the server from a copy of Snowlog the assistant can't write (another folder, owned by another user or
+  read-only), not from the checkout the assistant works in.
+- Start it with `node --disable-sigusr1 <copy>/agent/mcp.js …`, so no debugger can be attached to it from outside.
+- Keep the clone of the notes repository and the agent's records (below) out of the assistant's working folders.
+- Only type the passphrase into the dialog when you asked for something that needs it.
+
+### The agent's records
+
+The agent remembers, for each clone, the highest key epoch and index sequence it has opened, in
+`~/.config/snowlog-agent/` (or `--state-dir <folder>`), outside the clone. It refuses a `vault.json` or index older
+than those (an older key put back from git history). If the records disappear for a clone it has opened before, it
+refuses to start; if you deleted them on purpose, start it once with `--reset-state`.
+
+### The assistant guide
+
+The guide is the note at the exact path set in Settings (`Assistant` by default): a note with the same name in
+another folder is not it. Assistants can read it but no tool can create, change, move or archive it: only the owner
+writes it, in the app.
 
 ## Tests
 

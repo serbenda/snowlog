@@ -7,7 +7,7 @@ import { WELCOMES } from './welcome.js';
 import * as C from './crypto.js';
 import * as Auth from './auth.js';
 import { GitHubRepo } from './github.js';
-import { Vault, baseName, parentPath, normalizePath, extOf, isAttachmentName } from './vault.js';
+import { Vault, baseName, parentPath, normalizePath, extOf, isAttachmentName, attachmentType } from './vault.js';
 import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
 import { planImport, formatBytes } from './import.js';
 import { exampleSpace } from './examples.js';
@@ -178,6 +178,8 @@ function errText(e) {
     file_replaced: 'This attachment\'s encrypted file on GitHub is not the version the index expects: it may have been replaced by an older one. Check the repository\'s history.',
     missing_note: 'This note\'s encrypted file is missing from the repository (it may have been deleted there). Nothing was changed: restore it from the note\'s history or the repository.',
     bad_vault: 'The vault file (.snowlog/vault.json) on GitHub has been changed or is damaged: Snowlog will not use it. Check the repository\'s history.',
+    key_conflict: 'The key was changed on another device at the same time as on this one. This device keeps using its own key; open Snowlog on the other device, then change the key again from one device only.',
+    epoch_limit: 'The vault file (.snowlog/vault.json) cannot take another key change. Nothing was changed. Check the repository\'s history.',
     rolled_back: 'The vault file (.snowlog/vault.json) on GitHub is older than the one this device last opened: it may have been put back on purpose. Snowlog will not use it. Check the repository\'s history.',
     session_expired: 'The access to GitHub has expired. Create a new token and paste it here.',
     vault_exists: 'There is already a vault in the repository.',
@@ -863,7 +865,9 @@ async function afterUnlock(fresh, pass = null) {
             const known = Auth.knownEpoch();
             if (opened.epoch < known || (opened.epoch === known && known > 0)) {
               use = false;
-              notice(errText(new Error('rolled_back')), 'error');
+              // The same epoch with another key: two devices changed the key at the same time (only someone with the
+              // passphrase can seal an epoch), not a file put back.
+              notice(errText(new Error(opened.epoch === known ? 'key_conflict' : 'rolled_back')), 'error');
             } else {
               S.dek = opened.dek;
               Auth.rememberEpoch(opened.epoch);
@@ -1204,7 +1208,7 @@ async function removeMemberModal(m) {
       await saveNow();
       const st = $('st-sync');
       try {
-        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
+        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, knownEpoch: Auth.knownEpoch(), onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
       } finally {
         st.textContent = '';
       }
@@ -3786,7 +3790,9 @@ async function keepVaultFile(written) {
   if (!stored || JSON.stringify([stored.keys, stored.members ?? null]) !== JSON.stringify([written.keys, written.members ?? null])) return;
   S.vaultFile = stored;
   Auth.cacheVault(stored);
-  Auth.rememberEpoch(C.epochHint(stored));
+  // The epoch this device just sealed (worked out from authenticated values), not GitHub's plaintext field, which
+  // someone could have raised between the write and this read.
+  Auth.rememberEpoch(C.epochHint(written));
 }
 
 // The vault.json to change: GitHub's, if it still holds the key this device opened; if another device (or someone
@@ -3813,7 +3819,7 @@ async function rotateKeyModal() {
         const res = await S.vault.rotate(current, pass, CONFIG.kdfIterations, (d, t) => {
           S.lastActivity = Date.now();
           st.textContent = trf('Re-encrypting {d}/{t}…', { d, t });
-        });
+        }, { knownEpoch: Auth.knownEpoch() });
         st.textContent = tr('Uploading…');
         return res;
       } finally {
@@ -3840,7 +3846,7 @@ async function rotateSharedModal() {
       const st = $('st-sync');
       try {
         await currentVaultFile();
-        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
+        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, knownEpoch: Auth.knownEpoch(), onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
       } finally {
         st.textContent = '';
       }
@@ -3887,7 +3893,7 @@ async function changePassphraseModal() {
         return true;
       }
       const current = await currentVaultFile();
-      const updated = await C.changePassphrase(current, old, p1, CONFIG.kdfIterations);
+      const updated = await C.changePassphrase(current, old, p1, CONFIG.kdfIterations, { knownEpoch: Auth.knownEpoch() });
       await S.vault.writeVaultFile(updated, 'change passphrase');
       await keepVaultFile(updated);
       return true;
@@ -4324,20 +4330,26 @@ async function fillEmbeds(view) {
       continue;
     }
     slot.className = 'embed embed-loading';
+    const type = attachmentType(f.path);
+    if (!type) {
+      slot.className = 'embed embed-missing';
+      slot.textContent = trf('Attachment “{name}” not found', { name });
+      continue;
+    }
     try {
       const bytes = await vault.readFile(f.id);
       if (S.vault !== vault || !slot.isConnected) return;
-      if (f.type === SKETCH_TYPE) {
+      if (type === SKETCH_TYPE) {
         slot.replaceWith(sketchFigure(f, bytes, slot.dataset.width));
         continue;
       }
-      if (f.type === 'application/pdf') {
+      if (type === 'application/pdf') {
         slot.replaceWith(h('span', { class: 'embed-file' },
           h('span', { class: 'embed-file-ext' }, tr('PDF')),
           h('span', { class: 'embed-file-name' }, baseName(f.path), h('small', {}, fmtSize(f.size))),
-          h('a', { class: 'embed-open', href: blobUrl(bytes, f.type), target: '_blank', rel: 'noopener' }, tr('Open'))));
+          h('a', { class: 'embed-open', href: blobUrl(bytes, type), target: '_blank', rel: 'noopener' }, tr('Open'))));
       } else {
-        const img = h('img', { class: 'embed-img', alt: baseName(f.path), src: `data:${f.type};base64,${C.toB64(bytes)}` });
+        const img = h('img', { class: 'embed-img', alt: baseName(f.path), src: `data:${type};base64,${C.toB64(bytes)}` });
         if (slot.dataset.width) img.style.width = `${slot.dataset.width}px`;
         img.addEventListener('click', () => openAttachment(f.id));
         slot.replaceWith(img);
@@ -4352,10 +4364,13 @@ async function fillEmbeds(view) {
 // Opens the attachment in a new browser tab.
 async function openAttachment(id) {
   const f = S.vault.index.files[id];
-  if (!f) return;
+  const type = f && attachmentType(f.path);
+  if (!type) return;
   const tab = window.open('', '_blank');
+  // The new tab gets no handle back to this one (the unlocked vault).
+  if (tab) tab.opener = null;
   try {
-    const url = blobUrl(await S.vault.readFile(id), f.type);
+    const url = blobUrl(await S.vault.readFile(id), type);
     if (tab) tab.location.href = url;
     else window.location.assign(url);
   } catch (e) {
