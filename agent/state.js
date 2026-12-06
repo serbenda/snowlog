@@ -9,18 +9,34 @@
 // `.git` says the agent has opened it before: if the numbers are then missing, the session refuses to start instead
 // of quietly trusting whatever the repository holds (see Session.unlock). Two numbers, no secrets.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, rmSync, realpathSync, statSync, chmodSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 
 export const defaultStateDir = () => join(homedir(), '.config', 'snowlog-agent');
 const whole = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
 
+// The clone's git directory: `.git` itself, or where a `.git` file points (worktrees, submodules).
+function gitDirOf(dir) {
+  const dotGit = join(dir, '.git');
+  try {
+    if (statSync(dotGit).isFile()) {
+      const m = readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+)\s*$/m);
+      if (m) return resolve(dir, m[1].trim());
+    }
+  } catch { /* no .git yet */ }
+  return dotGit;
+}
+
 export function fileState(cloneDir, { base = defaultStateDir() } = {}) {
-  const key = createHash('sha256').update(cloneDir).digest('hex').slice(0, 32);
+  // The same clone reached through a symlink is the same clone.
+  let real = cloneDir;
+  try { real = realpathSync(cloneDir); } catch { /* not there yet */ }
+  const key = createHash('sha256').update(real).digest('hex').slice(0, 32);
   const path = join(base, `${key}.json`);
-  const marker = join(cloneDir, '.git', 'snowlog-agent-seen');
+  const marker = join(gitDirOf(real), 'snowlog-agent-seen');
   let cur = null;
   const read = () => {
     try {
@@ -41,16 +57,30 @@ export function fileState(cloneDir, { base = defaultStateDir() } = {}) {
     seenBefore: () => existsSync(marker),
     epoch: () => cur?.epoch ?? 0,
     seq: () => cur?.seq ?? 0,
-    // Raises the kept numbers (never lowers them) and marks the clone as seen.
+    // Raises the kept numbers (never lowers them, including what another agent on the same clone wrote meanwhile) and
+    // marks the clone as seen.
     save({ epoch = 0, seq = 0 }) {
-      const next = { epoch: Math.max(cur?.epoch ?? 0, whole(epoch)), seq: Math.max(cur?.seq ?? 0, whole(seq)) };
-      if (cur && next.epoch === cur.epoch && next.seq === cur.seq) return;
+      const disk = read();
+      const next = {
+        epoch: Math.max(cur?.epoch ?? 0, disk?.epoch ?? 0, whole(epoch)),
+        seq: Math.max(cur?.seq ?? 0, disk?.seq ?? 0, whole(seq)),
+      };
+      const mark = () => {
+        if (existsSync(marker)) return;
+        try { mkdirSync(dirname(marker), { recursive: true }); writeFileSync(marker, 'This clone has been opened by the Snowlog agent (see agent/state.js).\n'); } catch { /* no git directory: nothing to mark */ }
+      };
+      if (disk && next.epoch === disk.epoch && next.seq === disk.seq) {
+        cur = next;
+        mark();
+        return;
+      }
       mkdirSync(base, { recursive: true, mode: 0o700 });
-      const tmp = `${path}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify(next)}\n`, { mode: 0o600 });
+      try { chmodSync(base, 0o700); } catch { /* not ours to change */ }
+      const tmp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(next)}\n`, { mode: 0o600, flag: 'wx' });
       renameSync(tmp, path);
       cur = next;
-      try { writeFileSync(marker, 'This clone has been opened by the Snowlog agent (see agent/state.js).\n'); } catch { /* no .git: nothing to mark */ }
+      mark();
     },
     // Starts over: for when the owner deleted the numbers on purpose (`--reset-state`).
     reset() {

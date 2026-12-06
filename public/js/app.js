@@ -916,7 +916,7 @@ function showRecover(vaultFile, fresh) {
       }
       S.vault = new Vault(S.repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       await S.vault.writeVaultFile(updated);
-      await keepVaultFile(updated);
+      await keepVaultFile(updated, epoch);
       await Auth.saveCred(dek, S.cred);
       await S.vault.loadIndex();
       notice(tr('Passphrase changed.'));
@@ -3789,7 +3789,9 @@ function showNewRecoveryCode(code, title = 'Your new recovery code') {
 // After this device changed vault.json (passphrase, recovery code, key): this device keeps GitHub's copy of it, the
 // one it just wrote, and its epoch (made here, so it is the right one). Only when GitHub's copy holds the same key
 // slots as what was written: otherwise someone changed it meanwhile, and the next unlock checks it.
-async function keepVaultFile(written) {
+// `sealed`: the epoch this device just sealed into `written` (worked out from authenticated values), or nothing when
+// the change didn't seal a new one; GitHub's plaintext field is never what is remembered.
+async function keepVaultFile(written, sealed = null) {
   let stored = null;
   try { stored = await Vault.fetchVaultFile(S.repo); } catch { /* offline: kept on the next unlock */ }
   // Not readable back, or not what was written: this device's copy stays as it was, so the next key change (or
@@ -3799,7 +3801,7 @@ async function keepVaultFile(written) {
   Auth.cacheVault(stored);
   // The epoch this device just sealed (worked out from authenticated values), not GitHub's plaintext field, which
   // someone could have raised between the write and this read.
-  Auth.rememberEpoch(C.epochHint(written));
+  if (Number.isInteger(sealed)) Auth.rememberEpoch(sealed);
 }
 
 // The vault.json to change: GitHub's, if it still holds the key this device opened; if another device (or someone
@@ -3835,7 +3837,7 @@ async function rotateKeyModal() {
     });
   if (!result) return;
   S.dek = S.vault.dek;
-  await keepVaultFile(result.vaultFile);
+  await keepVaultFile(result.vaultFile, result.vaultFile.epoch); // made by rotateVault on this device
   await Auth.saveCred(S.dek, S.cred);
   await saveExpanded();
   await showNewRecoveryCode(result.recoveryCode);
@@ -3902,7 +3904,7 @@ async function changePassphraseModal() {
       const current = await currentVaultFile();
       const updated = await C.changePassphrase(current, old, p1, CONFIG.kdfIterations, { knownEpoch: Auth.knownEpoch() });
       await S.vault.writeVaultFile(updated, 'change passphrase');
-      await keepVaultFile(updated);
+      await keepVaultFile(updated, updated.epoch); // made by changePassphrase on this device
       return true;
     });
   if (ok) notice(tr('Passphrase changed.'));
@@ -4119,7 +4121,7 @@ async function historyModal(id) {
 // They are .sketch attachments (JSON, encrypted online). They are edited right here and shown in notes
 // with ![[drawing.sketch]]. The editor comes from sketch and does not use innerHTML.
 const SKETCH_TYPE = 'application/vnd.sketch+json';
-const isSketch = (id) => S.vault?.index.files?.[id]?.type === SKETCH_TYPE;
+const isSketch = (id) => attachmentType(S.vault?.index.files?.[id]?.path) === SKETCH_TYPE;
 
 function sketchTheme(root) {
   const t = document.documentElement.dataset.theme;
@@ -4238,7 +4240,7 @@ function mergeDrawing(base, mine, theirs) {
 async function drawingNotes() {
   const out = [];
   for (const [id, f] of Object.entries(S.vault?.index.files || {})) {
-    if (f.type !== SKETCH_TYPE) continue;
+    if (attachmentType(f.path) !== SKETCH_TYPE) continue;
     const ver = f.updated || f.created || '';
     let c = S.drawText.get(id);
     if (!c || c.ver !== ver || c.note.path !== f.path) {

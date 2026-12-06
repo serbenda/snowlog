@@ -380,6 +380,7 @@ export async function dailyNote(s, { date, create = true } = {}) {
     return { path: p, created: false, text: seen.text };
   }
   if (!create) return { path: p, created: false, exists: false };
+  notGuide(s, p);
   const tpl = await templateText(s, v, notes, ws.dailyTemplate || '', DAILY_TEMPLATE);
   const text = fillTemplate(sc, tpl, { title: isoDate(d), date: d });
   await v.createNote(p, text);
@@ -480,6 +481,8 @@ export async function moveNote(s, { path, to }) {
     const next = visible.has(n.id) ? onShown(sc, doc, (t) => rewriteLinks(t, changes) ?? t) : rewriteLinks(doc, changes);
     if (next != null && next !== doc) updates.push({ id: n.id, text: next });
   }
+  // Rewriting the guide's links would change its text too (a new name can carry words): refused like any other write.
+  if (updates.some((u) => isGuide(s, v.index.notes[u.id]?.path))) notGuide(s, guidePath(s));
   await v.renameNote(hit.id, dest);
   s.assertSaved();
   if (updates.length) {

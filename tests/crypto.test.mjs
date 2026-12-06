@@ -165,10 +165,31 @@ test('audit: a plaintext epoch raised to the limit can\'t lock the owner out (ke
   const changed = await C.changePassphrase(raised, 'a long passphrase', 'another passphrase', 0, { knownEpoch: 1 });
   assert.equal((await C.openVault(changed, 'another passphrase')).epoch, 2);
   const rec = await C.recoverVault(raised, recoveryCode, 'recovered passphrase', { knownEpoch: 1 });
-  assert.equal(rec.epoch, 2);
-  assert.equal((await C.openVault(rec.vault, 'recovered passphrase')).epoch, 2);
+  assert.ok(rec.epoch >= 2 && rec.epoch <= 1002, 'a raised field moves recovery a bounded step at most');
+  assert.equal((await C.openVault(rec.vault, 'recovered passphrase')).epoch, rec.epoch);
   // The device's own highest epoch is honoured, and nothing past the limit is ever sealed.
   assert.equal((await C.rotateVault(vault, 'a long passphrase', 0, { knownEpoch: 40 })).epoch, 41);
   await assert.rejects(C.rotateVault(vault, 'a long passphrase', 0, { knownEpoch: 1000000000 }), /epoch_limit/);
   assert.throws(() => C.checkEpoch(1000000001), /epoch_limit/);
+});
+
+test('audit review: a new recovery code keeps the sealed epoch, and recovery on a new device lands above passphrase changes', async () => {
+  const { vault, recoveryCode } = await C.createVault('a long passphrase', ITER);
+  // A raised plaintext field is not carried forward by a new recovery code.
+  const raised = structuredClone(vault);
+  raised.epoch = 1000000000;
+  const renewed = await C.renewRecoveryCode(raised, 'a long passphrase');
+  assert.equal(renewed.vault.epoch, 1);
+  // Two passphrase changes (epoch 3; the recovery slot still says 1), then recovery on a device that knows nothing.
+  const once = await C.changePassphrase(vault, 'a long passphrase', 'second passphrase', 0, { knownEpoch: 1 });
+  const twice = await C.changePassphrase(once, 'second passphrase', 'third passphrase', 0, { knownEpoch: 2 });
+  assert.equal(twice.epoch, 3);
+  const rec = await C.recoverVault(twice, recoveryCode, 'recovered passphrase', { knownEpoch: 0 });
+  assert.ok(rec.epoch > 3, `recovered at ${rec.epoch}`);
+  // …but a plaintext field raised to the limit only moves it a bounded step, and the vault still opens.
+  const pushed = structuredClone(twice);
+  pushed.epoch = 1000000000;
+  const rec2 = await C.recoverVault(pushed, recoveryCode, 'recovered passphrase', { knownEpoch: 0 });
+  assert.ok(rec2.epoch <= 1 + 1000 + 1);
+  assert.equal((await C.openVault(rec2.vault, 'recovered passphrase')).epoch, rec2.epoch);
 });

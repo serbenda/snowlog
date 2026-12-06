@@ -16,6 +16,33 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — P27 after its security review
+- **Phase / issue:** [P27](phases/P27-audit-hardening.md)
+- **What:** the review of P27 found two High and three Medium issues, now fixed:
+  - **H1** A renewed recovery code (and sharing or renewing a shared vault's code) copied GitHub's plaintext epoch
+    into what it wrote, and `keepVaultFile` remembered it: a raised field could still lock a device out. Now
+    `keepVaultFile` remembers only an epoch the caller sealed (recovery, passphrase change, key change), and
+    `renewRecoveryCode` writes the sealed epoch.
+  - **H2** Recovering on a new device after passphrase changes sealed an epoch below the passphrase slot's (the
+    recovery slot isn't re-sealed by a passphrase change), so other devices refused the vault. Recovery now also takes
+    the plaintext field, but only up to 1,000 above the recovery slot's sealed epoch: enough for the gap, never the limit.
+  - **M1** Moving a note could rewrite the guide's links and so put words in it: refused like any write to the guide;
+    `daily_note` can't create it either.
+  - **M2/M3** Two agents on one clone could lower the records (now merged with what is on disk, written through a
+    unique temporary file); a failed record write after a commit no longer fails the tool call (reported on stderr).
+  - Also: the clone is identified by its real path; the marker goes in the real git directory (worktrees); the state
+    folder is kept at 0700; drawings are recognised by their name, not the index's type.
+- **Why:** the review's findings on the first P27 commit.
+- **Rejected:** re-sealing the recovery slot on a passphrase change (needs the recovery code, which the user doesn't
+  type then).
+- **Files:** public/js/crypto.js, public/js/app.js, agent/state.js, agent/session.js, agent/ops.js,
+  tests/crypto.test.mjs, tests/agent.test.mjs
+- **Commits:** fix: P27 review — sealed epochs only, bounded recovery epoch, guide links, agent records
+- **Tested:** `npm test` 274 (new: a renewed code keeps the sealed epoch; recovery after two passphrase changes on a new
+  device; a raised field moves recovery a bounded step; a move that would rewrite the guide is refused; two agents
+  never lower the records).
+- **Pending:** Codex's review; L6 (a guide kept in a subfolder needs the setting changed) goes in the release notes.
+
 ## 2026-12-06 — P29 (part 1): Markdown that can't freeze or break the reading view
 - **Phase / issue:** [P29](phases/P29-audit-robustness.md) — W2 and W3 of the 2026-12-05 audit
 - **What:** the wikilink, embed and link patterns are bounded and can't contain `[`, so a run of `[[` no longer makes

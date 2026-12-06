@@ -108,6 +108,7 @@ export function normalizeRecoveryCode(code) {
 // `min` to run fast.
 export const KDF_LIMITS = { min: 600000, max: 10000000 };
 const MAX_EPOCH = 1e9;
+const RECOVERY_WINDOW = 1000;
 
 function iterationsOf(slot) {
   const n = slot?.kdf?.iterations;
@@ -206,6 +207,7 @@ export async function renewRecoveryCode(vault, passphrase, iterations = 0) {
   const { raw, epoch } = await openSlot(vault.keys.passphrase, passphrase);
   const recoveryCode = newRecoveryCode();
   const updated = structuredClone(vault);
+  updated.epoch = epoch; // the sealed one, not whatever the plaintext field said
   updated.keys.recovery = await wrapSlot(raw, normalizeRecoveryCode(recoveryCode), Math.max(iterations, iterationsOf(vault.keys.recovery)), epoch);
   raw.fill(0);
   return { vault: updated, recoveryCode };
@@ -274,7 +276,10 @@ export async function unlockWithAny(vault, secret) {
 export async function recoverVault(vault, recoveryCode, newPassphrase, { iterations = 0, knownEpoch = 0 } = {}) {
   const { raw, epoch } = await openSlot(vault.keys.recovery, normalizeRecoveryCode(recoveryCode));
   iterationsOf(vault.keys.passphrase); // a malformed slot is refused, not copied
-  const next = Math.max(epoch, knownEpoch) + 1;
+  // The recovery slot's seal can be behind the passphrase slot's (changing the passphrase only re-seals that one), and
+  // a new device knows no epoch: the plaintext field fills that gap, but only within RECOVERY_WINDOW above the sealed
+  // epoch, so a raised field can't push the new seal to the limit (audit 2026-12-05).
+  const next = Math.max(epoch, knownEpoch, Math.min(epochHint(vault), epoch + RECOVERY_WINDOW)) + 1;
   const updated = structuredClone(vault);
   updated.epoch = next;
   updated.keys.passphrase = await wrapSlot(raw, newPassphrase, Math.max(iterations, KDF_LIMITS.min, vault.keys.passphrase.kdf.iterations), next);

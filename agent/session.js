@@ -78,7 +78,15 @@ export class Session {
     const vault = new Vault(this.repo, opened.dek, {
       author: 'assistant',
       knownSeq: this.state ? () => this.state.seq() : null,
-      onSeq: this.state ? (seq) => this.state.save({ seq }) : null,
+      // After a commit has landed: a failed write of the record must not turn it into a failed tool call (the
+      // assistant would retry and write twice). It is reported, and the next unlock checks again.
+      onSeq: this.state ? (seq) => {
+        try {
+          this.state.save({ seq });
+        } catch (e) {
+          process.stderr.write(`snowlog-mcp: could not keep the index sequence (${e.code || e.name})\n`);
+        }
+      } : null,
     });
     try {
       await vault.loadIndex();
