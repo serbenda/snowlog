@@ -19,6 +19,11 @@ upload an index that lists them as trusted. Devices accept it (`members.js:168-2
 does the agent (`agent/session.js:56-58`); new notes are encrypted under the attacker's key.
 
 ## Scope
+**Design:** [ADR 0013](../decisions/0013-signed-key-changes.md), rewritten after its challenge: every key change is
+authenticated with the key it replaces (a MAC chain, option D) instead of per-member signing keys, and shared vaults
+without a valid chain are refused (they were never released, so there is no migration). The list below was the
+first draft's checklist; the ADR says how each point is met or why it was dropped.
+
 **In:** ADR 0013, challenged before the owner sees it, that settles each of these (the challenge of this plan found
 that without them the fix stays optional for an attacker):
 1. **What is signed:** domain separation and the vault id; the epoch; the hash of the previous change; the full member
