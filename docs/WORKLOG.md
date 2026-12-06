@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — P29 (part 1) after its security review
+- **Phase / issue:** [P29](phases/P29-audit-robustness.md)
+- **What:** the review of the Markdown limits found no XSS, but two older freezes: the heading pattern took cubic time
+  (25 s for a heading with 6,000 trailing spaces, minutes at 19,000), and a 15 KB table with a 5,000-column header
+  produced 90 MB of HTML. Headings are now read by `headingOf` (a simple pattern, then trimming in code; the same
+  results as before, checked against the old pattern), also in the agent; tables show at most 200 columns.
+  `inline()` reads anything as text again. THREAT_MODEL's row lists every limit.
+- **Why:** the review of commit 0a69bd2.
+- **Behaviour changes, accepted:** a wikilink whose target contains `[` is no longer a link; in `[a [b](url)` only
+  `b` is linked; link targets over 500 characters, link text over 1,000 and URLs over 2,000 are shown as text.
+- **Files:** public/js/markdown.js, agent/ops.js, tests/markdown.test.mjs, docs/THREAT_MODEL.md
+- **Commits:** fix: headings without a backtracking pattern, tables capped at 200 columns (P29)
+- **Tested:** `npm test` 275 (new: headings equal to the old pattern on ten cases; 19,000 trailing spaces under 1 s;
+  the wide table under 3 s and under 5 MB).
+- **Pending:** the rest of P29.
+
 ## 2026-12-06 — P27 after its security review
 - **Phase / issue:** [P27](phases/P27-audit-hardening.md)
 - **What:** the review of P27 found two High and three Medium issues, now fixed:

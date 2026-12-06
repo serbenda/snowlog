@@ -34,6 +34,7 @@ const BLOCK_ID_RE = /\s\^([\w-]+)\s*$/;
 export const MAX_INLINE = 20000;
 
 export function inline(raw) {
+  raw = String(raw ?? '');
   if (raw.length > MAX_INLINE) return escapeHtml(raw);
   const slots = [];
   const keep = (html) => `\u0000${slots.push(html) - 1}\u0000`;
@@ -196,8 +197,25 @@ const isTableStart = (lines, i) => i + 1 < lines.length
   && lines[i + 1].includes('-')
   && (lines[i + 1].includes('|') || lines[i].trim().startsWith('|'));
 
+// A table shows at most this many columns: every body row gets a cell per header column, so a short note with a very
+// wide header could otherwise produce tens of megabytes of HTML (audit review 2026-12-06).
+const MAX_TABLE_COLS = 200;
+
+// A heading line: [level, text] or null. The closing #s and spaces are trimmed in code: the single pattern that did
+// it had three optional parts competing for the same spaces and took minutes on one long line.
+export function headingOf(line) {
+  const m = /^(#{1,6})[ \t]+(.*)$/.exec(line);
+  if (!m) return null;
+  // As before: trailing spaces, then any closing #s, then the spaces before them.
+  let text = m[2].trimEnd();
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '#') end -= 1;
+  text = text.slice(0, end).trimEnd();
+  return [m[1], text];
+}
+
 function renderTable(lines, start) {
-  const head = splitRow(lines[start]);
+  const head = splitRow(lines[start]).slice(0, MAX_TABLE_COLS);
   const aligns = splitRow(lines[start + 1]).map((c) => {
     const l = c.startsWith(':');
     const r = c.endsWith(':');
@@ -342,9 +360,9 @@ function renderBlocks(md, frontmatter) {
       continue;
     }
 
-    const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+    const h = headingOf(line);
     if (h) {
-      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      out.push(`<h${h[0].length}>${inline(h[1])}</h${h[0].length}>`);
       i += 1;
       continue;
     }
@@ -449,8 +467,8 @@ export function outline(md) {
     if (n < skip) return;
     if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
     if (inCode) return;
-    const h = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
-    if (h) heads.push({ level: h[1].length, text: h[2].replace(BLOCK_ID_RE, '').replace(/[*_`=~]/g, ''), line: n });
+    const h = headingOf(line);
+    if (h) heads.push({ level: h[0].length, text: h[1].replace(BLOCK_ID_RE, '').replace(/[*_`=~]/g, ''), line: n });
   });
   return heads;
 }

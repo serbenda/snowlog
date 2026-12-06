@@ -6,7 +6,7 @@
 
 import { normalizePath, baseName, parentPath, validName } from '../public/js/vault.js';
 import { contentLines, toggleTaskLine, parseNote } from '../public/js/noteindex.js';
-import { parseFrontmatter } from '../public/js/markdown.js';
+import { parseFrontmatter, headingOf } from '../public/js/markdown.js';
 import { setProperty as setProp } from '../public/js/properties.js';
 import { rewriteLinks, linkChanges } from '../public/js/links.js';
 import { parseQuery, runQuery, QueryError } from '../public/js/query.js';
@@ -291,7 +291,12 @@ function sectionRange(lines, heading) {
     if (m) fence = fence === m[1] ? null : (fence || m[1]);
     else if (fence) inCode.add(i);
   });
-  const headingAt = (i) => (!inCode.has(i) && lines[i].match(/^(#{1,6})\s+(.*?)\s*#*\s*$/)) || null;
+  // [line, #s, text] as the old pattern gave, without its slow backtracking (headingOf in markdown.js).
+  const headingAt = (i) => {
+    if (inCode.has(i)) return null;
+    const h = headingOf(lines[i]);
+    return h ? [lines[i], h[0], h[1]] : null;
+  };
   let start = -1;
   let level = 0;
   for (let i = 0; i < lines.length; i++) {

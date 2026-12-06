@@ -2,7 +2,7 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { render, outline, wordCount, blockText } from '../public/js/markdown.js';
+import { render, outline, wordCount, blockText, inline } from '../public/js/markdown.js';
 
 test('a note\'s HTML never runs', () => {
   const html = render('<script>alert(1)</script>\n<img src=x onerror=alert(1)>');
@@ -189,4 +189,23 @@ test('audit: crafted notes can\'t freeze or break the reading view or the highli
   assert.match(render('See [[Note|alias]] and [x](https://a.b).'), /data-target="Note">alias<\/a>.*href="https:\/\/a\.b"/);
   assert.match(render('| a | b |\n|---|:-:|\n| 1 | 2 |'), /<th class="align-center">b<\/th>/);
   assert.match(render('> a\n> > b'), /<blockquote>.*<blockquote>/s);
+});
+
+test('audit review: headings and wide tables can\'t freeze the reader either; headings read as before', async () => {
+  const { headingOf } = await import('../public/js/markdown.js');
+  const old = (line) => { const m = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/); return m ? [m[1], m[2]] : null; };
+  for (const line of ['# a', '## Title ##', '# a#', '### x  #  ', '#nope', '# ', '###### six', '####### seven', '# a # b', '# a\t#']) {
+    assert.deepEqual(headingOf(line), old(line), JSON.stringify(line));
+  }
+  let t0 = Date.now();
+  render(`# a${' '.repeat(19000)}x`);
+  render(`# a${' '.repeat(19000)}`);
+  outline(`# a${' '.repeat(19000)}x\n## b`);
+  assert.ok(Date.now() - t0 < 1000, `headings: ${Date.now() - t0} ms`);
+  t0 = Date.now();
+  const wide = `${'|a'.repeat(5000)}|\n${'|-'.repeat(5000)}|\n${'|\n'.repeat(2000)}`;
+  const html = render(wide);
+  assert.ok(Date.now() - t0 < 3000, `table: ${Date.now() - t0} ms`);
+  assert.ok(html.length < 5e6, `table output ${html.length} characters`);
+  assert.equal(inline(42), '42', 'anything that is not text is read as text');
 });
