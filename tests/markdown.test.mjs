@@ -164,3 +164,29 @@ test('block references: ^id anchors, [[Note#^id]] links, ![[Note#^id]] placehold
   assert.equal(blockText(md, 'none'), null);
   assert.deepEqual(outline(md).map((x) => x.text), ['Goal']);
 });
+
+test('audit: crafted notes can\'t freeze or break the reading view or the highlighter', async () => {
+  const { highlight } = await import('../public/js/editor.js');
+  const within = (label, fn, ms = 1500) => {
+    const t0 = Date.now();
+    fn();
+    assert.ok(Date.now() - t0 < ms, `${label}: ${Date.now() - t0} ms`);
+  };
+  for (const n of [9999, 50000]) {
+    within(`[[ × ${n}`, () => render('[['.repeat(n)));
+    within(`[a]( × ${n}`, () => render('[a]('.repeat(n / 2)));
+    within(`highlight [[ × ${n}`, () => highlight('[['.repeat(n / 2)));
+    within(`table separator with ${n} spaces`, () => render(`a|b\n-${' '.repeat(n)}x`));
+  }
+  // Thousands of '>' don't run out of stack; the deep part is shown as text.
+  assert.doesNotThrow(() => render('>'.repeat(5000) + ' deep'));
+  assert.match(render('>'.repeat(5000) + ' deep'), /deep/);
+  within('3,000 growing quotes', () => render(Array.from({ length: 3000 }, (_, i) => `${'>'.repeat(i + 1)} x`).join('\n')), 5000);
+  // NUL characters typed into a note can't pass for the renderer's own markers.
+  const out = render('\u00000\u0000 [[a]]');
+  assert.equal((out.match(/internal-link/g) || []).length, 1);
+  // Ordinary Markdown is unchanged.
+  assert.match(render('See [[Note|alias]] and [x](https://a.b).'), /data-target="Note">alias<\/a>.*href="https:\/\/a\.b"/);
+  assert.match(render('| a | b |\n|---|:-:|\n| 1 | 2 |'), /<th class="align-center">b<\/th>/);
+  assert.match(render('> a\n> > b'), /<blockquote>.*<blockquote>/s);
+});

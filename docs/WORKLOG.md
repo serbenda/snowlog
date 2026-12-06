@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — P29 (part 1): Markdown that can't freeze or break the reading view
+- **Phase / issue:** [P29](phases/P29-audit-robustness.md) — W2 and W3 of the 2026-12-05 audit
+- **What:** the wikilink, embed and link patterns are bounded and can't contain `[`, so a run of `[[` no longer makes
+  each start scan the rest of the line; lines over 20,000 characters (5,000 in the editor's highlighter) are shown as
+  plain escaped text; the table separator is checked cell by cell instead of with a backtracking pattern; quotes
+  nested deeper than 20 are shown as text; NUL characters typed into a note are dropped before the renderer's own
+  markers are placed; a render that still fails shows the note as escaped text.
+- **Why:** measured in the audit: `'[['×50000` took 9 s (32 s in a browser), the highlighter ran 1.9 s per keystroke
+  on a 40 KB line, and 5,000 `>` threw a stack overflow that broke the note's reading view.
+- **Rejected:** a timeout around rendering (the page would still freeze for its length).
+- **Files:** public/js/markdown.js, public/js/editor.js, public/js/app.js, tests/markdown.test.mjs
+- **Commits:** fix: bounded Markdown patterns, a quote depth limit and a fallback view (P29)
+- **Tested:** `npm test` (new "audit: crafted notes…": each attack under 1.5 s, ordinary links, tables and quotes
+  unchanged); the same inputs timed by hand: from seconds to under 35 ms.
+- **Pending:** the rest of P29 (damaged index, drawing editor, engine copy from bsketch P30).
+
 ## 2026-12-06 — P27: key epochs, the agent's records, the assistant guide, attachment types
 - **Phase / issue:** [P27](phases/P27-audit-hardening.md) — verified findings of the 2026-12-05 audit
 - **What:**

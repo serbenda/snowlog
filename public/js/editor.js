@@ -186,13 +186,16 @@ export function suggestNotes(notes, query, limit = 8) {
 // Highlighting while typing. It only changes colors (never sizes or weights),
 // so the highlighted text takes exactly the same space as the text in the text box.
 
+// Lines longer than this aren't highlighted (they are still shown): highlighting runs on every keystroke.
+const MAX_HL_LINE = 5000;
 function hlInline(raw) {
+  if (raw.length > MAX_HL_LINE) return escapeHtml(raw);
   const slots = [];
   const keep = (cls, s) => `\u0000${slots.push(`<span class="${cls}">${s}</span>`) - 1}\u0000`;
-  let s = escapeHtml(raw);
+  let s = escapeHtml(raw.replace(/\u0000/g, ''));
   s = s.replace(/`[^`]+`/g, (m) => keep('hl-code', m));
-  s = s.replace(/!?\[\[[^\]\n]*\]\]/g, (m) => keep('hl-link', m));
-  s = s.replace(/\[[^\]\n]*\]\([^)\s]*\)/g, (m) => keep('hl-link', m));
+  s = s.replace(/!?\[\[[^[\]\n]{0,500}\]\]/g, (m) => keep('hl-link', m));
+  s = s.replace(/\[[^[\]\n]{0,1000}\]\([^)\s]{0,2000}\)/g, (m) => keep('hl-link', m));
   s = s.replace(/(^|[\s(])(#[\p{L}_][\p{L}\p{N}_/-]*)/gu, (m, pre, tag) => `${pre}${keep('hl-tag', tag)}`);
   s = s.replace(/(\*\*|__)(?=\S)(.+?)\1/g, (m, mk, inner) => `${keep('hl-mark', mk)}<span class="hl-strong">${inner}</span>${keep('hl-mark', mk)}`);
   s = s.replace(/(==)(?=\S)(.+?)==/g, (m, mk, inner) => `${keep('hl-mark', mk)}<span class="hl-hilite">${inner}</span>${keep('hl-mark', mk)}`);

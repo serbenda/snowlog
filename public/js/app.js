@@ -2064,7 +2064,14 @@ function setMode(mode) {
       renderBoard(view, text);
       return finishMode(reading);
     }
-    view.innerHTML = trusted(render(text, { frontmatter: true }));
+    let html;
+    try {
+      html = render(text, { frontmatter: true });
+    } catch {
+      // A note the renderer can't handle is still shown, as escaped text, instead of breaking the view.
+      html = `<pre class="raw-note">${escapeHtml(text)}</pre>`;
+    }
+    view.innerHTML = trusted(html);
     applyCssClasses(view, text);
     enableOwnTasks(view, text);
     fillEmbeds(view);

@@ -29,10 +29,16 @@ const TAG_RE = /(^|[\s(])#([\p{L}_][\p{L}\p{N}_/-]*)/gu;
 let FOOTNOTES = null;
 const BLOCK_ID_RE = /\s\^([\w-]+)\s*$/;
 
+// A line longer than this is shown as plain escaped text: the inline patterns are bounded, but a note of one
+// 2 MB line still isn't worth formatting (audit 2026-12-05).
+export const MAX_INLINE = 20000;
+
 export function inline(raw) {
+  if (raw.length > MAX_INLINE) return escapeHtml(raw);
   const slots = [];
   const keep = (html) => `\u0000${slots.push(html) - 1}\u0000`;
-  let s = escapeHtml(raw);
+  // NUL marks the slots below: one typed into the note would be taken for a slot.
+  let s = escapeHtml(raw.replace(/\u0000/g, ''));
 
   // Inline code: its content is not formatted.
   s = s.replace(/`([^`]+)`/g, (_, code) => keep(`<code>${code}</code>`));
@@ -52,7 +58,7 @@ export function inline(raw) {
   ));
 
   // ![[photo.png]] and ![[photo.png|300]]: a placeholder the app fills with the decrypted attachment.
-  s = s.replace(/!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, target, alias) => {
+  s = s.replace(/!\[\[([^[\]|\n]{1,500})(?:\|([^[\]\n]{1,500}))?\]\]/g, (m, target, alias) => {
     const name = target.trim();
     if (!EMBED_RE.test(name)) return m.slice(1);
     const width = /^\d{1,4}$/.test((alias || '').trim()) ? ` data-width="${alias.trim()}"` : '';
@@ -60,12 +66,12 @@ export function inline(raw) {
   });
 
   // [[Note]] and [[Note|alias]]
-  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => keep(
+  s = s.replace(/\[\[([^[\]|\n]{1,500})(?:\|([^[\]\n]{1,500}))?\]\]/g, (_, target, alias) => keep(
     `<a class="internal-link" href="#" data-target="${target.trim()}">${(alias || target.replace(/#\^?/, ' › ')).trim()}</a>`,
   ));
 
   // [text](url)
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text, url) => {
+  s = s.replace(/\[([^[\]\n]{1,1000})\]\(([^)\s]{1,2000})\)/g, (m, text, url) => {
     const ok = safeUrl(url);
     return ok ? keep(`<a class="external-link" href="${ok}" target="_blank" rel="noopener noreferrer">${text}</a>`) : text;
   });
@@ -152,7 +158,19 @@ function renderProperties(data) {
 // ---------------------------------------------------------------------------
 // Tablas
 
-const SEP_RE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+// A table's separator row (| --- | :-: |), checked cell by cell: the single pattern it replaced backtracked on long
+// runs of spaces (seconds for a 100 KB line).
+const SEP_CELL_RE = /^:?-+:?$/;
+const SEP_RE = {
+  test(line) {
+    if (line.length > MAX_INLINE) return false;
+    let t = line.trim();
+    if (t.startsWith('|')) t = t.slice(1);
+    if (t.endsWith('|')) t = t.slice(0, -1);
+    const cells = t.split('|');
+    return cells.length > 0 && cells.every((c) => SEP_CELL_RE.test(c.trim()));
+  },
+};
 
 function splitRow(line) {
   let s = line.trim();
@@ -215,7 +233,20 @@ const CALLOUT_KIND = {
   quote: 'quote', cite: 'quote',
 };
 
+// Quotes inside quotes deeper than this are shown as escaped text: each level renders the next with render(), and
+// a line of thousands of '>' would otherwise run out of stack (audit 2026-12-05).
+const MAX_QUOTE_DEPTH = 20;
+let QUOTE_DEPTH = 0;
 function renderQuote(quoteLines) {
+  if (QUOTE_DEPTH >= MAX_QUOTE_DEPTH) return `<blockquote><p>${escapeHtml(quoteLines.join('\n')).replace(/\n/g, '<br>')}</p></blockquote>`;
+  QUOTE_DEPTH += 1;
+  try {
+    return renderQuoteBody(quoteLines);
+  } finally {
+    QUOTE_DEPTH -= 1;
+  }
+}
+function renderQuoteBody(quoteLines) {
   const head = quoteLines[0].match(/^\[!([\w-]+)\]([+-]?)\s*(.*)$/);
   if (!head) return `<blockquote>${render(quoteLines.join('\n'))}</blockquote>`;
   const type = head[1].toLowerCase();
