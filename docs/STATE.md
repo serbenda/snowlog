@@ -3,7 +3,7 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## Where we are
 - **Mode:** full
@@ -15,6 +15,11 @@ Last updated: 2026-12-05
 - **Working branch:** `development`
 
 ## Current work
+- **After the 2026-12-05 audit** (stage S7, branch `fix/audit-hardening`, PR to `development`):
+  [P27](phases/P27-audit-hardening.md) done; [P29](phases/P29-audit-robustness.md) in progress (Markdown limits done;
+  damaged index, drawing editor and the engine from bsketch P30 to go); [P28](phases/P28-signed-member-slots.md)
+  waits for the owner's decision on [ADR 0013](decisions/0013-signed-key-changes.md). Until P28, keep write access to
+  a shared vault's repository to its members only (R-012).
 - **Snowlog 1.2.0 is out** (Chinese and Japanese): https://github.com/serbenda/snowlog/releases/tag/v1.2.0 (tag on
   `46bed97`); 1.1.0 (German and Italian) on `31131c4`, 1.0.0 on `908b42b`. The web at https://snowlog.bendi.dev, the
   three executables and both portable files with signed provenance.
@@ -33,6 +38,7 @@ Last updated: 2026-12-05
 - Access with a personal token only (ADR 0011); R-002 (older versions put back) mitigated.
 
 ## Next
+0. Owner: review the `fix/audit-hardening` PR; decide ADR 0013 (ideally after Codex's review); then the rest of P29.
 1. Owner: merge the PR with P26 (PR #38, with P08–P14 and P16, is merged); try P26 with Claude on real notes, and its screens on a phone and in
    both themes.
 2. Owner: try sharing to Snowlog from an Android phone with the app installed (P23).

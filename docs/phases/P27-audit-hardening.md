@@ -1,9 +1,9 @@
 # P27 — After the audit, security now: key epochs, the agent, attachments
 
 - **Stage:** S7
-- **Status:** ⏳ in progress
+- **Status:** ✅ done
 - **Issue:** —
-- **Dates:** 2026-12-06 → —
+- **Dates:** 2026-12-06 → 2026-12-06
 - **Owner approvals:** 2026-12-06 "Arréglalo" (fix what the audit of 2026-12-05 found); 2026-12-06 plan approved ("Empieza ya, Codex revisa después")
 
 ## Goal
@@ -34,14 +34,14 @@ swap is [P28](P28-signed-member-slots.md); robustness and interface fixes are [P
 - C4, C5, C7 and the metadata items (Low): noted in RISKS for a later phase.
 
 ## Acceptance criteria
-- [ ] A `vault.json` with `epoch: 1000000000`: rotation, passphrase change and recovery all keep working (test that
+- [x] A `vault.json` with `epoch: 1000000000`: rotation, passphrase change and recovery all keep working (test that
   fails today); two concurrent rotations end in a conflict message, not a lockout (test).
-- [ ] The agent refuses a `vault.json` or index older than one it has seen; a missing state file for a known clone
+- [x] The agent refuses a `vault.json` or index older than one it has seen; a missing state file for a known clone
   warns (tests).
-- [ ] A note named `Assistant` outside the root is not the guide; `write_note`/`edit_section` on the guide are refused.
-- [ ] The three tools report `destructiveHint: true`.
-- [ ] An index entry claiming `text/html` for a `.pdf` opens as a PDF, or not at all; the tab has no opener.
-- [ ] Every existing vault test (`vault-compat`, `shared`) passes; `npm test`, `npm run test:e2e` and both portable
+- [x] A note named `Assistant` outside the root is not the guide; `write_note`/`edit_section` on the guide are refused.
+- [x] The three tools report `destructiveHint: true`.
+- [x] An index entry claiming `text/html` for a `.pdf` opens as a PDF, or not at all; the tab has no opener.
+- [x] Every existing vault test (`vault-compat`, `shared`) passes; `npm test`, `npm run test:e2e` and both portable
   builds pass.
 
 ## Plan
@@ -60,3 +60,23 @@ swap is [P28](P28-signed-member-slots.md); robustness and interface fixes are [P
 - Challenge on the first draft changed: split into P27 (security) and P29 (robustness); the agent's state outside
   anything the assistant can write, with a warning when it is missing; the concurrent-rotation case.
 - An independent review of the plan and of the patch by another model (Codex) is pending: the owner runs it.
+
+---
+
+## Result
+- **What was done:** key epochs come only from sealed values and the device's own (`checkEpoch` refuses past the
+  limit; recovery takes the plaintext field only within 1,000 of its seal); `keepVaultFile` remembers only epochs this
+  device sealed; concurrent key changes are reported as a conflict. The agent keeps its highest epoch and index
+  sequence outside the clone (`agent/state.js`) and refuses older ones, or missing records for a clone it has opened.
+  The assistant guide is the note at its exact path and no tool can change it (moves that would rewrite its links
+  included); three tools are marked destructive; AGENT_ACCESS.md explains what the sharing settings don't stop.
+  Attachments get their type from their name and open with no opener.
+- **How it was tested:** `npm test` 274 at the end of P27 (new: plaintext epoch at the limit, member slot past the
+  limit, attachment types, the agent's rollback of vault.json and index, lost records, the guide, a renewed recovery
+  code, recovery after two passphrase changes, two agents on one clone); `npm run test:e2e` 25; both portable builds.
+  Security review: two High and three Medium findings in the first commit, all fixed in the second.
+- **What was left out and why:** C4, C5, C7 and the metadata items (Low; R-010, R-011); the key swap in shared vaults
+  (P28, ADR 0013 awaiting the owner).
+- **Lessons learned:** every function that writes `vault.json` must say which epoch it sealed; reading it back from the
+  file is how the plaintext field sneaked in again.
+- **PR:** to `development` (fix/audit-hardening)

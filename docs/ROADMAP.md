@@ -78,6 +78,6 @@ of its own, since VISION rules out third parties in the page.
 
 | Phase | What | Status |
 |---|---|---|
-| P27 | [Security now: authenticated key epochs, the agent's rollback check and guide note, attachment types](phases/P27-audit-hardening.md) (plan awaiting the owner's approval) | ⬜ |
+| P27 | [Security now: authenticated key epochs, the agent's rollback check and guide note, attachment types](phases/P27-audit-hardening.md) | ✅ |
 | P28 | [Shared vaults: signed key changes, so nobody with write access can swap the key](phases/P28-signed-member-slots.md) (design first: ADR 0013; after P27) | ⬜ |
-| P29 | [Robustness: Markdown limits, damaged index recovery, drawing editor translated and read-only when damaged](phases/P29-audit-robustness.md) (after bsketch P30) | ⬜ |
+| P29 | [Robustness: Markdown limits, damaged index recovery, drawing editor translated and read-only when damaged](phases/P29-audit-robustness.md) (after bsketch P30; Markdown limits done) | ⏳ |

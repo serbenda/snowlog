@@ -5,6 +5,16 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Someone who can write to the notes repository can no longer lock you out of the vault by editing the plaintext
+  key number in `vault.json`; two devices changing the key at the same time now get a clear message.
+- The assistant server remembers the newest key and index it has opened and refuses older ones put back from the
+  history; the assistant guide can only be the note at its own path and assistants can't change it.
+- Attachments always open as what their file name says (an image or a PDF), never as a page.
+- Crafted notes can no longer freeze or break the reading view (long runs of brackets, very long lines, deep quotes,
+  wide tables, long headings).
+- A guide note kept in a subfolder is no longer found by its name alone: set its full path in Settings → Assistants.
+
 ### Added
 - **Passwords and tokens never reach an AI assistant** (P26): the agent server hands it `[secret hidden #N]` in their
   place (token shapes, the value after "Password:" or "API key:", private keys, and what you mark with

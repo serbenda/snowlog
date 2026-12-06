@@ -28,6 +28,9 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P21](P21-assistant-undo.md) | S6 | See and undo what an assistant changed | ✅ |
 | [P22](P22-related-notes.md) | S6 | Related notes and suggested links | ✅ |
 | [P23](P23-quick-capture.md) | S6 | Quick capture | ✅ |
+| [P27](P27-audit-hardening.md) | S7 | After the audit: key epochs, the agent, attachments | ✅ |
+| [P28](P28-signed-member-slots.md) | S7 | Shared vaults: signed key changes (ADR 0013) | ⬜ |
+| [P29](P29-audit-robustness.md) | S7 | After the audit: Markdown limits, damaged index, drawings | ⏳ |
 
 P03 moved to P19; P04 (the first release) follows [RELEASING.md](../RELEASING.md); P18 was dropped (see the
 [ROADMAP](../ROADMAP.md)); the other phases have no file until they start.

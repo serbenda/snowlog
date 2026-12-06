@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-06 — Close P27
+- **Phase / issue:** [P27](phases/P27-audit-hardening.md)
+- **What:** P27 closed (criteria met, *Result* filled in, ✅ in ROADMAP and the phases index); STATE and CHANGELOG
+  (*Fixed*, including P29's Markdown limits so far and the guide-path change) updated; P28 and P29 listed.
+- **Why:** the owner asked for the PR.
+- **Rejected:** —
+- **Files:** docs/phases/P27-audit-hardening.md, docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md, CHANGELOG.md
+- **Commits:** 4b6e239, 7915a75 (P27); this close.
+- **Tested:** `npm test` 275 on c92f06e; nothing but docs changed since.
+- **Pending:** P28 (owner's decision on ADR 0013), the rest of P29, Codex's review.
+
 ## 2026-12-06 — P29 (part 1) after its security review
 - **Phase / issue:** [P29](phases/P29-audit-robustness.md)
 - **What:** the review of the Markdown limits found no XSS, but two older freezes: the heading pattern took cubic time
