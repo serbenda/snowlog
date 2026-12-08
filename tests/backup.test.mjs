@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../public/js/crypto.js';
 import { makeBackup, openBackup, parseBackup } from '../public/js/backup.js';
+import { MAX_BULK_ATTACHMENT_BYTES } from '../public/js/vault.js';
 import { makeZip, readZip } from '../public/js/zip.js';
 import { KDF_LIMITS as KDF } from '../public/js/crypto.js';
 
@@ -43,4 +44,10 @@ test('the backup opens with the passphrase or the recovery code, and holds nothi
   const tampered = JSON.parse(raw);
   tampered.data = tampered.data.slice(0, -8) + 'AAAAAAA=';
   await assert.rejects(openBackup(new TextEncoder().encode(JSON.stringify(tampered)), 'test passphrase'), /bad_backup/);
+});
+
+test('backup refuses an oversized attachment set before building a zip', async () => {
+  const { vault, dek } = await C.createVault('test passphrase', ITER);
+  const oversized = { path: 'huge.pdf', data: { byteLength: MAX_BULK_ATTACHMENT_BYTES + 1 } };
+  await assert.rejects(makeBackup(vault, dek, [oversized]), /vault_too_large/);
 });

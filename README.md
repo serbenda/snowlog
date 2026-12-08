@@ -12,7 +12,8 @@
   (`TASK`, `LIST`, `TABLE`), a calendar, Kanban boards, a graph view and hand-drawn drawings
   (engine from [bsketch](https://github.com/serbenda/bsketch)).
 - **Encrypted in the browser** with AES-256-GCM. The key comes from your passphrase and never leaves the device; a
-  recovery code can set a new passphrase. File names in the repository are random and reveal no titles.
+  recovery code can set a new passphrase, and renewing that code rotates the key so the old code cannot open later
+  content. File names in the repository are random and reveal no titles.
 - Every save is a commit: full history with a restore button, and copies for free. Changes made on two devices are
   merged line by line; only clashing lines keep a copy.
 - Works offline once opened (installable app), with encrypted backups (`.snowlog`) and import of a Markdown folder.

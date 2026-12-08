@@ -50,11 +50,20 @@ flowchart LR
 - **On the device:** `vault.json` (wrapped keys only), the GitHub credentials encrypted with the DEK, the encrypted
   cache in IndexedDB, and the web app in the service worker cache. The DEK and decrypted notes live only in
   memory and are wiped on lock.
-- **Two devices:** each note remembers the version it was read at. If the index brings another one on save, the
-  note is merged line by line (`merge.js`); only clashing lines keep the other version as a copy. Drawings merge
-  element by element.
-- **Offline:** a failed commit (`TypeError`) puts the vault in offline mode; saves wait encrypted in the outbox and
-  `sync()` uploads them as normal saves when the network is back.
+- **Two devices:** each note remembers the version it was read at. A vault instance runs its mutations one at a
+  time, key rotation included; after a 409 they reload the index and repeat their path/authorisation preconditions
+  before committing. A note changed on both devices is merged line by line (`merge.js`); only clashing lines keep the
+  other version as a copy. Drawings merge element by element. An agent's move and all of its link rewrites are one
+  commit (refused with `busy` if a linking note changed meanwhile); in the web app a rename is one commit and the
+  link rewrites a second one.
+- **Offline:** a failed commit (`TypeError`) puts the web vault in offline mode. The encrypted note, index and
+  outbox enter IndexedDB in one transaction, and `sync()` uploads them as normal saves when the network is back;
+  failure of that transaction is shown as not stored. Encrypted outboxes that a current or earlier key cannot open
+  are retained separately for a later unlock. A drawing still pending at lock is also retained encrypted, one record
+  per drawing with the version it was drawn on, and retried through the usual merge. A key rotation keeps both kinds
+  of record. Every other cache write is best effort: a cache that can't be written (no IndexedDB, a full disk) never
+  fails a save or a rotation that landed. The agent server has no durable cache, so it discards a failed offline
+  write and reloads the repository on the next attempt.
 - **Portable and local:** notes are plain `.md` files (not encrypted, protected by the computer account); the
   offline portable CSP forbids every connection. The portable file for GitHub opens the same encrypted vault as
   online, with a personal token, and connects only to the GitHub API.

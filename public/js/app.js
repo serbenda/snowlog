@@ -7,9 +7,9 @@ import { WELCOMES } from './welcome.js';
 import * as C from './crypto.js';
 import * as Auth from './auth.js';
 import { GitHubRepo } from './github.js';
-import { Vault, baseName, parentPath, normalizePath, extOf, isAttachmentName } from './vault.js';
+import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName } from './vault.js';
 import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
-import { planImport, formatBytes } from './import.js';
+import { planImport, formatBytes, readImportFiles } from './import.js';
 import { exampleSpace } from './examples.js';
 import { LocalVault } from './localvault.js';
 import { makeZip, readZip } from './zip.js';
@@ -105,7 +105,7 @@ const trusted = (s) => (TT ? TT.createHTML(s) : s);
 
 const $ = (id) => document.getElementById(id);
 // The open drawing (if any) and its pending save.
-const D = { id: null, editor: null, timer: 0, dirty: false, saving: Promise.resolve() };
+const D = { id: null, editor: null, timer: 0, dirty: false, generation: 0, queued: null, saving: Promise.resolve() };
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -185,12 +185,14 @@ function errText(e) {
     pending: 'There are changes not uploaded yet. Wait until you are online and they are uploaded before changing the key.',
     busy: 'Another device saved in the meantime. Nothing was changed: try again.',
     offline: 'Offline: this can be done when the network is back. What you write in your notes is still saved.',
+    offline_not_stored: 'The change could not be stored on this device. Keep this page open and copy your changes somewhere safe before trying again.',
     bad_backup: 'That file is not a Snowlog backup, or it is damaged.',
     bad_zip: 'The backup content is damaged.',
     bad_file: 'That file is not a sketch or Excalidraw drawing.',
     zip_compressed: 'This .zip is compressed and cannot be read here. Unzip it and use “Import folder”.',
     bad_type: 'Only images (png, jpg, gif, webp, avif, bmp) and PDFs can be attached.',
     too_big: 'The attachment is too large (20 MB at most).',
+    vault_too_large: 'This vault has more than 512 MB of attachments. Backup and key rotation stop before loading them all into memory.',
     not_member: 'You are not in this shared vault: your request is waiting for a member, or you were removed.',
     bad_request: 'That request is not valid any more, or it changed after you compared it. Nothing was changed.',
     already_shared: 'This vault is already shared.',
@@ -327,8 +329,8 @@ function tokenFields(ownerOf, { expires } = {}) {
       input.focus();
       return null;
     }
-    if (Auth.tokenKind(t) === 'classic') {
-      showError(err, tr('That is a classic token, which opens every repository of yours. Create a fine-grained one, limited to the notes repository.'));
+    if (Auth.tokenKind(t) !== 'fine') {
+      showError(err, tr('That is not a fine-grained token. Create one limited to the notes repository.'));
       input.focus();
       return null;
     }
@@ -492,9 +494,17 @@ async function reloadLocal() {
 
 // Every note and attachment, to export or copy: [{ path, text }] and [{ path, data }].
 async function collectFiles() {
+  if (!S.local && S.vault.attachmentBytes?.() > MAX_BULK_ATTACHMENT_BYTES) throw new Error('vault_too_large');
   const files = [];
   for (const n of S.vault.notes()) files.push({ path: `${n.path}.md`, text: await S.vault.read(n.id) });
-  for (const f of S.vault.files()) files.push({ path: f.path, data: await S.vault.readFile(f.id) });
+  // Attachments without a recorded size (written by older versions) are counted as they are read.
+  let read = 0;
+  for (const f of S.vault.files()) {
+    const data = await S.vault.readFile(f.id);
+    read += data.byteLength || 0;
+    if (!S.local && read > MAX_BULK_ATTACHMENT_BYTES) throw new Error('vault_too_large');
+    files.push({ path: f.path, data });
+  }
   return files;
 }
 
@@ -884,8 +894,16 @@ async function afterUnlock(fresh, pass = null) {
   S.vault = new Vault(S.repo, S.dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
   await S.vault.loadIndex();
   enterApp();
+  afterVaultOpened();
   if (S.vault.outbox.size && !S.vault.offline) trySync();
   if (M.isShared(S.vaultFile)) waitingRequestsNotice();
+}
+
+function afterVaultOpened() {
+  if (S.vault?.outboxUnreadable) {
+    notice(tr('Some offline changes could not be opened yet. They are still encrypted on this device and Snowlog will retry after a later unlock.'), 'error');
+  }
+  offerPendingDrawing().catch((e) => notice(trf('The pending drawing could not be opened: {error}', { error: errText(e) }), 'error'));
 }
 
 function showRecover(vaultFile, fresh) {
@@ -917,6 +935,7 @@ function showRecover(vaultFile, fresh) {
       await S.vault.loadIndex();
       notice(tr('Passphrase changed.'));
       enterApp();
+      afterVaultOpened();
     } catch (e) {
       S.dek = null;
       done();
@@ -1052,6 +1071,7 @@ function showRecoverShared(vaultFile, fresh) {
       await Auth.saveCred(S.dek, S.cred);
       notice(tr('Passphrase changed.'));
       enterApp();
+      afterVaultOpened();
     } catch (e) {
       S.dek = null;
       done();
@@ -1261,7 +1281,7 @@ function wipe() {
   $('breadcrumb').replaceChildren();
   document.title = tr('Snowlog');
   if (D.editor) D.editor.destroy();
-  Object.assign(D, { id: null, editor: null, dirty: false });
+  Object.assign(D, { id: null, editor: null, dirty: false, generation: 0, queued: null });
   clearTimeout(D.timer);
   $('drawing').replaceChildren();
   $('drawing').hidden = true;
@@ -1291,24 +1311,38 @@ const LOCK_SAVE_WAIT = 15000;
 
 async function lock(message = '') {
   if (!S.vault) return;
+  const vault = S.vault;
+  // Keep the latest drawing bytes before waiting for a network request. They stay encrypted in this device's cache
+  // and can be retried after unlocking even if the request stalls past the lock deadline.
+  if (D.dirty && D.id && D.editor && vault.storePendingDrawing) {
+    const bytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
+    try {
+      await Promise.race([vault.storePendingDrawing(D.id, bytes), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))]);
+    } catch { /* locking still has to forget the key */ }
+  }
   if (!message) {
     const id = S.current;
     const text = id ? $('editor').value : null;
-    const vault = S.vault;
     const done = await Promise.race([
       saveNow().then(() => vault.settle?.()).then(() => true, () => true),
       new Promise((r) => setTimeout(() => r(false), LOCK_SAVE_WAIT)),
     ]);
     // Not saved in time: the text waits, encrypted, in this device's outbox, and goes up after the next unlock.
     if (!done && id && text != null) {
-      try {
-        await Promise.race([vault.queue(id, text), new Promise((r) => setTimeout(r, 2000))]);
-      } catch { /* the lock goes ahead anyway */ }
+      const stored = await Promise.race([
+        vault.queue(id, text).then(() => true, () => false),
+        new Promise((r) => setTimeout(() => r(false), 2000)),
+      ]);
+      // Not stored either: the person is told before the text is wiped, and can stay to copy it.
+      if (!stored && !(await lockLosingChanges(vault.index.notes[id]?.path || ''))) {
+        S.lastActivity = Date.now();
+        return;
+      }
     }
   }
   if (D.editor) {
     D.editor.destroy();
-    Object.assign(D, { id: null, editor: null, dirty: false });
+    Object.assign(D, { id: null, editor: null, dirty: false, generation: 0, queued: null });
     $('drawing').hidden = true;
   }
   if (S.local) {
@@ -1321,6 +1355,28 @@ async function lock(message = '') {
   const cached = Auth.cachedVault();
   if (cached) showUnlock(cached, { message });
   else showLogin(message);
+}
+
+// Locking would lose the open note's latest changes (not saved, and not stored on this device). Asks whether to lock
+// anyway; with no answer in a minute (an unattended device) it locks, so the key is not kept in memory for ever.
+const LOCK_LOSS_WAIT = 60000;
+async function lockLosingChanges(path) {
+  let closeIt = null;
+  const answer = modal((close) => {
+    closeIt = close;
+    return h('div', { class: 'modal', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': tr('Changes not saved') },
+      h('h2', {}, tr('Changes not saved')),
+      h('p', {}, trf('The latest changes to “{name}” could not be saved or stored on this device. Stay to copy them somewhere safe, or lock and lose them. Snowlog locks anyway in a minute.', { name: baseName(path) })),
+      h('div', { class: 'modal-actions' },
+        h('button', { class: 'btn primary', type: 'button', onclick: () => close(false) }, tr('Stay')),
+        h('button', { class: 'btn danger', type: 'button', onclick: () => close(true) }, tr('Lock anyway'))));
+  });
+  const timer = setTimeout(() => closeIt?.(true), LOCK_LOSS_WAIT);
+  try {
+    return (await answer) === true;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // The key was rotated on another device: what is pending stays stored here (encrypted) and is uploaded
@@ -1344,8 +1400,12 @@ async function logout() {
   if (!ok) return;
   await saveNow();
   Auth.forgetDevice();
-  await noteCache().clear();
-  wipe();
+  // The key and the notes leave memory even if the local cache can't be cleared.
+  try {
+    await noteCache().clear();
+  } catch { /* ciphertext only; signing out goes ahead */ } finally {
+    wipe();
+  }
   showLogin(tr('Signed out.'));
 }
 
@@ -3039,10 +3099,7 @@ async function importFolder(files) {
   const st = $('st-sync');
   try {
     st.textContent = tr('Reading files…');
-    const items = await Promise.all(plan.notes.map(async (n) => ({
-      path: target ? `${target}/${n.path}` : n.path,
-      text: await n.file.text(),
-    })));
+    const items = await readImportFiles(plan.notes, (n) => (target ? `${target}/${n.path}` : n.path));
     st.textContent = trf('Encrypting and importing {d}/{t}…', { d: 0, t: items.length });
     const result = await S.vault.importNotes(items, {
       onProgress: (done, total) => {
@@ -3620,6 +3677,9 @@ function setupHoverPreview() {
 async function settingsModal() {
   if (!S.vault) return;
   const cur = { ...WS };
+  const cleanSetting = (v) => normalizePath(v || '');
+  const sameSetting = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  let originalModalSettings = null;
   const folders = [...S.vault.index.folders].sort((a, b) => collator.compare(a, b));
   const notes = S.vault.notes().map((n) => n.path).sort((a, b) => collator.compare(a, b));
   const dl = (id, items) => h('datalist', { id }, ...items.map((v) => h('option', { value: v })));
@@ -3661,6 +3721,16 @@ async function settingsModal() {
     const syncAi = () => { aiFoldersField.hidden = aiMode.value === 'none'; aiSecretsField.hidden = aiMode.value === 'none'; };
     aiMode.addEventListener('change', syncAi);
     syncAi();
+    originalModalSettings = {
+      home: cleanSetting(cur.home),
+      dailyFolder: cleanSetting(cur.dailyFolder),
+      dailyTemplate: cleanSetting(cur.dailyTemplate),
+      templatesFolder: cleanSetting(cur.templatesFolder),
+      attachmentsFolder: cleanSetting(cur.attachmentsFolder),
+      openDailyOnStart: Boolean(cur.openDailyOnStart),
+      ...(S.local ? {} : { lockAfterMinutes: lockMinutes(POLICY, cur.lockAfterMinutes) }),
+      backupReminderDays: Number(cur.backupReminderDays) || 0,
+    };
     const langSel = h('select', { class: 'input', id: 'st-lang' },
       h('option', { value: 'auto', selected: lang === 'auto' }, tr('Automatic (the browser\'s)')),
       ...LANGS.map((l) => h('option', { value: l, selected: l === lang, lang: l }, LANG_NAMES[l])));
@@ -3688,29 +3758,34 @@ async function settingsModal() {
         btn));
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
-      const clean = (v) => normalizePath(v || '');
       const lockMin = Math.round(Number(iLock.value));
       const bkDays = Math.round(Number(iBk.value));
       if (!S.local && !(lockMin >= 1 && lockMin <= POLICY.maxLockMinutes)) return showError(err, trf('The lock must be between 1 and {max} minutes.', { max: POLICY.maxLockMinutes }));
       if (!(bkDays >= 0 && bkDays <= 365)) return showError(err, tr('The reminder must be between 0 and 365 days.'));
-      const aiList = [...new Set(aiFolders.value.split('\n').map(clean).filter(Boolean))];
+      const aiList = [...new Set(aiFolders.value.split('\n').map(cleanSetting).filter(Boolean))];
       if (aiMode.value === 'only' && !aiList.length) return showError(err, tr('Write at least one folder that assistants can read, or choose “None”.'));
-      const aiScoped = AI_MODES.includes(aiMode.value) && !(aiMode.value === 'all' && !aiList.length)
-        ? { mode: aiMode.value, folders: aiMode.value === 'none' ? [] : aiList } : undefined;
-      const aiSetting = aiSecrets.checked ? aiScoped : { ...(aiScoped || { mode: 'all', folders: [] }), hideSecrets: false };
+      // Assistants' access is patched field by field (ai.mode, ai.folders, ai.hideSecrets), and only the fields
+      // changed here: a modal opened before another device narrowed the access can't widen it back.
+      const aiPatch = {};
+      if (!S.local && POLICY.agentAccess) {
+        const mode = AI_MODES.includes(aiMode.value) ? aiMode.value : 'all';
+        if (mode !== ai.mode) aiPatch['ai.mode'] = mode === 'all' ? undefined : mode;
+        if (mode !== 'none' && !sameSetting(aiList, ai.folders)) aiPatch['ai.folders'] = aiList.length ? aiList : undefined;
+        if (mode !== 'none' && aiSecrets.checked !== ai.secrets) aiPatch['ai.hideSecrets'] = aiSecrets.checked ? undefined : false;
+      }
       close({
+        aiPatch,
         theme: themeSel.value,
         lang: langSel.value,
         settings: {
-          home: clean(iHome.value),
-          dailyFolder: clean(iDaily.value),
-          dailyTemplate: clean(iTpl.value),
-          templatesFolder: clean(iTpls.value),
-          attachmentsFolder: clean(iAtt.value),
+          home: cleanSetting(iHome.value),
+          dailyFolder: cleanSetting(iDaily.value),
+          dailyTemplate: cleanSetting(iTpl.value),
+          templatesFolder: cleanSetting(iTpls.value),
+          attachmentsFolder: cleanSetting(iAtt.value),
           openDailyOnStart: openDaily.checked,
           ...(S.local ? {} : { lockAfterMinutes: lockMin }),
           backupReminderDays: bkDays,
-          ...(S.local || !POLICY.agentAccess ? {} : { ai: aiSetting }),
         },
       });
     });
@@ -3724,13 +3799,18 @@ async function settingsModal() {
   if (result.lang !== lang) {
     try { localStorage.setItem('snowlog.lang', result.lang); langChanged = true; } catch { /* no storage */ }
   }
-  // Only what differs from the defaults is stored; what this form doesn't show (bookmarks) is kept.
-  const others = Object.fromEntries(Object.entries(S.vault.getSettings()).filter(([k]) => !(k in result.settings)));
-  const changed = { ...others, ...Object.fromEntries(Object.entries(result.settings).filter(([k, v]) => v !== undefined && v !== DEFAULTS[k])) };
-  const before = JSON.stringify(S.vault.getSettings());
-  if (JSON.stringify(changed) !== before) {
+  // Only fields actually changed in this modal are sent. Vault.patchSettings applies them to the index reloaded on
+  // a 409, so an unrelated change on another device (especially AI access) is not overwritten by this snapshot.
+  const patch = {};
+  for (const [key, value] of Object.entries(result.settings)) {
+    if (sameSetting(value, originalModalSettings?.[key])) continue;
+    patch[key] = value !== undefined && !sameSetting(value, DEFAULTS[key]) ? value : undefined;
+  }
+  Object.assign(patch, result.aiPatch);
+  if (Object.keys(patch).length) {
     try {
-      await S.vault.saveSettings(changed);
+      if (S.vault.patchSettings) await S.vault.patchSettings(patch);
+      else await S.vault.saveSettings(patchSettingsObject(S.vault.getSettings(), patch));
     } catch (e) {
       notice(trf('The settings could not be saved: {error}', { error: errText(e) }), 'error');
       return;
@@ -3750,7 +3830,10 @@ async function securityModal() {
   const creator = !shared || !!S.vault?.index?.members?.[S.identity?.id]?.creator;
   const choice = await modal((close) => h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': tr('Passphrase and recovery') },
     h('h2', {}, tr('Passphrase and recovery')),
-    h('p', {}, tr('The key that encrypts your notes does not change: only how it is opened. Nothing needs re-encrypting.')),
+    // In a shared vault a rotation wraps the new key for the same key pair, so only a new identity helps.
+    h('p', {}, shared
+      ? tr('In a shared vault, changing the passphrase keeps your key pair: an old copy of your identity in Git history still opens with the old passphrase, and changing the encryption key does not stop it. If the old passphrase may be known, you need a new identity: a member is removed and asks to join again; the creator opens the vault with the recovery code and then changes the encryption key. Renewing recovery rotates the key and re-encrypts everything.')
+      : tr('Changing the passphrase only changes how the current key is opened. An old copy in Git history still opens with the old passphrase; if it may be known, change the encryption key. Renewing recovery rotates the key and re-encrypts everything.')),
     h('div', { class: 'security-options' },
       h('button', { class: 'btn', type: 'button', onclick: () => close('pass') }, tr('Change the passphrase')),
       creator ? h('button', { class: 'btn', type: 'button', onclick: () => close('recovery') }, tr('Generate a new recovery code')) : null,
@@ -3875,7 +3958,9 @@ function keyChangeForm(title, text, fields, okText, onSubmit) {
 
 async function changePassphraseModal() {
   const ok = await keyChangeForm(tr('Change the passphrase'),
-    tr('Your other devices will ask for the new passphrase the next time they are unlocked.'),
+    M.isShared(S.vaultFile)
+      ? tr('Your other devices will ask for the new passphrase the next time they are unlocked. Your key pair stays the same: an old copy of your identity in Git history still opens with the old passphrase. If it may be known, you need a new identity: a member is removed and asks to join again; the creator uses the recovery code and then changes the encryption key.')
+      : tr('Your other devices will ask for the new passphrase the next time they are unlocked. An old copy in Git history still opens with the old passphrase; if it may be known, change the encryption key too.'),
     [passField('sp0', tr('Current passphrase')), passField('sp1', tr('New passphrase (at least 12 characters)'), 'new-password'), passField('sp2', tr('Repeat the new passphrase'), 'new-password')],
     tr('Change the passphrase'),
     async ([old, p1, p2]) => {
@@ -3896,29 +3981,45 @@ async function changePassphraseModal() {
 }
 
 async function renewRecoveryModal() {
-  const code = await keyChangeForm(tr('New recovery code'),
-    tr('The previous code will stop working. Afterwards you will need to write down the new one.'),
+  const result = await keyChangeForm(tr('New recovery code'),
+    tr('Everything is encrypted again with a new key so the previous recovery code cannot open anything written afterwards. You will need to write down the new code. Do not use Snowlog on another device meanwhile.'),
     [passField('sr0', tr('Current passphrase'))],
     tr('Generate code'),
     async ([pass]) => {
-      if (M.isShared(S.vaultFile)) {
-        const res = await Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations });
-        await keepVaultFile(res.vaultFile);
-        return res.recoveryCode;
+      // What is being written is uploaded first: a rotation refuses to run with changes still pending.
+      await saveNow();
+      const st = $('st-sync');
+      const onProgress = (d, t) => {
+        S.lastActivity = Date.now();
+        st.textContent = trf('Re-encrypting {d}/{t}…', { d, t });
+      };
+      try {
+        if (M.isShared(S.vaultFile)) {
+          await currentVaultFile();
+          return await Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations, onProgress });
+        }
+        const current = await currentVaultFile();
+        return await S.vault.rotate(current, pass, CONFIG.kdfIterations, onProgress);
+      } finally {
+        st.textContent = '';
       }
-      const current = await currentVaultFile();
-      const { vault: updated, recoveryCode } = await C.renewRecoveryCode(current, pass, CONFIG.kdfIterations);
-      await S.vault.writeVaultFile(updated, 'new recovery code');
-      await keepVaultFile(updated);
-      return recoveryCode;
     });
-  if (!code) return;
-  await showNewRecoveryCode(code);
+  if (!result) return;
+  if (M.isShared(S.vaultFile)) await afterSharedRotate(result);
+  else {
+    S.dek = S.vault.dek;
+    await keepVaultFile(result.vaultFile);
+    await Auth.saveCred(S.dek, S.cred);
+    await saveExpanded();
+  }
+  await showNewRecoveryCode(result.recoveryCode);
+  notice(tr('Key changed: everything is encrypted with the new key.'));
 }
 
 // --- What assistants changed (P21) ---
 const ASSISTANT_ACTIONS = {
   'save note': 'Edited', 'new note': 'Created', 'rename note': 'Moved or renamed', 'update links': 'Updated links',
+  'move note and update links': 'Moved or renamed',
   'delete note': 'Deleted', 'settings': 'Changed the settings',
 };
 
@@ -4173,27 +4274,50 @@ async function openDrawing(id) {
 
 function scheduleDrawingSave() {
   D.dirty = true;
+  D.generation += 1;
   setStatus('pending');
   clearTimeout(D.timer);
   D.timer = setTimeout(saveDrawing, S.local ? CONFIG.localSaveDelayMs : CONFIG.saveDelayMs);
 }
 
+// Saves are chained, one at a time. A save already queued for this same state is not queued again (saveNow, closing
+// and locking all call this), and each save reads the scene when its turn comes, not when it was queued: a save
+// queued with older bytes would undo what the save before it merged from another device.
 function saveDrawing() {
   clearTimeout(D.timer);
   if (!D.dirty || !D.id || !D.editor || !S.vault) return D.saving;
+  if (D.queued === D.generation) return D.saving;
   const id = D.id;
   const vault = S.vault;
-  const bytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
-  D.dirty = false;
+  const queuedBytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
+  D.queued = D.generation;
+  let bytes = queuedBytes;
+  let generation = D.generation;
   setStatus('saving');
   D.saving = D.saving
-    .then(() => vault.saveFile(id, bytes, { merge: mergeDrawing }))
-    .then((res) => {
+    .then(() => {
+      if (D.id === id && D.editor) {
+        if (!D.dirty) return { skipped: true }; // the save before this one already took this state
+        bytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
+        generation = D.generation;
+      }
+      return vault.saveFile(id, bytes, { merge: mergeDrawing });
+    })
+    .then(async (res) => {
+      if (res?.skipped) return;
+      if (D.id === id && D.generation === generation) {
+        D.dirty = false;
+        try { await vault.clearPendingDrawing?.(id); } catch { /* a stale encrypted retry can be offered again */ }
+      }
       if (D.id === id && !D.dirty) setStatus('saved');
-      // Changes from another device were combined: the editor now shows the combined drawing.
-      if (res?.merged && D.id === id && !D.dirty && D.editor) {
+      // Changes from another device were combined: the editor now shows the combined drawing. If it was drawn on
+      // meanwhile, those strokes are combined with it too, so the next save doesn't drop what was merged.
+      if (res?.merged && D.id === id && D.editor) {
         try {
-          D.editor.setScene(parseSketch(new TextDecoder().decode(res.merged)), { fit: false });
+          const next = D.dirty
+            ? mergeDrawing(bytes, new TextEncoder().encode(serializeSketch(D.editor.getScene())), res.merged).bytes
+            : res.merged;
+          D.editor.setScene(parseSketch(new TextDecoder().decode(next)), { fit: false });
         } catch { /* it will show when reopened */ }
       }
       if (res?.conflict) {
@@ -4206,6 +4330,7 @@ function saveDrawing() {
     .catch((e) => {
       if (D.id === id) {
         D.dirty = true;
+        D.queued = null; // the next call saves again
         setStatus('error');
       }
       if (e?.message === 'key_changed') keyChanged();
@@ -4245,10 +4370,41 @@ async function drawingNotes() {
 async function closeDrawing() {
   if (!D.editor) return;
   await saveDrawing();
+  if (D.dirty && D.id && S.vault?.storePendingDrawing) {
+    const bytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
+    try { await S.vault.storePendingDrawing(D.id, bytes); } catch { /* the save error is already visible */ }
+  }
   D.editor.destroy();
   D.editor = null;
   D.id = null;
+  D.generation = 0;
+  D.queued = null;
   $('drawing').hidden = true;
+}
+
+async function offerPendingDrawing() {
+  if (!S.vault?.loadPendingDrawings || S.local) return;
+  const vault = S.vault;
+  for (const pending of await vault.loadPendingDrawings()) {
+    if (S.vault !== vault) return;
+    if (!vault.index.files?.[pending.id]) continue;
+    const name = baseName(vault.index.files[pending.id].path);
+    const retry = await confirmModal(
+      tr('A drawing was not saved'),
+      trf('Snowlog kept the latest encrypted copy of “{name}” on this device when it locked. Save it to the vault now?', { name }),
+      tr('Save drawing'),
+      false,
+    );
+    if (!retry || S.vault !== vault) continue;
+    try {
+      const res = await vault.retryPendingDrawing(pending, { merge: mergeDrawing });
+      renderTree();
+      if (res.conflict) notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', { name: baseName(res.conflict.path) }));
+      else notice(trf('The pending drawing “{name}” was saved.', { name }));
+    } catch (e) {
+      notice(trf('The pending drawing could not be saved: {error}', { error: errText(e) }), 'error');
+    }
+  }
 }
 
 // A new drawing (empty, or from one of the editor's templates), opened; `insert` also embeds it in the open note.

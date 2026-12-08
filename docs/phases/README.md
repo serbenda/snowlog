@@ -13,6 +13,7 @@ Each block of work has a phase file `PNN-short-title.md` created with `/new-phas
 | [P02](P02-security-review.md) | S3 | Independent security review; tests on real devices | ✅ |
 | [P05](P05-vault-format.md) | S3 | The vault format, written down and tested | ✅ |
 | [P06](P06-fuzz-and-performance.md) | S3 | Fuzzing and a big vault | ✅ |
+| [P27](P27-audit-fixes.md) | S3 | Security and robustness audit fixes | ✅ |
 | [P07](P07-any-github.md) | S5 | Any GitHub and any repository | ✅ |
 | [P17](P17-portable-github.md) | S5 | The portable file for GitHub | ✅ |
 | [P13](P13-company-rules.md) | S5 | Company rules | ✅ |

@@ -245,12 +245,20 @@ export async function refuseRequest(vault, id) {
 }
 
 // Rotates the key of a shared vault: a new data key, everything encrypted again, and the new key wrapped for every
-// member the index vouches for, except `remove` (whose slot, identity file and index entry go). Keys in vault.json
+// member the index vouches for, except `remove` (whose slot, identity file and index entry go). With
+// `renewRecovery`, a new recovery identity replaces every old one in the same rotation commit. Keys in vault.json
 // that the index doesn't vouch for are left out too (returned in `dropped`).
-// Returns { vaultFile, dropped }.
-export async function rotateShared(vault, passphrase, { remembered, remove = null, onProgress } = {}) {
+// Returns { vaultFile, dropped, recoveryCode? }.
+export async function rotateShared(vault, passphrase, { remembered, remove = null, renewRecovery = false, iterations, onProgress } = {}) {
   let dropped = [];
   let removeFile = false;
+  let recoveryFiles = [];
+  const recoveryCode = renewRecovery ? C.newRecoveryCode() : null;
+  const recovery = renewRecovery
+    ? await M.newIdentity(C.normalizeRecoveryCode(recoveryCode), iterations, { recovery: true })
+    : null;
+  const recoveryFingerprint = recovery ? await M.fingerprintOf(recovery.pub) : null;
+  const added = now();
   const res = await vault.rotateWith(async (index) => {
     const vf = await Vault.fetchVaultFile(vault.repo);
     if (!M.isShared(vf)) throw new Error('bad_vault');
@@ -264,6 +272,12 @@ export async function rotateShared(vault, passphrase, { remembered, remove = nul
         if (idx[remove].creator || idx[remove].recovery) throw new Error('remove_creator');
         removeFile = await vault.repo.readText(M.idPath(remove)) != null;
       }
+      const oldRecovery = Object.entries(idx).filter(([, member]) => member.recovery).map(([id]) => id);
+      if (renewRecovery) {
+        if (!idx[me.memberId]?.creator) throw new Error('not_creator');
+        recoveryFiles = [];
+        for (const id of oldRecovery) if (await vault.repo.readText(M.idPath(id)) != null) recoveryFiles.push(id);
+      }
       const { trusted, unknown } = await M.trustedMembers(vf, idx);
       if (!trusted.includes(me.memberId)) throw new Error('not_member');
       dropped = unknown;
@@ -273,22 +287,37 @@ export async function rotateShared(vault, passphrase, { remembered, remove = nul
       next.rotated = now();
       next.members = {};
       for (const id of trusted) {
-        if (id !== remove) next.members[id] = await M.memberSlot(fresh, vf.members[id].pub, id, epoch, vf.members[id].added);
+        if (id !== remove && !(renewRecovery && oldRecovery.includes(id))) {
+          next.members[id] = await M.memberSlot(fresh, vf.members[id].pub, id, epoch, vf.members[id].added);
+        }
       }
-      return { vault: next, dek: await C.dekFromRaw(fresh), oldKey: C.toB64(me.raw) };
+      if (recovery) next.members[recovery.id] = await M.memberSlot(fresh, recovery.pub, recovery.id, epoch, added);
+      if (Object.keys(next.members).length > M.MAX_MEMBERS) throw new Error('too_many_members');
+      return { vault: next, dek: await C.dekFromRaw(fresh), oldKey: C.toB64(me.raw), recoveryCode };
     } finally {
       fresh.fill(0);
       me.raw.fill(0);
     }
   }, onProgress, {
-    message: remove ? 'Snowlog: remove a member' : 'Snowlog: rotate the key',
+    message: remove ? 'Snowlog: remove a member' : renewRecovery ? 'Snowlog: renew recovery and rotate the key' : 'Snowlog: rotate the key',
     extra: (idx) => {
-      if (!remove) return [];
-      delete idx.members[remove];
-      return removeFile ? [{ path: M.idPath(remove), delete: true }] : [];
+      const changes = [];
+      if (remove) {
+        delete idx.members[remove];
+        if (removeFile) changes.push({ path: M.idPath(remove), delete: true });
+      }
+      if (recovery) {
+        for (const [id, member] of Object.entries(idx.members || {})) if (member.recovery) delete idx.members[id];
+        idx.members[recovery.id] = {
+          name: '', recovery: true, fingerprint: recoveryFingerprint, addedBy: Object.entries(idx.members).find(([, m]) => m.creator)?.[0], added,
+        };
+        changes.push({ path: M.idPath(recovery.id), content: json(recovery.file) });
+        for (const id of recoveryFiles) changes.push({ path: M.idPath(id), delete: true });
+      }
+      return changes;
     },
   });
-  return { vaultFile: res.vaultFile, dropped };
+  return { vaultFile: res.vaultFile, dropped, ...(res.recoveryCode ? { recoveryCode: res.recoveryCode } : {}) };
 }
 
 // Changes this member's passphrase: their identity is encrypted again (same key pair; vault.json doesn't change).
@@ -302,38 +331,11 @@ export async function rewrapMemberKey(vault, oldPass, newPass, { remembered, ite
   return file;
 }
 
-// A new recovery code (only the creator has one): a new recovery identity replaces the old one, which stops working.
+// A new recovery code (only the creator has one): a key rotation in which a new recovery identity replaces the old one,
+// so the old code opens nothing written afterwards.
 // Returns { vaultFile, recoveryCode }.
-export async function renewSharedRecovery(vault, passphrase, { remembered, iterations }) {
-  let next = null;
-  const recoveryCode = C.newRecoveryCode();
-  const rec = await M.newIdentity(C.normalizeRecoveryCode(recoveryCode), iterations, { recovery: true });
-  let me = null;
-  try {
-    await vault.apply('Snowlog: new recovery code', (idx) => {
-      for (const [id, m] of Object.entries(idx.members || {})) if (m.recovery) delete idx.members[id];
-      idx.members[rec.id] = { name: '', recovery: true, fingerprint: rec.fingerprint, addedBy: me.memberId, added: now() };
-    }, async () => {
-      const vf = await freshVaultFile(vault);
-      me?.raw.fill(0);
-      me = await unlockMe(vault.repo, vf, passphrase, remembered);
-      const idx = vault.index.members || {};
-      if (!idx[me.memberId]?.creator) throw new Error('not_creator');
-      rec.fingerprint = await M.fingerprintOf(rec.pub);
-      next = structuredClone(vf);
-      const changes = [];
-      for (const [id, m] of Object.entries(idx)) {
-        if (!m.recovery) continue;
-        delete next.members[id];
-        if (await vault.repo.readText(M.idPath(id)) != null) changes.push({ path: M.idPath(id), delete: true });
-      }
-      next.members[rec.id] = await M.memberSlot(me.raw, rec.pub, rec.id, me.epoch);
-      return [{ path: VAULT_FILE, content: json(next) }, { path: M.idPath(rec.id), content: json(rec.file) }, ...changes];
-    });
-  } finally {
-    me?.raw.fill(0);
-  }
-  return { vaultFile: next, recoveryCode };
+export async function renewSharedRecovery(vault, passphrase, { remembered, iterations, onProgress }) {
+  return rotateShared(vault, passphrase, { remembered, renewRecovery: true, iterations, onProgress });
 }
 
 // The creator forgot their passphrase: the recovery code opens the vault, and the creator gets a new identity (a new

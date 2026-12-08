@@ -183,10 +183,19 @@ test('a member changes their passphrase: the old one stops working', async () =>
 
 test('the creator renews the recovery code; the old code stops working', async () => {
   const a = await openAs('ana new passphrase');
+  const before = new Map(fake.files());
+  const historicalVault = JSON.parse(before.get(VAULT_FILE));
+  const historicalIdentities = [...before.entries()]
+    .filter(([path]) => path.startsWith(`${M.ID_DIR}/`))
+    .map(([, text]) => JSON.parse(text));
+  const oldRecovery = await S.openShared(historicalVault, code, { identities: historicalIdentities, recovery: true });
   const res = await S.renewSharedRecovery(a.vault, 'ana new passphrase', { remembered: a.identity, iterations: ITER });
   const vf = await vaultFile();
   await assert.rejects(S.openShared(vf, code, { identities: await S.readIdentities(repo()), recovery: true }), /bad_secret/);
   await S.openShared(vf, res.recoveryCode, { identities: await S.readIdentities(repo()), recovery: true });
+  await a.vault.saveNote(noteId, 'after recovery renewal');
+  const currentCiphertext = fake.files().get(`n/${noteId}.enc`);
+  await assert.rejects(C.decryptText(oldRecovery.dek, currentCiphertext, noteId), 'the historical recovery identity cannot open future content');
   code = res.recoveryCode;
   assert.equal(Object.values(a.vault.index.members).filter((m) => m.recovery).length, 1);
 });
@@ -197,7 +206,7 @@ test('the creator recovers with the code: a new key pair, the same member id', a
   assert.equal(res.identity.id, anaId);
   const a = await openAs('ana third passphrase');
   assert.equal(a.memberId, anaId);
-  assert.equal(await a.vault.read(noteId), 'second plan');
+  assert.equal(await a.vault.read(noteId), 'after recovery renewal');
   const { unknown } = await S.listMembers(a.vault, a.vf, anaId);
   assert.deepEqual(unknown, []);
 });
@@ -205,9 +214,9 @@ test('the creator recovers with the code: a new key pair, the same member id', a
 test('a backup of a shared vault opens with the passphrase or the recovery code', async () => {
   const a = await openAs('ana third passphrase');
   const identities = await S.readIdentities(repo());
-  const bytes = await makeBackup({ ...a.vf, identities }, a.vault.dek, [{ path: 'Team/Plan.md', text: 'second plan' }]);
+  const bytes = await makeBackup({ ...a.vf, identities }, a.vault.dek, [{ path: 'Team/Plan.md', text: 'after recovery renewal' }]);
   const byPass = await openBackup(bytes, 'ana third passphrase');
-  assert.equal(new TextDecoder().decode(byPass.files[0].data), 'second plan');
+  assert.equal(new TextDecoder().decode(byPass.files[0].data), 'after recovery renewal');
   await openBackup(bytes, code);
   await assert.rejects(openBackup(bytes, 'wrong passphrase'), /bad_secret/);
 });

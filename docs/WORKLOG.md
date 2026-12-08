@@ -16,6 +16,128 @@
 - **Pending:**
 -->
 
+## 2026-12-08 — Close P27
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** P27's Result and acceptance criteria, STATE (P27 done, next the PR), ROADMAP and the phases list ✅,
+  and the phase's user-visible fixes in CHANGELOG once.
+- **Why:** Every finding and review item is fixed and verified, so the phase must be recorded as closed.
+- **Rejected:** Reopening S3 for an audit inside it (P27 is a phase of S3, which stays done).
+- **Files:** CHANGELOG.md, docs/phases/P27-audit-fixes.md, docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md,
+  docs/WORKLOG.md
+- **Tested:** `npm test` 304/304, e2e 26/26 in Google Chrome, `test-guard.sh`, `test-check-records.sh` and
+  `test-githooks.sh` pass, Semgrep `p/default` 0 findings; `shellcheck` is not installed here (CI runs it).
+- **Pending:** the owner's Pages deploy condition, and the development → main PR.
+
+## 2026-12-08 — serde_json 1.0.157 in the desktop build
+- **Phase / issue:** — (dependency advisories RUSTSEC-2026-0649 and RUSTSEC-2026-0650)
+- **What:** the desktop app's `Cargo.lock` moves `serde_json` from 1.0.154 to 1.0.157 (version and checksum
+  only; its dependencies are the same).
+- **Why:** Two new advisories affect serde_json 1.0.154, which the Tauri desktop build pulls in through its
+  dependencies.
+- **Rejected:** Waiting for Dependabot (its cooldown would leave the advisories open); a wider `cargo update`
+  (more change than the fix needs).
+- **Files:** desktop/src-tauri/Cargo.lock
+- **Tested:** the lock entry checked by hand (same dependency list); the desktop build runs in CI with the PR.
+- **Pending:** the CI desktop build and the Dependencies (OSV) job confirm it.
+
+## 2026-12-08 — Review fixes: the records say what P27 actually does
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** after three reviews of P27, ADR 0003 is amended (renewing the recovery code rotates the key);
+  ARCHITECTURE says rotation shares the mutation queue, that only an agent's move is one commit, and that the cache
+  is best effort except the offline transaction; THREAT_MODEL documents the shared-vault member limit (a passphrase
+  change keeps the key pair, the remedy is a new identity) and that a rotation keeps local-only records; RISKS adds
+  the 512 MB ceiling's residual risk; AGENT_ACCESS and SECURITY_WHITEPAPER follow. The code fixes from the same
+  reviews (best-effort cache, rotation keeping local records, lazy keyring, pending drawings per id and against
+  their version, one drawing save per state, saving before renewal, `busy` after a 409 on `vault.json` with the
+  head fetched, field patches for AI access, scoped secret paths, template folder first, clear deleted-note
+  errors, move refused when a linker changed, the lock warning) are in the three commits before this one.
+- **Why:** The reviewers found documents promising more than the code did, and decision 1 asked for the member
+  limit in THREAT_MODEL.
+- **Rejected:** Making the web app's rename use the agent's single-commit move: it also moves bookmarks and folders
+  and works offline and on local folders, so the text is scoped instead.
+- **Files:** docs/decisions/0003-end-to-end-encryption-on-github.md, docs/ARCHITECTURE.md, docs/THREAT_MODEL.md,
+  docs/RISKS.md, docs/AGENT_ACCESS.md, docs/SECURITY_WHITEPAPER.md, docs/WORKLOG.md
+- **Tested:** read against the code and tests of the previous three commits; `scripts/check-records.sh` passes.
+- **Pending:** the serde_json bump and closing P27.
+
+## 2026-12-08 — Interface: honest key copy, durable drawings and safe locking
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** "Generate a new recovery code" rotates the key (solo and shared), after uploading what is being
+  written; the passphrase copy says an old copy in Git history still opens with the old passphrase, and in a shared
+  vault that the remedy is a new identity (a member leaves and rejoins, the creator recovers and rotates).
+  Drawings: one save per state, the scene read when the save runs, a merge folded into an editor drawn on
+  meanwhile; at lock or close an unsaved drawing is kept encrypted and offered after unlocking, each one retried
+  against the version it was drawn on. Locking asks before wiping a note that could be neither saved nor stored
+  (and locks anyway after a minute); signing out wipes even if the cache can't be cleared. The settings form
+  patches only the fields it changed, the assistants' access field by field. Newly entered tokens must be
+  fine-grained; offline storage failures, unreadable outboxes and oversized vaults get clear messages, in all seven
+  languages. `C.renewRecoveryCode` is gone (nothing used it).
+- **Why:** The previous copy promised revocation a passphrase change can't give, and duplicate or stale drawing
+  saves could undo merged work from another device.
+- **Rejected:** Keeping the note open with the key in memory until someone answers (an unattended auto-lock never
+  would); saving the AI settings as a whole object (a stale form could widen access again).
+- **Files:** public/js/app.js, crypto.js, i18n-{es,fr,pt,de,it,zh,ja}.js; tests/app-robustness, crypto, e2e/flows
+- **Tested:** `npm test` 304/304 (the app-robustness checks fail on the code before this change); e2e 26/26
+  with Google Chrome, including recovery renewal, settings and token entry.
+- **Pending:** the review's documentation fixes and closing P27.
+
+## 2026-12-08 — Agent: authorized at commit time, unambiguous and honest about its scope
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** every agent write passes a guard that rechecks the scope, the path and `ai: false` on the index each
+  attempt commits; a note deleted on another device meanwhile is a clear `not_found`. Note lookup: an exact path
+  wins, a basename shared by several notes is `ambiguous` with the visible candidates, and templates are looked up
+  in the templates folder first. With secret hiding on, secret-bearing paths and folders are not shared and status
+  only names home, daily and templates when they are in scope; with it off, such paths are ordinary. A move and its
+  link rewrites are one commit, refused with `busy` if a linking note changed meanwhile. Offline writes are
+  discarded (no memory-only outbox) and the session reloads before the next try. The parsed-note cache follows the
+  full version (`verOf`).
+- **Why:** An assistant could keep writing after the owner narrowed its access, write the wrong note with a
+  repeated name, or append the same text twice after a network failure.
+- **Rejected:** Refusing secret-looking paths when the owner turned hiding off (it hid ordinary notes for nothing);
+  an in-memory outbox for the agent (it has no durable cache, so a retry duplicated).
+- **Files:** agent/ops.js, agent/session.js, tests/agent.test.mjs
+- **Tested:** `node --test tests/agent.test.mjs` 32/32: a 409 before each write tool's commit revokes access, plus
+  the new cases (hiding off, template folder first, note deleted meanwhile, move whose linker changed); each fails
+  without its fix.
+- **Pending:** the interface, in the next commit.
+
+## 2026-12-08 — Vault, cache and service worker: the audit fixes
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** `vault.js`: mutations and key rotation run one at a time in the same queue; every attempt after a 409
+  reruns its guard and checks path uniqueness on the reloaded index; conflict paths check the replay fingerprint
+  before decrypting; a refused `vault.json` (409) fetches the head and throws `busy` without committing again;
+  settings are patched field by field (`ai.mode`, `ai.folders`, `ai.hideSecrets`); a move and its link rewrites
+  are one commit, refused with `busy` if a linking note changed meanwhile. Offline: note, index and outbox in one
+  transaction (`putMany`), unreadable outboxes kept aside and retried, the keyring read only when a record does not
+  open with the current key. Pending drawings: one encrypted record per drawing with the version and bytes it was
+  drawn on, retried through merge, cleared if the stalled save landed. The cache is best effort everywhere except
+  `putMany`; a cache write after a commit (or a rotation) that landed never undoes it, and a rotation keeps the
+  records only this device holds. Rotation, backup and import are bounded (512 MB of attachments, counted as read
+  when no size is recorded; eight files read at once). Shared recovery renewal is a rotation with a new recovery
+  identity. The service worker aborts a timed-out request.
+- **Why:** The audit showed revoked credentials still opening new data, edits reported saved that weren't, and
+  cache or concurrency failures undoing or overwriting work that had landed.
+- **Rejected:** Making every cache write strict (it broke unlocking without IndexedDB or with a full disk);
+  `store.clear()` on rotation without keeping the local-only records; recomputing link rewrites inside the retry
+  (refusing with `busy` is simpler and loses nothing); a single pending-drawing slot.
+- **Files:** public/js/vault.js, cache.js, shared.js, backup.js, import.js, public/sw.js; tests/vault, cache,
+  shared, backup, import, sw
+- **Tested:** `npm test` 304/304 on the finished P27 tree; the new vault tests fail without their fix (checked by
+  hand for the rotation queue); e2e 26/26.
+- **Pending:** the agent and the interface, in the next commits.
+
+## 2026-12-07 — Plan the audit fixes
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** P27 records the approved scope, acceptance criteria, implementation order and owner-only Pages guard;
+  ROADMAP and STATE now show the phase in progress.
+- **Why:** The owner approved fixing every security and robustness finding, so the repository needs the required
+  full-mode plan and an explicit record of the one protected file the owner must change.
+- **Rejected:** Editing `.github/workflows/pages.yml` here (owner-only); re-auditing or changing the already approved
+  remedies instead of implementing them.
+- **Files:** docs/phases/P27-audit-fixes.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Tested:** documentation reviewed against all 18 findings and `docs/phases/_template.md`; code is not changed.
+- **Pending:** the implementation, in the next commits of P27.
+
 ## 2026-12-05 — A test that failed by chance
 - **Phase / issue:** — (CI on PR #39)
 - **What:** the import test checked that no encrypted file contains the word "milk"; it now checks "[ ] milk".

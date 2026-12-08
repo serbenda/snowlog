@@ -4,7 +4,7 @@
 // (by hand or after `lockAfterMs` without use). The passphrase is asked for with `askPassphrase` and
 // discarded as soon as the key is derived: it is never returned, stored or included in errors.
 
-import { Vault } from '../public/js/vault.js';
+import { Vault, verOf } from '../public/js/vault.js';
 import * as C from '../public/js/crypto.js';
 import { isShared } from '../public/js/members.js';
 import { openShared, readIdentities } from '../public/js/shared.js';
@@ -126,9 +126,12 @@ export class Session {
     return this.vault;
   }
 
-  // After writing: if Vault went offline, what was written is only in memory. It says so.
-  assertSaved() {
+  // After writing: agent sessions have no durable cache, so discard a memory-only queued edit. The next open
+  // reloads the repository before a retry, which prevents append/create from being applied twice.
+  async assertSaved() {
     if (this.vault?.offline) {
+      await this.vault.discardQueued();
+      this.freshAt = 0;
       throw new SessionError('offline', 'Offline: the change was not uploaded. Try again with a connection.');
     }
   }
@@ -146,9 +149,11 @@ export class Session {
     const out = [];
     for (const m of metas) {
       let p = this.parsed.get(m.id);
-      if (!p || p.mtime !== m.updated || p.path !== m.path) {
+      const version = verOf(m);
+      if (!p || p.vaultVer !== version || p.path !== m.path) {
         const text = await v.read(m.id);
         p = parseNote({ id: m.id, path: m.path, text, created: m.created, updated: m.updated });
+        p.vaultVer = version;
         this.parsed.set(m.id, p);
       }
       out.push(p);

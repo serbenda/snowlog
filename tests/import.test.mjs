@@ -2,7 +2,7 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planImport, formatBytes, MAX_NOTE_BYTES } from '../public/js/import.js';
+import { planImport, formatBytes, MAX_NOTE_BYTES, readImportFiles, IMPORT_READ_BATCH } from '../public/js/import.js';
 
 const f = (rel, size = 10) => ({ webkitRelativePath: rel, name: rel.split('/').pop(), size });
 
@@ -39,4 +39,24 @@ test('readable sizes', () => {
   assert.equal(formatBytes(512), '512 B');
   assert.equal(formatBytes(2048), '2 KB');
   assert.equal(formatBytes(3 * 1024 * 1024), '3.0 MB');
+});
+
+test('selected files are read in bounded batches', async () => {
+  let active = 0;
+  let highest = 0;
+  const notes = Array.from({ length: 25 }, (_, i) => ({
+    path: `N${i}`,
+    file: {
+      async text() {
+        active += 1;
+        highest = Math.max(highest, active);
+        await new Promise((resolve) => setImmediate(resolve));
+        active -= 1;
+        return `text ${i}`;
+      },
+    },
+  }));
+  const out = await readImportFiles(notes, (n) => n.path);
+  assert.equal(out.length, 25);
+  assert.equal(highest, IMPORT_READ_BATCH);
 });
