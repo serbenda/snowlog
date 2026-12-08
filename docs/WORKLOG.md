@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-08 — serde_json 1.0.157 in the desktop build
+- **Phase / issue:** — (dependency advisories RUSTSEC-2026-0649 and RUSTSEC-2026-0650)
+- **What:** the desktop app's `Cargo.lock` moves `serde_json` from 1.0.154 to 1.0.157 (version and checksum
+  only; its dependencies are the same).
+- **Why:** Two new advisories affect serde_json 1.0.154, which the Tauri desktop build pulls in through its
+  dependencies.
+- **Rejected:** Waiting for Dependabot (its cooldown would leave the advisories open); a wider `cargo update`
+  (more change than the fix needs).
+- **Files:** desktop/src-tauri/Cargo.lock
+- **Tested:** the lock entry checked by hand (same dependency list); the desktop build runs in CI with the PR.
+- **Pending:** the CI desktop build and the Dependencies (OSV) job confirm it.
+
 ## 2026-12-08 — Review fixes: the records say what P27 actually does
 - **Phase / issue:** [P27](phases/P27-audit-fixes.md)
 - **What:** after three reviews of P27, ADR 0003 is amended (renewing the recovery code rotates the key);
