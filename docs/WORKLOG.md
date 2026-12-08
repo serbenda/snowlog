@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-08 — Agent: authorized at commit time, unambiguous and honest about its scope
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** every agent write passes a guard that rechecks the scope, the path and `ai: false` on the index each
+  attempt commits; a note deleted on another device meanwhile is a clear `not_found`. Note lookup: an exact path
+  wins, a basename shared by several notes is `ambiguous` with the visible candidates, and templates are looked up
+  in the templates folder first. With secret hiding on, secret-bearing paths and folders are not shared and status
+  only names home, daily and templates when they are in scope; with it off, such paths are ordinary. A move and its
+  link rewrites are one commit, refused with `busy` if a linking note changed meanwhile. Offline writes are
+  discarded (no memory-only outbox) and the session reloads before the next try. The parsed-note cache follows the
+  full version (`verOf`).
+- **Why:** An assistant could keep writing after the owner narrowed its access, write the wrong note with a
+  repeated name, or append the same text twice after a network failure.
+- **Rejected:** Refusing secret-looking paths when the owner turned hiding off (it hid ordinary notes for nothing);
+  an in-memory outbox for the agent (it has no durable cache, so a retry duplicated).
+- **Files:** agent/ops.js, agent/session.js, tests/agent.test.mjs
+- **Tested:** `node --test tests/agent.test.mjs` 32/32: a 409 before each write tool's commit revokes access, plus
+  the new cases (hiding off, template folder first, note deleted meanwhile, move whose linker changed); each fails
+  without its fix.
+- **Pending:** the interface, in the next commit.
+
 ## 2026-12-08 — Vault, cache and service worker: the audit fixes
 - **Phase / issue:** [P27](phases/P27-audit-fixes.md)
 - **What:** `vault.js`: mutations and key rotation run one at a time in the same queue; every attempt after a 409

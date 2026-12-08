@@ -363,6 +363,161 @@ test('assistants only see what the owner shares: folders left out, "only these",
   }
 });
 
+test('secret-bearing paths and out-of-scope workspace metadata are never shared', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await appRepo.fetchHead();
+  await app.loadIndex();
+  const hidden = ['github', 'pat', 'A'.repeat(30)].join('_');
+  const path = `Metadata/${hidden}/Plan`;
+  await app.createNote(path, 'must stay hidden');
+  await app.patchSettings({
+    ai: { mode: 'all', folders: [] },
+    home: path,
+    dailyFolder: `Metadata/${hidden}`,
+    templatesFolder: `Metadata/${hidden}`,
+  });
+  const { session } = newSession(agentDir);
+  try {
+    const listed = await ops.listNotes(session);
+    assert.ok(!JSON.stringify(listed).includes(hidden));
+    const st = await ops.status(session);
+    assert.equal('home' in st, false);
+    assert.equal('dailyFolder' in st, false);
+    assert.equal('templatesFolder' in st, false);
+    assert.equal(st.folders, listed.folders.length, 'secret-bearing folders do not count as shared');
+    await assert.rejects(ops.readNote(session, { path }), (e) => e.code === 'not_shared');
+
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    await app.patchSettings({ ai: { mode: 'none', folders: [] } });
+    const none = await ops.status(session);
+    assert.deepEqual(Object.keys(none).filter((key) => ['home', 'dailyFolder', 'templatesFolder'].includes(key)), []);
+  } finally {
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    await app.patchSettings({ ai: { mode: 'all', folders: [] }, home: undefined, dailyFolder: undefined, templatesFolder: undefined });
+    session.lock();
+  }
+});
+
+test('an exact path wins and an ambiguous basename lists only visible candidates', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await appRepo.fetchHead();
+  await app.loadIndex();
+  await app.createNote('Ambiguous/A/Same', 'first');
+  await app.createNote('Ambiguous/B/Same', 'second');
+  const { session } = newSession(agentDir);
+  try {
+    assert.equal((await ops.readNote(session, { path: 'Ambiguous/A/Same' })).text, 'first');
+    await assert.rejects(ops.writeNote(session, { path: 'Same', text: 'wrong' }), (e) => {
+      assert.equal(e.code, 'ambiguous');
+      assert.match(e.message, /Ambiguous\/A\/Same/);
+      assert.match(e.message, /Ambiguous\/B\/Same/);
+      return true;
+    });
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    assert.equal(await app.read(app.findByPath('Ambiguous/A/Same').id), 'first');
+    assert.equal(await app.read(app.findByPath('Ambiguous/B/Same').id), 'second');
+  } finally {
+    session.lock();
+  }
+});
+
+test('the parsed-note cache follows rev when timestamps tie', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await appRepo.fetchHead();
+  await app.loadIndex();
+  const id = await app.createNote('Version cache/Visible', 'visible');
+  const { session } = newSession(agentDir);
+  const realIso = Date.prototype.toISOString;
+  try {
+    assert.ok((await ops.listNotes(session)).notes.some((n) => n.path === 'Version cache/Visible'));
+    const same = app.index.notes[id].updated;
+    Date.prototype.toISOString = () => same;
+    await app.saveNote(id, '---\nai: false\n---\nprivate now');
+    assert.ok(!(await ops.listNotes(session)).notes.some((n) => n.path === 'Version cache/Visible'));
+  } finally {
+    Date.prototype.toISOString = realIso;
+    session.lock();
+  }
+});
+
+test('every agent write rechecks authorization after a 409 retry', async () => {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await appRepo.fetchHead();
+  await app.loadIndex();
+  await app.createNote('Guard/Target', '# Target\n## Section\nbody\n- [ ] task\n');
+  await app.createNote('Guard/Move', 'move me');
+  await app.createNote('Guard/Archive', 'archive me');
+  const { session } = newSession(agentDir);
+  const revokeOnCommit = async (call) => {
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    await app.patchSettings({ ai: { mode: 'all', folders: [] } });
+    const v = await session.open({ refresh: true });
+    const commit = v.commit.bind(v);
+    let injected = false;
+    v.commit = async (...args) => {
+      if (!injected) {
+        injected = true;
+        await appRepo.fetchHead();
+        await app.loadIndex();
+        await app.patchSettings({ ai: { mode: 'none', folders: [] } });
+      }
+      return commit(...args);
+    };
+    try {
+      await assert.rejects(call, (e) => e.code === 'no_access');
+      assert.equal(injected, true, 'the first authorized attempt reached the commit boundary');
+    } finally {
+      v.commit = commit;
+      await appRepo.fetchHead();
+      await app.loadIndex();
+      await app.patchSettings({ ai: { mode: 'all', folders: [] } });
+      await session.open({ refresh: true });
+    }
+  };
+  try {
+    const cases = [
+      () => ops.createNote(session, { path: 'Guard/New', text: 'x' }),
+      () => ops.writeNote(session, { path: 'Guard/Target', text: 'replacement' }),
+      () => ops.appendNote(session, { path: 'Guard/Target', text: 'append' }),
+      () => ops.dailyNote(session, { date: '2040-01-02' }),
+      () => ops.editSection(session, { path: 'Guard/Target', heading: 'Section', text: 'changed' }),
+      () => ops.setNoteProperty(session, { path: 'Guard/Target', key: 'status', value: 'x' }),
+      () => ops.toggleTask(session, { path: 'Guard/Target', text: 'task' }),
+      () => ops.moveNote(session, { path: 'Guard/Move', to: 'Guard/Moved' }),
+      () => ops.archiveNote(session, { path: 'Guard/Archive' }),
+    ];
+    for (const call of cases) await revokeOnCommit(call);
+  } finally {
+    session.lock();
+  }
+});
+
+test('agent offline writes are discarded before a retry', async () => {
+  const { session } = newSession(agentDir);
+  const v = await session.open({ refresh: true });
+  const commit = v.commit.bind(v);
+  v.commit = async () => { throw new TypeError('offline'); };
+  try {
+    await assert.rejects(ops.appendNote(session, { path: 'Projects/Idea', text: 'one offline retry' }), (e) => e.code === 'offline');
+    assert.equal(v.outbox.size, 0);
+    assert.equal(v.offline, false);
+  } finally {
+    v.commit = commit;
+  }
+  await ops.appendNote(session, { path: 'Projects/Idea', text: 'one offline retry' });
+  const text = (await ops.readNote(session, { path: 'Projects/Idea' })).text;
+  assert.equal(text.match(/one offline retry/g)?.length, 1);
+  session.lock();
+});
+
 test('sections and properties are edited in place, the rest of the note stays as it was', () => {
   const doc = '---\ntitle: X\ntags:\n  - a\n  - b\n---\n# Plan\nintro\n## Steps\nold 1\n### Detail\nold 2\n## Notes\nkeep\n```\n## Steps\n```\n';
   assert.equal(replaceSection(doc, 'Steps', 'new 1\nnew 2\n'), '---\ntitle: X\ntags:\n  - a\n  - b\n---\n# Plan\nintro\n## Steps\nnew 1\nnew 2\n\n## Notes\nkeep\n```\n## Steps\n```\n');
@@ -417,7 +572,9 @@ test('the vault\'s helper: tasks, moving and archiving with links, queries, heal
 
     // Moving rewrites links everywhere (also in notes the assistant can't see), but only counts the visible ones.
     await assert.rejects(ops.moveNote(session, { path: 'Alpha', to: 'Private/Alpha' }), (e) => e.code === 'not_shared');
+    const commitsBeforeMove = Number(sh(remote, 'rev-list', '--count', 'main').trim());
     const mv = await ops.moveNote(session, { path: 'Helper/Alpha', to: 'Projects/Alpha 2' });
+    assert.equal(Number(sh(remote, 'rev-list', '--count', 'main').trim()) - commitsBeforeMove, 1, 'rename and link rewrites are one commit');
     assert.deepEqual([mv.path, mv.linksUpdatedIn], ['Projects/Alpha 2', 1]);
     assert.match((await ops.readNote(session, { path: 'Helper/Beta' })).text, /\[\[Alpha 2\]\] and \[\[Projects\/Alpha 2#Tasks\]\]/);
     await appRepo.fetchHead();
@@ -582,7 +739,7 @@ test('the owner sees what an assistant changed and undoes it: edits, a new note,
     await app.loadIndex();
     const changes = await app.assistantChanges();
     const mine = changes.filter((c) => c.notes.some((n) => n.path.startsWith('Undo/')));
-    assert.deepEqual(mine.map((c) => c.action), ['save note', 'rename note', 'new note', 'save note'], 'newest first, the app\'s own commits left out');
+    assert.deepEqual(mine.map((c) => c.action), ['save note', 'move note and update links', 'new note', 'save note'], 'newest first, the app\'s own commits left out');
     const [append, move, create, rewrite] = mine;
     assert.deepEqual(create.notes.map((n) => [n.path, n.created]), [['Undo/New', true]]);
     assert.deepEqual(move.notes.map((n) => [n.movedFrom, n.movedTo]), [['Undo/Other', 'Undo/Moved/Other']]);
@@ -604,6 +761,105 @@ test('the owner sees what an assistant changed and undoes it: edits, a new note,
     assert.equal((await app.assistantChanges()).filter((c) => c.notes.some((n) => n.path.startsWith('Undo/'))).length, 4);
     assert.match(sh(join(root, 'app'), 'log', '-1', '--format=%s', 'origin/main'), /^Snowlog: /);
   } finally {
+    session.lock();
+  }
+});
+
+// The app's view of the test vault (another device), up to date.
+async function appVault() {
+  const appRepo = new GitDirRepo({ dir: join(root, 'app') });
+  const app = new Vault(appRepo, await C.unlockVault(await Vault.fetchVaultFile(appRepo), SECRET));
+  await appRepo.fetchHead();
+  await app.loadIndex();
+  return { appRepo, app };
+}
+
+// Runs `change` on the app (another device) right before the agent's first commit, which then gets a 409.
+function beforeFirstCommit(v, appRepo, app, change) {
+  const commit = v.commit.bind(v);
+  let done = false;
+  v.commit = async (...args) => {
+    if (!done) {
+      done = true;
+      await appRepo.fetchHead();
+      await app.loadIndex();
+      await change();
+    }
+    return commit(...args);
+  };
+  return () => { v.commit = commit; };
+}
+
+test('with secret hiding off, a path that looks like a secret is found like any other', async () => {
+  const { appRepo, app } = await appVault();
+  const hidden = ['github', 'pat', 'B'.repeat(30)].join('_');
+  const path = `Plain/${hidden}`;
+  await app.createNote(path, 'visible when hiding is off');
+  await app.patchSettings({ ai: { mode: 'all', folders: [], hideSecrets: false } });
+  const { session } = newSession(agentDir);
+  try {
+    assert.equal((await ops.readNote(session, { path })).text, 'visible when hiding is off');
+  } finally {
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    await app.patchSettings({ ai: { mode: 'all', folders: [] } });
+    session.lock();
+  }
+});
+
+test('a template is looked up in the templates folder first, so a note elsewhere with its name is no ambiguity', async () => {
+  const { appRepo, app } = await appVault();
+  await app.createNote('Tpl folder/Standup', '# Standup from the folder');
+  await app.createNote('Elsewhere/Standup', 'just a note');
+  await app.patchSettings({ templatesFolder: 'Tpl folder' });
+  const { session } = newSession(agentDir);
+  try {
+    await ops.createNote(session, { path: 'Meetings/Monday', template: 'Standup' });
+    assert.match((await ops.readNote(session, { path: 'Meetings/Monday' })).text, /# Standup from the folder/);
+  } finally {
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    await app.patchSettings({ templatesFolder: undefined });
+    session.lock();
+  }
+});
+
+test('an agent save on a note deleted on another device meanwhile says so', async () => {
+  const { appRepo, app } = await appVault();
+  await app.createNote('Gone/Soon', 'here');
+  const { session } = newSession(agentDir);
+  const v = await session.open({ refresh: true });
+  const restore = beforeFirstCommit(v, appRepo, app, () => app.deleteNote(app.findByPath('Gone/Soon').id));
+  try {
+    await assert.rejects(ops.appendNote(session, { path: 'Gone/Soon', text: 'more' }), (e) => {
+      assert.equal(e.code, 'not_found');
+      assert.match(e.message, /deleted on another device/);
+      return true;
+    });
+  } finally {
+    restore();
+    session.lock();
+  }
+});
+
+test('a move whose linking note changed on another device meanwhile moves nothing and says why', async () => {
+  const { appRepo, app } = await appVault();
+  await app.createNote('Busy move/Target', 'target');
+  const linker = await app.createNote('Busy move/Linker', 'see [[Busy move/Target]]');
+  const { session } = newSession(agentDir);
+  const v = await session.open({ refresh: true });
+  const restore = beforeFirstCommit(v, appRepo, app, async () => {
+    await app.read(linker);
+    await app.saveNote(linker, 'see [[Busy move/Target]]\nadded elsewhere');
+  });
+  try {
+    await assert.rejects(ops.moveNote(session, { path: 'Busy move/Target', to: 'Busy move/Moved' }), (e) => e.code === 'busy');
+    await appRepo.fetchHead();
+    await app.loadIndex();
+    assert.ok(app.findByPath('Busy move/Target'), 'not moved');
+    assert.equal(await app.read(linker), 'see [[Busy move/Target]]\nadded elsewhere');
+  } finally {
+    restore();
     session.lock();
   }
 });
