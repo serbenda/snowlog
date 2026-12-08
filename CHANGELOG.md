@@ -40,6 +40,26 @@ and versions follow [SemVer](https://semver.org/).
 - The system's "reduce motion" setting turns off the interface's transitions.
 
 ### Fixed
+- **Renewing a recovery code now revokes the old one for later content:** solo and shared vaults rotate the data key
+  and re-encrypt everything (after uploading what is being written); shared vaults remove the old recovery identity
+  in that same commit. The passphrase-change text says an old copy in Git history still opens with the old
+  passphrase, and what to do: change the encryption key, or, in a shared vault, get a new identity.
+- Offline saves are durable as one encrypted transaction and report when they were not stored; unreadable outboxes
+  are kept for a later unlock, also across a key rotation. A drawing whose save is pending or failed at lock is kept
+  encrypted and offered after unlocking, merged with what another device saved meanwhile.
+- Locking warns before it wipes a note that could be neither saved nor stored (it locks anyway after a minute).
+- A browser without IndexedDB, or with a full disk, still unlocks, reads and saves: the local cache is best effort.
+- Concurrent saves recheck path uniqueness, replay fingerprints and assistant access against the index they commit;
+  settings only patch the fields changed (the assistants' access field by field); an assistant's move and every
+  rewritten link are one commit.
+- A drawing is saved once per change, so a save can't undo what was merged from another device.
+- Assistants no longer expose secret-bearing paths (when hiding is on) or out-of-scope home, daily or templates
+  settings; ambiguous basenames are refused, templates are found in the templates folder first, a note deleted
+  elsewhere is reported as such, caches follow the full note revision, and offline agent writes cannot append twice.
+- Newly entered GitHub credentials must be fine-grained tokens. Imports read eight files at a time; backup and key
+  rotation refuse more than 512 MB of attachments with a clear error; timed-out service-worker requests are aborted.
+- Stale security metadata is not retried after a conflict, and note or attachment ciphertext fetched while resolving
+  a conflict is checked for replacement before it is decrypted.
 - A query's own words ("Note", "No results.") are shown in the interface's language.
 - The keyboard can leave the editor: Esc, then Tab (Tab alone indents). Esc closes a link preview.
 

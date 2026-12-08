@@ -3,14 +3,14 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** [P27](phases/P27-audit-fixes.md), all 18 findings from the 2026-12-07 security and
-  robustness audit (owner approval: "haz todos"). Before it: S4 done (P08–P12); S5: P13, P14 (shared vaults, ADR
-  0012) and P16 done, P15 blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done
+- **Phase in progress:** none. Last closed: [P27](phases/P27-audit-fixes.md), the 18 findings of the 2026-12-07
+  security and robustness audit. S4 done (P08–P12); S5: P13, P14 (shared vaults, ADR 0012) and P16 done, P15
+  blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
   artifacts; notes in the private `serbenda/snowlog-notes` ([DEPLOYMENT.md](DEPLOYMENT.md)); access with a personal
   token only ([ADR 0011](decisions/0011-token-only-access.md))
@@ -20,7 +20,9 @@ Last updated: 2026-12-07
 - **Snowlog 1.2.0 is out** (Chinese and Japanese): https://github.com/serbenda/snowlog/releases/tag/v1.2.0 (tag on
   `46bed97`); 1.1.0 (German and Italian) on `31131c4`, 1.0.0 on `908b42b`. The web at https://snowlog.bendi.dev, the
   three executables and both portable files with signed provenance.
-- **P27 in progress:** the fixes for the 18 findings of the 2026-12-07 audit, phase by phase in its plan.
+- **P27 done** (2026-12-08): recovery renewal rotates the key, durable offline work and drawings, writes
+  authorized and checked at commit time, honest key and assistant texts, bounded memory; serde_json 1.0.157. On
+  `development`, for the next PR to `main`.
 - **Owner item:** add `if: github.ref == 'refs/heads/main'` to the deploy job in
   `.github/workflows/pages.yml`, then restrict the `github-pages` environment to `main`.
 
@@ -38,7 +40,7 @@ Last updated: 2026-12-07
 - Access with a personal token only (ADR 0011); R-002 (older versions put back) mitigated.
 
 ## Next
-1. Finish and close [P27](phases/P27-audit-fixes.md).
+1. Open the development → main PR with P27 (`/prepare-pr`); the owner merges.
 2. Owner: apply the Pages deploy condition above and confirm the environment restriction.
 3. Owner: merge the PR with P26 (PR #38, with P08–P14 and P16, is merged); try P26 with Claude on real notes, and its
    screens on a phone and in both themes.
@@ -51,7 +53,7 @@ Last updated: 2026-12-07
 
 ## Open risks
 - None High. R-005 accepted (unsigned desktop apps); R-004 and R-009 mitigated (P02); R-007 mitigated (P20); R-003
-  closed (ADR 0011); R-010 and R-011 added by P27. Details in [RISKS.md](RISKS.md).
+  closed (ADR 0011); R-010 and R-011 mitigated (P27). Details in [RISKS.md](RISKS.md).
 
 ## How to run it
 See [SETUP.md](SETUP.md). To run and verify: see its *Daily use* and *Verify* sections.

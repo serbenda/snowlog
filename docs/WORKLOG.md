@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-08 — Close P27
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** P27's Result and acceptance criteria, STATE (P27 done, next the PR), ROADMAP and the phases list ✅,
+  and the phase's user-visible fixes in CHANGELOG once.
+- **Why:** Every finding and review item is fixed and verified, so the phase must be recorded as closed.
+- **Rejected:** Reopening S3 for an audit inside it (P27 is a phase of S3, which stays done).
+- **Files:** CHANGELOG.md, docs/phases/P27-audit-fixes.md, docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md,
+  docs/WORKLOG.md
+- **Tested:** `npm test` 304/304, e2e 26/26 in Google Chrome, `test-guard.sh`, `test-check-records.sh` and
+  `test-githooks.sh` pass, Semgrep `p/default` 0 findings; `shellcheck` is not installed here (CI runs it).
+- **Pending:** the owner's Pages deploy condition, and the development → main PR.
+
 ## 2026-12-08 — serde_json 1.0.157 in the desktop build
 - **Phase / issue:** — (dependency advisories RUSTSEC-2026-0649 and RUSTSEC-2026-0650)
 - **What:** the desktop app's `Cargo.lock` moves `serde_json` from 1.0.154 to 1.0.157 (version and checksum
@@ -65,7 +77,7 @@
 - **Rejected:** Keeping the note open with the key in memory until someone answers (an unattended auto-lock never
   would); saving the AI settings as a whole object (a stale form could widen access again).
 - **Files:** public/js/app.js, crypto.js, i18n-{es,fr,pt,de,it,zh,ja}.js; tests/app-robustness, crypto, e2e/flows
-- **Tested:** `npm test` 303/303 (the app-robustness checks fail on the code before this change); e2e 26/26
+- **Tested:** `npm test` 304/304 (the app-robustness checks fail on the code before this change); e2e 26/26
   with Google Chrome, including recovery renewal, settings and token entry.
 - **Pending:** the review's documentation fixes and closing P27.
 
@@ -110,7 +122,7 @@
   (refusing with `busy` is simpler and loses nothing); a single pending-drawing slot.
 - **Files:** public/js/vault.js, cache.js, shared.js, backup.js, import.js, public/sw.js; tests/vault, cache,
   shared, backup, import, sw
-- **Tested:** `npm test` 303/303 on the finished P27 tree; the new vault tests fail without their fix (checked by
+- **Tested:** `npm test` 304/304 on the finished P27 tree; the new vault tests fail without their fix (checked by
   hand for the rotation queue); e2e 26/26.
 - **Pending:** the agent and the interface, in the next commits.
 

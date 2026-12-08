@@ -30,7 +30,7 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 | P04 | First release: [`v1.0.0`](https://github.com/serbenda/snowlog/releases/tag/v1.0.0), 2026-12-02, with the three executables and both portable files, each with signed provenance | ✅ |
 | P05 | [The vault format written down and tested with a vault from each version](phases/P05-vault-format.md) | ✅ |
 | P06 | [Fuzzing and a big vault (5,000 notes)](phases/P06-fuzz-and-performance.md) | ✅ |
-| P27 | [Fix every finding from the 2026-12-07 security and robustness audit](phases/P27-audit-fixes.md) | ⏳ |
+| P27 | [Fix every finding from the 2026-12-07 security and robustness audit](phases/P27-audit-fixes.md) | ✅ |
 
 ## S4 — Day to day, better than desktop notes apps
 
