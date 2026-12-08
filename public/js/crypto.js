@@ -189,16 +189,6 @@ export async function changePassphrase(vault, oldPassphrase, newPassphrase, iter
   return updated;
 }
 
-// Generates a new recovery code (the previous one stops working). Asks for the current passphrase.
-export async function renewRecoveryCode(vault, passphrase, iterations = 0) {
-  const { raw, epoch } = await openSlot(vault.keys.passphrase, passphrase);
-  const recoveryCode = newRecoveryCode();
-  const updated = structuredClone(vault);
-  updated.keys.recovery = await wrapSlot(raw, normalizeRecoveryCode(recoveryCode), Math.max(iterations, iterationsOf(vault.keys.recovery)), epoch);
-  raw.fill(0);
-  return { vault: updated, recoveryCode };
-}
-
 // Returns the DEK, or throws bad_secret if the passphrase is wrong (bad_vault if vault.json is malformed or changed).
 export async function unlockVault(vault, passphrase) {
   return (await openVault(vault, passphrase)).dek;

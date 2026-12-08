@@ -16,6 +16,27 @@
 - **Pending:**
 -->
 
+## 2026-12-08 — Interface: honest key copy, durable drawings and safe locking
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** "Generate a new recovery code" rotates the key (solo and shared), after uploading what is being
+  written; the passphrase copy says an old copy in Git history still opens with the old passphrase, and in a shared
+  vault that the remedy is a new identity (a member leaves and rejoins, the creator recovers and rotates).
+  Drawings: one save per state, the scene read when the save runs, a merge folded into an editor drawn on
+  meanwhile; at lock or close an unsaved drawing is kept encrypted and offered after unlocking, each one retried
+  against the version it was drawn on. Locking asks before wiping a note that could be neither saved nor stored
+  (and locks anyway after a minute); signing out wipes even if the cache can't be cleared. The settings form
+  patches only the fields it changed, the assistants' access field by field. Newly entered tokens must be
+  fine-grained; offline storage failures, unreadable outboxes and oversized vaults get clear messages, in all seven
+  languages. `C.renewRecoveryCode` is gone (nothing used it).
+- **Why:** The previous copy promised revocation a passphrase change can't give, and duplicate or stale drawing
+  saves could undo merged work from another device.
+- **Rejected:** Keeping the note open with the key in memory until someone answers (an unattended auto-lock never
+  would); saving the AI settings as a whole object (a stale form could widen access again).
+- **Files:** public/js/app.js, crypto.js, i18n-{es,fr,pt,de,it,zh,ja}.js; tests/app-robustness, crypto, e2e/flows
+- **Tested:** `npm test` 303/303 (the app-robustness checks fail on the code before this change); e2e 26/26
+  with Google Chrome, including recovery renewal, settings and token entry.
+- **Pending:** the review's documentation fixes and closing P27.
+
 ## 2026-12-08 — Agent: authorized at commit time, unambiguous and honest about its scope
 - **Phase / issue:** [P27](phases/P27-audit-fixes.md)
 - **What:** every agent write passes a guard that rechecks the scope, the path and `ai: false` on the index each

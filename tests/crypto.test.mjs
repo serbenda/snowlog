@@ -74,17 +74,6 @@ test('changing the passphrase: the new one opens, the old one does not, and note
   assert.equal(vault.keys.passphrase.kdf.iterations, ITER, 'does not modify the original');
 });
 
-test('generating a new recovery code invalidates the previous one', async () => {
-  const { vault, recoveryCode } = await C.createVault('test passphrase', ITER);
-  await assert.rejects(C.renewRecoveryCode(vault, 'wrong', ITER), /bad_secret/);
-  const { vault: updated, recoveryCode: renewed } = await C.renewRecoveryCode(vault, 'test passphrase');
-  assert.notEqual(renewed, recoveryCode);
-  await assert.rejects(C.recoverVault(updated, recoveryCode, 'another new passphrase'), /bad_secret/);
-  const { dek } = await C.recoverVault(updated, renewed, 'another new passphrase');
-  assert.ok(dek);
-  assert.deepEqual(updated.keys.passphrase, vault.keys.passphrase);
-});
-
 test('rotate: new DEK, same passphrase, new code, and the old key comes out for the keyring', async () => {
   const { vault, dek: oldDek, recoveryCode } = await C.createVault('test passphrase', ITER);
   const old = await C.encryptText(oldDek, 'before', 'n1');
