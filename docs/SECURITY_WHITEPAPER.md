@@ -91,7 +91,9 @@ The whole format is published so it can be checked: [FORMAT.md](FORMAT.md).
 - A device already compromised (malware, a browser extension that reads pages) while the vault is unlocked.
 - Someone who knows the passphrase or the recovery code.
 - Changing a passphrase only re-wraps the same data key. An old repository revision can still be opened with the old
-  passphrase; when it may be known, rotate the encryption key instead. Renewing recovery does rotate the key.
+  passphrase; when it may be known, rotate the encryption key instead. Renewing recovery does rotate the key. In a
+  shared vault a member keeps their key pair across passphrase changes and rotations, so an old copy of their identity
+  plus the old passphrase keeps opening new keys: the remedy is a new identity (leave and rejoin).
 - GitHub seeing that the repository exists, its size and when it changes (not what it holds).
 - Notes kept in a local folder or the browser (portable mode) are plain Markdown files protected by the computer
   account, not encrypted. A company can switch this mode off.

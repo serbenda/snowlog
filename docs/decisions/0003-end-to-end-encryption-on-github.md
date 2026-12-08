@@ -26,7 +26,9 @@ encrypted index. The app's code and the notes are in separate repositories, so a
 the site.
 
 ## Consequences
-- Changing the passphrase or the recovery code only re-wraps the DEK; rotating the DEK re-encrypts everything in one
-  commit and keeps old keys in `.snowlog/keyring.enc` to read the history.
+- Changing the passphrase only re-wraps the DEK; rotating the DEK re-encrypts everything in one commit and keeps old
+  keys in `.snowlog/keyring.enc` to read the history. Renewing the recovery code also rotates the DEK (amended
+  2026-12-08, [P27](../phases/P27-audit-fixes.md)): a re-wrap left the old code opening everything written later
+  through an old `vault.json` in the history.
 - Conflicts between devices are detected by version and merged line by line; only clashing lines keep a copy.
 - Replaying old versions is not detected yet ([R-002](../RISKS.md)); metadata stays visible on GitHub.

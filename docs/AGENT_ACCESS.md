@@ -52,7 +52,11 @@ their paths are visible, and not at all in mode `none`. No hidden path is return
 an assistant can't widen its own access.
 
 A full path always identifies that note. A basename such as `Plan` is accepted only when exactly one visible note
-has it; otherwise the server returns `ambiguous` with the visible candidate paths instead of choosing one.
+has it; otherwise the server returns `ambiguous` with the visible candidate paths instead of choosing one. A template
+named by its basename is looked up in the templates folder first.
+
+Every write is checked again against the index it commits: if another device narrowed the access, deleted the note
+(`not_found`) or changed a note that links to one being moved (`busy`) meanwhile, nothing is written.
 
 What an assistant reads is sent to it (and to its provider): that is the reason for the choice.
 

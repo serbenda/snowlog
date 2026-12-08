@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-08 — Review fixes: the records say what P27 actually does
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** after three reviews of P27, ADR 0003 is amended (renewing the recovery code rotates the key);
+  ARCHITECTURE says rotation shares the mutation queue, that only an agent's move is one commit, and that the cache
+  is best effort except the offline transaction; THREAT_MODEL documents the shared-vault member limit (a passphrase
+  change keeps the key pair, the remedy is a new identity) and that a rotation keeps local-only records; RISKS adds
+  the 512 MB ceiling's residual risk; AGENT_ACCESS and SECURITY_WHITEPAPER follow. The code fixes from the same
+  reviews (best-effort cache, rotation keeping local records, lazy keyring, pending drawings per id and against
+  their version, one drawing save per state, saving before renewal, `busy` after a 409 on `vault.json` with the
+  head fetched, field patches for AI access, scoped secret paths, template folder first, clear deleted-note
+  errors, move refused when a linker changed, the lock warning) are in the three commits before this one.
+- **Why:** The reviewers found documents promising more than the code did, and decision 1 asked for the member
+  limit in THREAT_MODEL.
+- **Rejected:** Making the web app's rename use the agent's single-commit move: it also moves bookmarks and folders
+  and works offline and on local folders, so the text is scoped instead.
+- **Files:** docs/decisions/0003-end-to-end-encryption-on-github.md, docs/ARCHITECTURE.md, docs/THREAT_MODEL.md,
+  docs/RISKS.md, docs/AGENT_ACCESS.md, docs/SECURITY_WHITEPAPER.md, docs/WORKLOG.md
+- **Tested:** read against the code and tests of the previous three commits; `scripts/check-records.sh` passes.
+- **Pending:** the serde_json bump and closing P27.
+
 ## 2026-12-08 — Interface: honest key copy, durable drawings and safe locking
 - **Phase / issue:** [P27](phases/P27-audit-fixes.md)
 - **What:** "Generate a new recovery code" rotates the key (solo and shared), after uploading what is being
