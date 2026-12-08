@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-07 — Plan the audit fixes
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** P27 records the approved scope, acceptance criteria, implementation order and owner-only Pages guard;
+  ROADMAP and STATE now show the phase in progress.
+- **Why:** The owner approved fixing every security and robustness finding, so the repository needs the required
+  full-mode plan and an explicit record of the one protected file the owner must change.
+- **Rejected:** Editing `.github/workflows/pages.yml` here (owner-only); re-auditing or changing the already approved
+  remedies instead of implementing them.
+- **Files:** docs/phases/P27-audit-fixes.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Tested:** documentation reviewed against all 18 findings and `docs/phases/_template.md`; code is not changed.
+- **Pending:** the implementation, in the next commits of P27.
+
 ## 2026-12-05 — A test that failed by chance
 - **Phase / issue:** — (CI on PR #39)
 - **What:** the import test checked that no encrypted file contains the word "milk"; it now checks "[ ] milk".
