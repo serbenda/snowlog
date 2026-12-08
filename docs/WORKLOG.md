@@ -16,6 +16,31 @@
 - **Pending:**
 -->
 
+## 2026-12-08 — Vault, cache and service worker: the audit fixes
+- **Phase / issue:** [P27](phases/P27-audit-fixes.md)
+- **What:** `vault.js`: mutations and key rotation run one at a time in the same queue; every attempt after a 409
+  reruns its guard and checks path uniqueness on the reloaded index; conflict paths check the replay fingerprint
+  before decrypting; a refused `vault.json` (409) fetches the head and throws `busy` without committing again;
+  settings are patched field by field (`ai.mode`, `ai.folders`, `ai.hideSecrets`); a move and its link rewrites
+  are one commit, refused with `busy` if a linking note changed meanwhile. Offline: note, index and outbox in one
+  transaction (`putMany`), unreadable outboxes kept aside and retried, the keyring read only when a record does not
+  open with the current key. Pending drawings: one encrypted record per drawing with the version and bytes it was
+  drawn on, retried through merge, cleared if the stalled save landed. The cache is best effort everywhere except
+  `putMany`; a cache write after a commit (or a rotation) that landed never undoes it, and a rotation keeps the
+  records only this device holds. Rotation, backup and import are bounded (512 MB of attachments, counted as read
+  when no size is recorded; eight files read at once). Shared recovery renewal is a rotation with a new recovery
+  identity. The service worker aborts a timed-out request.
+- **Why:** The audit showed revoked credentials still opening new data, edits reported saved that weren't, and
+  cache or concurrency failures undoing or overwriting work that had landed.
+- **Rejected:** Making every cache write strict (it broke unlocking without IndexedDB or with a full disk);
+  `store.clear()` on rotation without keeping the local-only records; recomputing link rewrites inside the retry
+  (refusing with `busy` is simpler and loses nothing); a single pending-drawing slot.
+- **Files:** public/js/vault.js, cache.js, shared.js, backup.js, import.js, public/sw.js; tests/vault, cache,
+  shared, backup, import, sw
+- **Tested:** `npm test` 303/303 on the finished P27 tree; the new vault tests fail without their fix (checked by
+  hand for the rotation queue); e2e 26/26.
+- **Pending:** the agent and the interface, in the next commits.
+
 ## 2026-12-07 — Plan the audit fixes
 - **Phase / issue:** [P27](phases/P27-audit-fixes.md)
 - **What:** P27 records the approved scope, acceptance criteria, implementation order and owner-only Pages guard;

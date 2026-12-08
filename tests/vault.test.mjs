@@ -12,7 +12,7 @@ const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
 globalThis.fetch = fake.fetch;
 
 const { GitHubRepo } = await import('../public/js/github.js');
-const { Vault, VAULT_FILE, INDEX_FILE } = await import('../public/js/vault.js');
+const { Vault, VAULT_FILE, INDEX_FILE, KEYRING_FILE, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject } = await import('../public/js/vault.js');
 const C = await import('../public/js/crypto.js');
 
 const repoCfg = { owner: 'serbenda', repo: 'snowlog-notes', branch: 'main' };
@@ -573,4 +573,483 @@ test('fingerprints written by another version (or none) are not compared: older 
   delete b.index.notes[id].sha;
   b.cache.clear();
   assert.equal(await b.read(id), 'text');
+});
+
+async function isolatedVault(name = 'audit') {
+  void name;
+  const isolated = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  globalThis.fetch = isolated.fetch;
+  const r = await Vault.create(newRepo(), 'isolated passphrase', ITER);
+  return { fake: isolated, vault: r.vault, recoveryCode: r.recoveryCode };
+}
+
+test('security metadata is never retried blindly after a 409', async () => {
+  try {
+    const { fake: isolated, vault: v } = await isolatedVault('metadata-conflict');
+    const vf = await Vault.fetchVaultFile(newRepo());
+    const changed = await C.changePassphrase(vf, 'isolated passphrase', 'another passphrase', ITER);
+    isolated.externalWrite('other-device.txt', 'changed');
+    await assert.rejects(v.writeVaultFile(changed), /busy/);
+    assert.deepEqual(await Vault.fetchVaultFile(newRepo()), vf, 'stale vault.json was not committed');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('offline queue storage is atomic and a failed transaction is not reported as saved', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { vault: creator } = await isolatedVault('offline-atomic');
+    const id = await creator.createNote('Atomic', 'before');
+    const base = memoryCache();
+    const store = { ...base, putMany: async () => { throw new DOMException('full', 'QuotaExceededError'); } };
+    const device = new Vault(newRepo(), creator.dek, { store });
+    await device.loadIndex();
+    assert.equal(await device.read(id), 'before');
+    globalThis.fetch = async () => { throw new TypeError('offline'); };
+    await assert.rejects(device.saveNote(id, 'must not disappear'), /offline_not_stored/);
+    assert.equal(device.outbox.size, 0);
+    assert.equal(device.cache.get(id), 'before');
+    assert.equal(await store.get('outbox'), undefined);
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('an unreadable outbox is retained separately and merged after a later unlock', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { vault: v } = await isolatedVault('outbox-recovery');
+    const store = memoryCache();
+    const other = await C.createVault('other passphrase', ITER);
+    const raw = { content: await C.encryptText(other.dek, JSON.stringify([['id', { text: 'pending' }]]), 'outbox') };
+    await store.put('outbox', raw);
+    const locked = new Vault(newRepo(), v.dek, { store });
+    await locked.loadOutbox();
+    assert.equal(locked.outbox.size, 0);
+    assert.equal(locked.outboxUnreadable, true);
+    assert.deepEqual(await store.get('outbox-unreadable'), { records: [raw] });
+
+    const later = new Vault(newRepo(), other.dek, { store });
+    await later.loadOutbox();
+    assert.equal(later.outbox.get('id').text, 'pending');
+    assert.equal(await store.get('outbox-unreadable'), undefined);
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('more than one unreadable outbox survives until each key is available', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { vault: v } = await isolatedVault('outbox-multiple');
+    const store = memoryCache();
+    const first = await C.createVault('first passphrase', ITER);
+    const second = await C.createVault('second passphrase', ITER);
+    const one = { content: await C.encryptText(first.dek, JSON.stringify([['one', { text: 'first' }]]), 'outbox') };
+    const two = { content: await C.encryptText(second.dek, JSON.stringify([['two', { text: 'second' }]]), 'outbox') };
+    await store.put('outbox-unreadable', { records: [one] });
+    await store.put('outbox', two);
+    const locked = new Vault(newRepo(), v.dek, { store });
+    await locked.loadOutbox();
+    assert.deepEqual(await store.get('outbox-unreadable'), { records: [one, two] });
+
+    const later = new Vault(newRepo(), first.dek, { store });
+    await later.loadOutbox();
+    assert.equal(later.outbox.get('one').text, 'first');
+    assert.deepEqual(await store.get('outbox-unreadable'), { records: [two] });
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('apply is serial per instance and retry-time path checks prevent duplicates', async () => {
+  try {
+    const { vault: v } = await isolatedVault('apply-serial');
+    const same = await Promise.allSettled([v.createNote('Same path', 'a'), v.createNote('same PATH', 'b')]);
+    assert.deepEqual(same.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(v.notes().filter((n) => n.path.toLowerCase() === 'same path').length, 1);
+
+    const a = new Vault(newRepo(), v.dek);
+    const b = new Vault(newRepo(), v.dek);
+    await a.loadIndex();
+    await b.loadIndex();
+    await a.createNote('Retry path', 'a');
+    await assert.rejects(b.createNote('retry PATH', 'b'), /exists/);
+
+    const importer = new Vault(newRepo(), v.dek);
+    await importer.loadIndex();
+    await a.repo.fetchHead();
+    await a.loadIndex();
+    await a.createNote('Import retry', 'a');
+    const imported = await importer.importNotes([{ path: 'Import retry', text: 'b' }]);
+    assert.equal(imported[0].path, 'Import retry (imported)');
+
+    await a.repo.fetchHead();
+    await a.loadIndex();
+    const move = await a.createNote('Move source', 'x');
+    const stale = new Vault(newRepo(), v.dek);
+    await stale.loadIndex();
+    await a.createNote('Move target', 'y');
+    await assert.rejects(stale.renameNote(move, 'move TARGET'), /exists/);
+
+    await a.repo.fetchHead();
+    await a.loadIndex();
+    await a.createNote('Old/N', 'old');
+    const folder = new Vault(newRepo(), v.dek);
+    await folder.loadIndex();
+    await a.createNote('New/N', 'new');
+    await assert.rejects(folder.renameFolder('Old', 'New'), /exists/);
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('settings patches merge with a concurrently reloaded index', async () => {
+  try {
+    const { vault: v } = await isolatedVault('settings-patch');
+    const a = new Vault(newRepo(), v.dek);
+    const b = new Vault(newRepo(), v.dek);
+    await a.loadIndex();
+    await b.loadIndex();
+    await a.patchSettings({ ai: { mode: 'none', folders: [] } });
+    await b.patchSettings({ dailyFolder: 'Journal' });
+    const check = new Vault(newRepo(), v.dek);
+    await check.loadIndex();
+    assert.deepEqual(check.getSettings(), { ai: { mode: 'none', folders: [] }, dailyFolder: 'Journal' });
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('conflict resolution checks replay fingerprints before decrypting theirs', async () => {
+  try {
+    const { fake: isolated, vault: v } = await isolatedVault('conflict-replay');
+    const id = await v.createNote('Replay conflict', 'base');
+    const note = [...isolated.files().keys()].find((p) => p.includes(id));
+    const old = isolated.files().get(note);
+    const stale = new Vault(newRepo(), v.dek);
+    await stale.loadIndex();
+    await stale.read(id);
+    await v.saveNote(id, 'new remote');
+    isolated.externalWrite(note, old);
+    await assert.rejects(stale.saveNote(id, 'local edit'), /note_replaced/);
+
+    const bytes = new Uint8Array([137, 80, 78, 71, 1]);
+    const file = await v.addFile('', 'guard.png', bytes);
+    const fileName = [...isolated.files().keys()].find((p) => p.includes(file.id));
+    const oldFile = isolated.files().get(fileName);
+    const staleFile = new Vault(newRepo(), v.dek);
+    await staleFile.loadIndex();
+    await staleFile.readFile(file.id);
+    await v.saveFile(file.id, new Uint8Array([137, 80, 78, 71, 2]));
+    isolated.externalWrite(fileName, oldFile);
+    await assert.rejects(staleFile.saveFile(file.id, new Uint8Array([137, 80, 78, 71, 3])), /file_replaced/);
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('pending drawings stay encrypted locally and rotation refuses oversized attachment sets early', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { fake: isolated, vault: creator } = await isolatedVault('pending-drawing');
+    const store = memoryCache();
+    const device = new Vault(newRepo(), creator.dek, { store });
+    await device.loadIndex();
+    const file = await creator.addFile('', 'pending.sketch', new TextEncoder().encode('old'));
+    await device.repo.fetchHead();
+    await device.loadIndex();
+    const pending = new TextEncoder().encode('latest private drawing');
+    await device.storePendingDrawing(file.id, pending);
+    assert.ok(!JSON.stringify(await store.get('pending-drawing')).includes('latest private drawing'));
+    assert.deepEqual((await device.loadPendingDrawings())[0].bytes, pending);
+    await device.clearPendingDrawing(file.id);
+    assert.equal(await store.get('pending-drawing'), undefined);
+
+    await creator.repo.fetchHead();
+    await creator.loadIndex();
+    await creator.apply('Snowlog: test size metadata', (idx) => {
+      idx.files.oversized = { path: 'huge.pdf', type: 'application/pdf', size: MAX_BULK_ATTACHMENT_BYTES + 1, created: new Date().toISOString(), rev: C.randomId() };
+    });
+    await assert.rejects(creator.rotate(await Vault.fetchVaultFile(newRepo()), 'isolated passphrase', ITER), /vault_too_large/);
+    assert.ok(isolated.files().has(VAULT_FILE));
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+// A store whose writes start failing when `broken` is set (a full disk, a browser that drops IndexedDB).
+function breakableStore(base) {
+  const st = { ...base, broken: false };
+  for (const k of ['put', 'delete', 'clear', 'putMany']) {
+    st[k] = async (...args) => {
+      if (st.broken) throw new DOMException('full', 'QuotaExceededError');
+      return base[k](...args);
+    };
+  }
+  return st;
+}
+
+test('without IndexedDB the vault unlocks, reads and saves: the cache is only a cache', async () => {
+  try {
+    const { openCache } = await import('../public/js/cache.js');
+    const { vault: creator } = await isolatedVault('no-idb');
+    assert.equal(typeof globalThis.indexedDB, 'undefined');
+    const device = new Vault(newRepo(), creator.dek, { store: openCache('serbenda/snowlog-notes') });
+    await device.loadIndex();
+    const id = await device.createNote('No cache', 'one');
+    await device.saveNote(id, 'two');
+    const fresh = new Vault(newRepo(), creator.dek, { store: openCache('serbenda/snowlog-notes') });
+    await fresh.loadIndex();
+    assert.equal(await fresh.read(id), 'two');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('a cache write that fails after a commit landed does not undo it or report it as failed', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { vault: creator } = await isolatedVault('cache-after-commit');
+    const store = breakableStore(memoryCache());
+    const device = new Vault(newRepo(), creator.dek, { store });
+    await device.loadIndex();
+    const id = await device.createNote('Landed', 'before');
+    store.broken = true;
+    await device.saveNote(id, 'after');
+    assert.equal(device.index.notes[id].path, 'Landed');
+    const check = new Vault(newRepo(), creator.dek);
+    await check.loadIndex();
+    assert.equal(await check.read(id), 'after');
+    // A rotation that landed returns its new recovery code even if the cache can't be refilled.
+    const res = await device.rotate(await Vault.fetchVaultFile(newRepo()), 'isolated passphrase', ITER);
+    assert.ok(res.recoveryCode);
+    const dek = await C.unlockVault(await Vault.fetchVaultFile(newRepo()), 'isolated passphrase');
+    const after = new Vault(newRepo(), dek);
+    await after.loadIndex();
+    assert.equal(await after.read(id), 'after');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('a key rotation keeps the unreadable outboxes and pending drawings that only this device holds', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { vault: creator } = await isolatedVault('rotation-keeps-local');
+    const file = await creator.addFile('', 'kept.sketch', new TextEncoder().encode('old'));
+    const store = memoryCache();
+    const device = new Vault(newRepo(), creator.dek, { store });
+    await device.loadIndex();
+    await device.readFile(file.id);
+    await device.storePendingDrawing(file.id, new TextEncoder().encode('pending strokes'));
+    const other = await C.createVault('other passphrase', ITER);
+    const unreadable = { content: await C.encryptText(other.dek, JSON.stringify([['x', { text: 'later' }]]), 'outbox') };
+    await store.put('outbox-unreadable', { records: [unreadable] });
+    await device.rotate(await Vault.fetchVaultFile(newRepo()), 'isolated passphrase', ITER);
+    assert.deepEqual(await store.get('outbox-unreadable'), { records: [unreadable] });
+    // The pending drawing was encrypted with the old key: the keyring still opens it.
+    const [pending] = await device.loadPendingDrawings();
+    assert.equal(new TextDecoder().decode(pending.bytes), 'pending strokes');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('the keyring is only read when a local record does not open with the current key', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { vault: creator } = await isolatedVault('lazy-keyring');
+    const store = memoryCache();
+    const device = new Vault(newRepo(), creator.dek, { store });
+    const reads = [];
+    const readText = device.repo.readText.bind(device.repo);
+    device.repo.readText = (path, ...rest) => {
+      reads.push(path);
+      return readText(path, ...rest);
+    };
+    await device.loadIndex();
+    const file = await device.addFile('', 'lazy.sketch', new TextEncoder().encode('a'));
+    await device.storePendingDrawing(file.id, new TextEncoder().encode('b'));
+    await store.put('outbox', { content: await C.encryptText(device.dek, JSON.stringify([]), 'outbox') });
+    await device.loadIndex();
+    assert.equal((await device.loadPendingDrawings()).length, 1);
+    assert.ok(!reads.includes(KEYRING_FILE), 'nothing asked for a keyring the vault does not have');
+
+    const other = await C.createVault('other passphrase', ITER);
+    await store.put('outbox', { content: await C.encryptText(other.dek, JSON.stringify([]), 'outbox') });
+    await device.loadIndex();
+    assert.ok(reads.includes(KEYRING_FILE), 'an outbox the current key cannot open tries the keyring');
+    assert.equal(device.outboxUnreadable, true);
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('a pending drawing retried after unlocking merges with newer work instead of overwriting it', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { vault: creator } = await isolatedVault('pending-retry');
+    const enc = (s) => new TextEncoder().encode(s);
+    const dec = (b) => new TextDecoder().decode(b);
+    const a = await creator.addFile('', 'a.sketch', enc('base a'));
+    const b = await creator.addFile('', 'b.sketch', enc('base b'));
+    const store = memoryCache();
+    const device = new Vault(newRepo(), creator.dek, { store });
+    await device.loadIndex();
+    await device.readFile(a.id);
+    await device.readFile(b.id);
+    // Two drawings pending at lock: one record each.
+    await device.storePendingDrawing(a.id, enc('mine a'));
+    await device.storePendingDrawing(b.id, enc('mine b'));
+    // Another device saves a newer version of a meanwhile.
+    await creator.saveFile(a.id, enc('theirs a'));
+
+    const unlocked = new Vault(newRepo(), creator.dek, { store });
+    await unlocked.loadIndex();
+    const pending = await unlocked.loadPendingDrawings();
+    assert.deepEqual(pending.map((p) => p.id).sort(), [a.id, b.id].sort());
+    const merges = [];
+    const merge = (base, mine, theirs) => {
+      merges.push([dec(base), dec(mine), dec(theirs)]);
+      return { bytes: enc(`${dec(mine)} + ${dec(theirs)}`), conflict: false };
+    };
+    const resA = await unlocked.retryPendingDrawing(pending.find((p) => p.id === a.id), { merge });
+    assert.deepEqual(merges, [['base a', 'mine a', 'theirs a']], 'merged against the version it was drawn on');
+    assert.equal(dec(resA.merged), 'mine a + theirs a');
+    const resB = await unlocked.retryPendingDrawing(pending.find((p) => p.id === b.id), { merge });
+    assert.deepEqual(resB, {});
+    assert.deepEqual(await unlocked.loadPendingDrawings(), []);
+    const check = new Vault(newRepo(), creator.dek);
+    await check.loadIndex();
+    assert.equal(dec(await check.readFile(a.id)), 'mine a + theirs a');
+    assert.equal(dec(await check.readFile(b.id)), 'mine b');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('a pending drawing whose stalled save landed after the lock is cleared without saving again', async () => {
+  try {
+    const { memoryCache } = await import('../public/js/cache.js');
+    const { fake: isolated, vault: creator } = await isolatedVault('pending-landed');
+    const enc = (s) => new TextEncoder().encode(s);
+    const file = await creator.addFile('', 'landed.sketch', enc('base'));
+    const store = memoryCache();
+    const device = new Vault(newRepo(), creator.dek, { store });
+    await device.loadIndex();
+    await device.readFile(file.id);
+    await device.storePendingDrawing(file.id, enc('final'));
+    await device.saveFile(file.id, enc('final')); // the stalled save, landing after the lock
+    const unlocked = new Vault(newRepo(), creator.dek, { store });
+    await unlocked.loadIndex();
+    const [pending] = await unlocked.loadPendingDrawings();
+    const commits = isolated.commitCount();
+    assert.deepEqual(await unlocked.retryPendingDrawing(pending), { alreadySaved: true });
+    assert.equal(isolated.commitCount(), commits, 'no second commit');
+    assert.deepEqual(await unlocked.loadPendingDrawings(), []);
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('a vault.json refused after a 409 leaves this device on the latest commit, so the next try can work', async () => {
+  try {
+    const { fake: isolated, vault: v } = await isolatedVault('metadata-head');
+    const vf = await Vault.fetchVaultFile(newRepo());
+    const changed = await C.changePassphrase(vf, 'isolated passphrase', 'another passphrase', ITER);
+    isolated.externalWrite('other-device.txt', 'changed');
+    await assert.rejects(v.writeVaultFile(changed), /busy/);
+    assert.deepEqual(await Vault.fetchVaultFile(newRepo()), vf, 'not committed again');
+    const latest = newRepo();
+    await latest.fetchHead();
+    assert.equal(v.repo.head, latest.head);
+    await v.writeVaultFile(changed);
+    assert.deepEqual(await Vault.fetchVaultFile(newRepo()), changed);
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('a move whose backlinks changed on another device before the commit saves nothing', async () => {
+  try {
+    const { vault: v } = await isolatedVault('move-busy');
+    const target = await v.createNote('Move/Target', 'target');
+    const linker = await v.createNote('Move/Linker', 'see [[Target]]');
+    const stale = new Vault(newRepo(), v.dek);
+    await stale.loadIndex();
+    const updates = [{ id: linker, text: 'see [[Moved]]' }];
+    await stale.read(linker);
+    await v.saveNote(linker, 'see [[Target]] and a new line');
+    await assert.rejects(stale.moveNoteWithLinks(target, 'Move/Moved', updates), /busy/);
+    const check = new Vault(newRepo(), v.dek);
+    await check.loadIndex();
+    assert.equal(check.index.notes[target].path, 'Move/Target');
+    assert.equal(await check.read(linker), 'see [[Target]] and a new line');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('settings patches change single fields of the assistants\' access, so a stale form cannot widen it', async () => {
+  assert.deepEqual(patchSettingsObject({ ai: { mode: 'none' }, home: 'H' }, { 'ai.folders': ['Work'] }), { ai: { mode: 'none', folders: ['Work'] }, home: 'H' });
+  assert.deepEqual(patchSettingsObject({ ai: { mode: 'only' } }, { 'ai.mode': undefined }), {});
+  try {
+    const { vault: v } = await isolatedVault('settings-ai-fields');
+    const a = new Vault(newRepo(), v.dek);
+    const b = new Vault(newRepo(), v.dek);
+    await a.loadIndex();
+    await b.loadIndex();
+    await a.patchSettings({ 'ai.mode': 'none' });
+    await b.patchSettings({ 'ai.folders': ['Private'] }); // a form opened before the change above
+    const check = new Vault(newRepo(), v.dek);
+    await check.loadIndex();
+    assert.deepEqual(check.getSettings().ai, { mode: 'none', folders: ['Private'] });
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('a key rotation waits for saves already started, in the same queue', async () => {
+  try {
+    const { vault: v } = await isolatedVault('rotation-queue');
+    const id = await v.createNote('Queued', 'one');
+    const order = [];
+    // The save's commit is slow: the rotation must not start meanwhile.
+    const commit = v.repo.commit.bind(v.repo);
+    let first = true;
+    v.repo.commit = async (...args) => {
+      if (first) {
+        first = false;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return commit(...args);
+    };
+    const save = v.saveNote(id, 'two').then(() => order.push('save'));
+    const rotation = v.rotate(await Vault.fetchVaultFile(newRepo()), 'isolated passphrase', ITER).then(() => order.push('rotate'));
+    await Promise.all([save, rotation]);
+    assert.deepEqual(order, ['save', 'rotate']);
+    const dek = await C.unlockVault(await Vault.fetchVaultFile(newRepo()), 'isolated passphrase');
+    const check = new Vault(newRepo(), dek);
+    await check.loadIndex();
+    assert.equal(await check.read(id), 'two');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
+});
+
+test('rotation counts attachments without a recorded size as it reads them, and stops above the ceiling', async () => {
+  try {
+    const { vault: v } = await isolatedVault('rotation-unsized');
+    const file = await v.addFile('', 'old.pdf', new Uint8Array([37, 80, 68, 70]));
+    await v.apply('Snowlog: test an older attachment', (idx) => { delete idx.files[file.id].size; });
+    const before = await Vault.fetchVaultFile(newRepo());
+    // Reading it gives more bytes than the ceiling (a stand-in: the test can't hold 512 MB).
+    v.readFile = async () => ({ length: MAX_BULK_ATTACHMENT_BYTES + 1 });
+    await assert.rejects(v.rotate(before, 'isolated passphrase', ITER), /vault_too_large/);
+    assert.deepEqual(await Vault.fetchVaultFile(newRepo()), before, 'nothing was committed');
+  } finally {
+    globalThis.fetch = fake.fetch;
+  }
 });

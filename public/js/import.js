@@ -5,6 +5,20 @@
 // key and uploaded. Nothing leaves the device in plaintext.
 
 export const MAX_NOTE_BYTES = 2 * 1024 * 1024;
+export const IMPORT_READ_BATCH = 8;
+
+// Reads at most eight browser File objects at once, so a large selection does not duplicate every note in memory.
+export async function readImportFiles(notes, pathFor, batchSize = IMPORT_READ_BATCH) {
+  const out = [];
+  for (let i = 0; i < notes.length; i += batchSize) {
+    const batch = await Promise.all(notes.slice(i, i + batchSize).map(async (n) => ({
+      path: pathFor(n),
+      text: await n.file.text(),
+    })));
+    out.push(...batch);
+  }
+  return out;
+}
 
 // Folders that are never imported: other apps' settings, Git, trash, editors…
 const SKIP_DIR = /^(\.|node_modules$|__pycache__$)/;

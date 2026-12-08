@@ -17,3 +17,11 @@ test('the service worker stores nothing from other origins (GitHub, sign-in)', (
   assert.match(sw, /url\.origin !== self\.location\.origin\) return;/);
   assert.ok(!/api\.github\.com|workers\.dev/.test(sw));
 });
+
+test('the network timeout aborts the request and always clears its timer', () => {
+  assert.match(sw, /new AbortController\(\)/);
+  assert.match(sw, /fetch\(req, \{ signal: controller\.signal \}\)/);
+  assert.match(sw, /setTimeout\(\(\) => controller\.abort\(\), 5000\)/);
+  assert.match(sw, /finally \{\s*clearTimeout\(timer\);/);
+  assert.ok(!sw.includes('Promise.race(['));
+});

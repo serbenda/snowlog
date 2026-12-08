@@ -12,11 +12,14 @@ import * as C from './crypto.js';
 import { makeZip, readZip } from './zip.js';
 import { isShared } from './members.js';
 import { openShared } from './shared.js';
+import { MAX_BULK_ATTACHMENT_BYTES } from './vault.js';
 
 const AAD = 'snowlog-backup';
 
 // files: [{ path, text }] or [{ path, data }], as for makeZip.
 export async function makeBackup(vaultFile, dek, files, now = new Date()) {
+  const attachmentBytes = files.reduce((total, file) => total + (file.data?.byteLength || 0), 0);
+  if (attachmentBytes > MAX_BULK_ATTACHMENT_BYTES) throw new Error('vault_too_large');
   const zip = makeZip(files, now);
   const backup = {
     app: 'snowlog-backup',

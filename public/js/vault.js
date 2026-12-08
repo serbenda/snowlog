@@ -27,6 +27,10 @@ export const KEYRING_FILE = '.snowlog/keyring.enc';
 export const LIBRARY_FILE = '.snowlog/library.enc';
 const notePath = (id) => `n/${id}.enc`;
 const filePath = (id) => `a/${id}.enc`;
+const PENDING_DRAWING_KEY = 'pending-drawing';
+const UNREADABLE_OUTBOX_KEY = 'outbox-unreadable';
+// Cache records that exist only on this device (not copies of repository files): a key rotation keeps them.
+const LOCAL_ONLY_KEYS = [UNREADABLE_OUTBOX_KEY, PENDING_DRAWING_KEY];
 
 // Attachments that can be pasted or dropped, with their type.
 export const ATTACHMENT_TYPES = {
@@ -35,6 +39,9 @@ export const ATTACHMENT_TYPES = {
   sketch: 'application/vnd.sketch+json', // drawings from serbenda/bsketch
 };
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+// Rotation and encrypted backup hold more than one copy in memory. Refuse a vault whose attachments alone exceed
+// this ceiling instead of letting the browser or desktop WebView run out of memory.
+export const MAX_BULK_ATTACHMENT_BYTES = 512 * 1024 * 1024;
 export const extOf = (name) => (name.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
 export const isAttachmentName = (name) => Object.hasOwn(ATTACHMENT_TYPES, extOf(name));
 
@@ -79,6 +86,42 @@ export function validName(path) {
   if (/[\\:*?"<>|#^[\]]/.test(path)) throw new Error('bad_chars');
 }
 
+// Settings with a patch applied: { key: value } sets it, { key: undefined } removes it, and { 'a.b': value } does
+// the same to field b of the object setting a (removed when it is left empty). Returns a new object.
+export function patchSettingsObject(settings, patch) {
+  const out = { ...(settings || {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    const dot = key.indexOf('.');
+    if (dot === -1) {
+      if (value === undefined) delete out[key];
+      else out[key] = structuredClone(value);
+      continue;
+    }
+    const top = key.slice(0, dot);
+    const field = key.slice(dot + 1);
+    const inner = out[top] && typeof out[top] === 'object' && !Array.isArray(out[top]) ? { ...out[top] } : {};
+    if (value === undefined) delete inner[field];
+    else inner[field] = structuredClone(value);
+    if (Object.keys(inner).length) out[top] = inner;
+    else delete out[top];
+  }
+  return out;
+}
+
+// The same cache, with writes that can't fail (see the constructor). putMany and reads are passed through.
+function bestEffort(store) {
+  const quiet = (fn) => async (...args) => {
+    try { return await fn(...args); } catch { return undefined; }
+  };
+  return {
+    get: quiet((k) => store.get(k)),
+    put: quiet((k, v) => store.put(k, v)),
+    delete: quiet((k) => store.delete(k)),
+    clear: quiet(() => store.clear()),
+    putMany: (entries) => (store.putMany ? store.putMany(entries) : Promise.reject(new Error('no_cache'))),
+  };
+}
+
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 export class Vault {
@@ -91,7 +134,9 @@ export class Vault {
     this.repo = repo;
     this.author = author;
     this.dek = dek;
-    this.store = store;
+    // The cache is only a cache: put, delete and clear never fail a read or a save (a full disk, no IndexedDB). Only
+    // putMany, for what exists only here (the offline outbox, retained records), reports a failure.
+    this.store = store && bestEffort(store);
     this.knownSeq = knownSeq;
     this.onSeq = onSeq;
     // Offline: saves and new notes wait in `outbox` (encrypted in the cache)
@@ -109,6 +154,8 @@ export class Vault {
     // The same for editable attachments (drawings): the version they were read with here.
     this.fileBase = new Map();
     this.fileBaseBytes = new Map(); // content of each attachment as it was read or saved here (for merging)
+    this.applyTail = Promise.resolve();
+    this.outboxUnreadable = false;
   }
 
   remember(id, text) {
@@ -349,9 +396,16 @@ export class Vault {
 
   // Applies a change to the index (and files) in a single commit. If another device
   // wrote first, it reloads the index, repeats the change and retries once.
-  apply(message, mutate, files) {
+  apply(message, mutate, files, { guard = null } = {}) {
+    return this.serial(() => this.applyNow(message, mutate, files, { guard }));
+  }
+
+  // Runs `run` after every vault mutation already started here (apply and key rotation), one at a time.
+  // `run` must not call apply() or rotateWith() itself: it would wait for itself.
+  serial(run) {
     this.inflight ??= new Set();
-    const p = this.applyNow(message, mutate, files);
+    const p = this.applyTail.then(run, run);
+    this.applyTail = p.catch(() => {});
     this.inflight.add(p);
     const done = () => this.inflight.delete(p);
     p.then(done, done);
@@ -363,18 +417,22 @@ export class Vault {
     while (this.inflight?.size) await Promise.allSettled([...this.inflight]);
   }
 
-  async applyNow(message, mutate, files = async () => []) {
+  async applyNow(message, mutate, files = async () => [], { guard = null } = {}) {
     if (this.offline) throw new Error('offline');
     for (let attempt = 0; attempt < 2; attempt++) {
       const snapshot = structuredClone(this.index);
       try {
+        await guard?.(this.index);
         const fileChanges = await files();
-        const result = mutate(this.index);
+        const result = await mutate(this.index);
         await this.stamp(fileChanges);
         await this.commit([...fileChanges, await this.indexChange()], message);
         this.onSeq?.(this.index.seq);
-        await this.cacheChanges(fileChanges);
-        if (this.store) await this.store.put('index', { content: (await this.indexChange()).content });
+        // The commit landed: a cache that can't be written must not undo it or report it as failed.
+        try {
+          await this.cacheChanges(fileChanges);
+          if (this.store) await this.store.put('index', { content: (await this.indexChange()).content });
+        } catch { /* only a slower cache */ }
         return result;
       } catch (e) {
         this.index = snapshot;
@@ -422,6 +480,17 @@ export class Vault {
     if (hit && hit.id !== exceptId) throw new Error('exists');
   }
 
+  findByPathIn(index, path) {
+    const p = normalizePath(path).toLowerCase();
+    const hit = Object.entries(index.notes || {}).find(([, n]) => n.path.toLowerCase() === p);
+    return hit ? { id: hit[0], ...hit[1] } : null;
+  }
+
+  ensureFreeIn(index, path, exceptId) {
+    const hit = this.findByPathIn(index, path);
+    if (hit && hit.id !== exceptId) throw new Error('exists');
+  }
+
   addFolderChain(index, folder) {
     const parts = normalizePath(folder).split('/').filter(Boolean);
     for (let i = 1; i <= parts.length; i++) {
@@ -461,7 +530,7 @@ export class Vault {
     return plain;
   }
 
-  async createNote(path, text = '') {
+  async createNote(path, text = '', options = {}) {
     const p = normalizePath(path);
     validName(p);
     this.ensureFree(p);
@@ -469,7 +538,7 @@ export class Vault {
     const now = new Date().toISOString();
     if (this.offline) return this.createOffline(id, p, text, now);
     try {
-      await this.createOnline(id, p, text, now);
+      await this.createOnline(id, p, text, now, options);
     } catch (e) {
       if (e.message !== 'offline') throw e;
       return this.createOffline(id, p, text, now);
@@ -478,20 +547,28 @@ export class Vault {
   }
 
   async createOffline(id, p, text, now) {
+    const before = structuredClone(this.index);
     this.index.notes[id] = { path: p, created: now, updated: now, rev: C.randomId() };
     this.addFolderChain(this.index, parentPath(p));
-    await this.queue(id, text, true);
+    try {
+      await this.queue(id, text, true);
+    } catch (e) {
+      this.index = before;
+      throw e;
+    }
     return id;
   }
 
-  async createOnline(id, p, text, now) {
+  async createOnline(id, p, text, now, options = {}) {
     await this.apply(
       'Snowlog: new note',
       (idx) => {
+        this.ensureFreeIn(idx, p);
         idx.notes[id] = { path: p, created: now, updated: now, rev: C.randomId() };
         this.addFolderChain(idx, parentPath(p));
       },
       async () => [{ path: notePath(id), content: await C.encryptText(this.dek, text, id) }],
+      options,
     );
     this.remember(id, text);
     return id;
@@ -501,20 +578,10 @@ export class Vault {
   // items: [{ path, text }]. If a name already exists, it adds “ (imported)”, “ (imported 2)”…
   // Returns [{ id, path }] in the order received.
   async importNotes(items, { batchSize = 100, onProgress, message = 'importar', folders = [] } = {}) {
-    const taken = new Set(this.notes().map((n) => n.path.toLowerCase()));
     const planned = items.map(({ path, text }) => {
-      let p = normalizePath(path);
+      const p = normalizePath(path);
       validName(p);
-      if (taken.has(p.toLowerCase())) {
-        let n = 1;
-        const base = p;
-        do {
-          p = `${base} (imported${n > 1 ? ` ${n}` : ''})`;
-          n += 1;
-        } while (taken.has(p.toLowerCase()));
-      }
-      taken.add(p.toLowerCase());
-      return { id: C.randomId(), path: p, text };
+      return { id: C.randomId(), requestedPath: p, path: p, text };
     });
 
     for (let i = 0; i < planned.length; i += batchSize) {
@@ -525,6 +592,7 @@ export class Vault {
         (idx) => {
           if (i === 0) for (const f of folders) this.addFolderChain(idx, f);
           for (const n of batch) {
+            n.path = this.importPathIn(idx, n.requestedPath);
             idx.notes[n.id] = { path: n.path, created: now, updated: now, rev: C.randomId() };
             this.addFolderChain(idx, parentPath(n.path));
           }
@@ -540,8 +608,16 @@ export class Vault {
     return planned.map(({ id, path }) => ({ id, path }));
   }
 
+  importPathIn(index, requested) {
+    if (!this.findByPathIn(index, requested)) return requested;
+    for (let n = 1; ; n += 1) {
+      const path = `${requested} (imported${n > 1 ? ` ${n}` : ''})`;
+      if (!this.findByPathIn(index, path)) return path;
+    }
+  }
+
   // Saves several notes in a single commit: [{ id, text }].
-  async saveMany(items, message = 'update links') {
+  async saveMany(items, message = 'update links', options = {}) {
     if (!items.length) return;
     const now = new Date().toISOString();
     await this.apply(
@@ -550,6 +626,7 @@ export class Vault {
         for (const { id } of items) if (idx.notes[id]) Object.assign(idx.notes[id], { updated: now, rev: C.randomId() });
       },
       async () => Promise.all(items.map(async ({ id, text }) => ({ path: notePath(id), content: await C.encryptText(this.dek, text, id) }))),
+      options,
     );
     for (const { id, text } of items) this.remember(id, text);
   }
@@ -557,10 +634,10 @@ export class Vault {
   // Saves the note. If another device changed it since it was read here, nothing is lost:
   // this version stays in the note and the other one is saved as a copy beside it.
   // Returns { conflict: { id, path } } when the copy was needed.
-  async saveNote(id, text) {
+  async saveNote(id, text, options = {}) {
     if (this.offline) return this.queue(id, text);
     try {
-      return await this.saveOnline(id, text);
+      return await this.saveOnline(id, text, null, options);
     } catch (e) {
       if (e.message === 'key_changed') {
         // The key was rotated on another device: what was written is kept here to upload after unlocking.
@@ -576,7 +653,10 @@ export class Vault {
   // Keeps the change here (memory and encrypted cache) to upload it with sync().
   async queue(id, text, isNew = false) {
     const meta = this.index.notes[id];
+    if (!meta) throw new Error('missing');
+    const beforeMeta = { ...meta };
     const prev = this.outbox.get(id);
+    const beforeCache = this.cache.has(id) ? { present: true, value: this.cache.get(id) } : { present: false };
     meta.updated = new Date().toISOString();
     meta.rev = C.randomId();
     this.outbox.set(id, {
@@ -589,9 +669,18 @@ export class Vault {
     });
     this.cache.set(id, text);
     if (this.store) {
-      await this.store.put(notePath(id), { v: verOf(meta), content: await C.encryptText(this.dek, text, id) });
-      await this.store.put('index', { content: (await this.indexChange()).content });
-      await this.saveOutbox();
+      try {
+        const note = { v: verOf(meta), content: await C.encryptText(this.dek, text, id) };
+        const index = { content: (await this.indexChange()).content };
+        const outbox = { content: await C.encryptText(this.dek, JSON.stringify([...this.outbox]), 'outbox') };
+        await this.store.putMany([[notePath(id), note], ['index', index], ['outbox', outbox]]);
+      } catch (e) {
+        Object.assign(meta, beforeMeta);
+        for (const k of Object.keys(meta)) if (!Object.hasOwn(beforeMeta, k)) delete meta[k];
+        if (prev) this.outbox.set(id, prev); else this.outbox.delete(id);
+        if (beforeCache.present) this.cache.set(id, beforeCache.value); else this.cache.delete(id);
+        throw new Error('offline_not_stored', { cause: e });
+      }
     }
     return { queued: true };
   }
@@ -603,21 +692,66 @@ export class Vault {
   }
 
   async loadOutbox() {
-    const hit = this.store && await this.store.get('outbox');
-    if (!hit) return;
-    // It may be encrypted with an earlier key (if it was rotated on another device while there were
-    // pending changes here): the keyring is tried too so they are not lost.
-    try {
-      this.outbox = new Map(JSON.parse(await C.decryptText(this.dek, hit.content, 'outbox')));
-      return;
-    } catch { /* maybe from before the rotation */ }
-    for (const key of await this.loadKeyring(true).catch(() => [])) {
-      try {
-        this.outbox = new Map(JSON.parse(await C.decryptText(key, hit.content, 'outbox')));
-        await this.saveOutbox();
-        return;
-      } catch { /* siguiente */ }
+    if (!this.store) return;
+    const retained = await this.store.get(UNREADABLE_OUTBOX_KEY);
+    const current = await this.store.get('outbox');
+    this.outboxUnreadable = false;
+    const open = async (hit) => {
+      if (!hit?.content) return null;
+      return this.withAnyKey((key) => C.decryptText(key, hit.content, 'outbox').then((t) => new Map(JSON.parse(t))));
+    };
+    const records = retained?.records || (retained ? [retained] : []);
+    if (current && !records.some((record) => record.content === current.content)) records.push(current);
+    const unresolved = [];
+    let recovered = false;
+    for (const record of records) {
+      const saved = await open(record);
+      if (!saved) {
+        unresolved.push(record);
+        continue;
+      }
+      recovered = true;
+      for (const [id, value] of saved) this.outbox.set(id, value);
     }
+    let kept = true;
+    if (unresolved.length) {
+      this.outboxUnreadable = true;
+      // Strict: if they can't be set aside, 'outbox' is not overwritten below, so the record that is there stays.
+      try {
+        await this.store.putMany([[UNREADABLE_OUTBOX_KEY, { records: unresolved }]]);
+      } catch {
+        kept = false;
+      }
+    } else if (retained) {
+      await this.store.delete(UNREADABLE_OUTBOX_KEY);
+    }
+    if (recovered && kept) await this.saveOutbox();
+  }
+
+  // Runs `open(key)` with the current key and, only if that fails, with each earlier key of the keyring (loaded
+  // then, not before: most vaults have none and reading it would be a request for nothing). Returns null if no
+  // key opens it, including when the keyring can't be read.
+  async withAnyKey(open) {
+    try { return await open(this.dek); } catch { /* maybe an earlier key */ }
+    for (const key of await this.loadKeyring(true).catch(() => [])) {
+      try { return await open(key); } catch { /* the next key */ }
+    }
+    return null;
+  }
+
+  // Agent sessions have no durable cache. A failed upload must not leave a memory-only edit that a retry could
+  // append to twice. The caller marks the session stale so the next open reloads the repository index.
+  async discardQueued() {
+    const ids = [...this.outbox.keys()];
+    this.outbox.clear();
+    for (const id of ids) {
+      this.cache.delete(id);
+      this.base.delete(id);
+      this.baseText.delete(id);
+      if (this.store) await this.store.delete(notePath(id));
+    }
+    if (this.store) await this.store.delete('outbox');
+    this.offline = false;
   }
 
   // The vault's earlier keys (CryptoKey), newest first.
@@ -651,11 +785,17 @@ export class Vault {
   // The same, with the new key made by `rekey()` → { vault: next vault.json, dek, oldKey, recoveryCode? } (after the
   // index is loaded, so it can read it: shared vaults wrap the new key for the members it vouches for).
   // `extra(index)` may change the index and return more file changes for the same commit.
-  async rotateWith(rekey, onProgress = () => {}, { extra = () => [], message = 'Snowlog: rotate the key' } = {}) {
+  // It runs in the same queue as apply(), so no other save of this vault interleaves with it.
+  rotateWith(rekey, onProgress = () => {}, options = {}) {
+    return this.serial(() => this.rotateNow(rekey, onProgress, options));
+  }
+
+  async rotateNow(rekey, onProgress = () => {}, { extra = () => [], message = 'Snowlog: rotate the key' } = {}) {
     if (this.offline) throw new Error('offline');
     if (this.outbox.size) throw new Error('pending');
     await this.repo.fetchHead();
     await this.loadIndex();
+    if (this.attachmentBytes() > MAX_BULK_ATTACHMENT_BYTES) throw new Error('vault_too_large');
     await this.loadKeyring();
     const { vault: next, dek, recoveryCode, oldKey } = await rekey(this.index);
     const notes = this.notes();
@@ -668,8 +808,13 @@ export class Vault {
       changes.push({ path: notePath(n.id), content: await C.encryptText(dek, await this.read(n.id), n.id) });
       onProgress(++done, total);
     }
+    // Attachments without a recorded size (written by older versions) are counted as they are read.
+    let read = 0;
     for (const f of files) {
-      changes.push({ path: filePath(f.id), content: C.toB64(await C.encryptBytes(dek, await this.readFile(f.id), f.id)) });
+      const bytes = await this.readFile(f.id);
+      read += bytes.length;
+      if (read > MAX_BULK_ATTACHMENT_BYTES) throw new Error('vault_too_large');
+      changes.push({ path: filePath(f.id), content: C.toB64(await C.encryptBytes(dek, bytes, f.id)) });
       onProgress(++done, total);
     }
     // The drawing library is encrypted again too (it would be unreadable with the new key otherwise).
@@ -696,15 +841,30 @@ export class Vault {
     this.dek = dek;
     this.keyring = [old, ...(this.keyring || [])];
     this.keyringRaw = ring;
+    // The rotation landed: the cache is refilled with the new ciphertext, best effort. Records that only exist on
+    // this device (outboxes no key opened yet, drawings pending since a lock) are kept: they are retried later
+    // through the keyring, and clearing them would lose that work.
     if (this.store) {
-      await this.store.clear();
-      for (const c of changes) {
-        const m = c.path.match(/^[na]\/([^/]+)\.enc$/);
-        if (m) await this.store.put(c.path, { v: this.versionOf(m[1]), content: c.content });
-      }
-      await this.store.put('index', { content: changes.find((c) => c.path === INDEX_FILE).content });
+      try {
+        const kept = [];
+        for (const k of LOCAL_ONLY_KEYS) {
+          const v = await this.store.get(k);
+          if (v !== undefined) kept.push([k, v]);
+        }
+        await this.store.clear();
+        if (kept.length) await this.store.putMany(kept);
+        for (const c of changes) {
+          const m = c.path.match(/^[na]\/([^/]+)\.enc$/);
+          if (m) await this.store.put(c.path, { v: this.versionOf(m[1]), content: c.content });
+        }
+        await this.store.put('index', { content: changes.find((c) => c.path === INDEX_FILE).content });
+      } catch { /* only a slower cache */ }
     }
     return { vaultFile: next, recoveryCode };
+  }
+
+  attachmentBytes() {
+    return this.files().reduce((total, f) => total + (Number.isFinite(f.size) && f.size > 0 ? f.size : 0), 0);
   }
 
   // Reconnects (reloads the index) and uploads what is pending. Each note is saved as a normal save, detecting
@@ -737,7 +897,7 @@ export class Vault {
     return { synced, conflicts, merged };
   }
 
-  async saveOnline(id, text, meta) {
+  async saveOnline(id, text, meta, options = {}) {
     const mine = meta || { ...this.index.notes[id] };
     let conflict = null;
     let finalText = text;
@@ -763,6 +923,7 @@ export class Vault {
         const remote = this.index.notes[id];
         if (remote && this.base.has(id) && verOf(remote) !== this.base.get(id)) {
           const theirs = await this.repo.readText(notePath(id));
+          try { await this.checkFile(id, theirs); } catch { throw new Error('note_replaced'); }
           const plain = theirs ? await C.decryptText(this.dek, theirs, id) : '';
           if (plain !== text) {
             // First it tries to combine both changes; if they clash, the other version goes to a copy.
@@ -778,6 +939,7 @@ export class Vault {
         }
         return [{ path: notePath(id), content: await C.encryptText(this.dek, finalText, id) }, ...extra];
       },
+      options,
     );
     this.remember(id, finalText);
     const out = finalText !== text ? { merged: finalText } : {};
@@ -795,7 +957,7 @@ export class Vault {
     }
   }
 
-  async renameNote(id, newPath) {
+  async renameNote(id, newPath, options = {}) {
     const p = normalizePath(newPath);
     validName(p);
     this.ensureFree(p, id);
@@ -813,9 +975,10 @@ export class Vault {
     }
     await this.apply('Snowlog: rename note', (idx) => {
       if (!idx.notes[id]) throw new Error('missing');
+      this.ensureFreeIn(idx, p, id);
       idx.notes[id].path = p;
       this.addFolderChain(idx, parentPath(p));
-    });
+    }, undefined, options);
   }
 
   async deleteNote(id) {
@@ -849,6 +1012,14 @@ export class Vault {
       if (target !== n.path) this.ensureFree(target, n.id);
     }
     await this.apply('Snowlog: rename folder', (idx) => {
+      if (idx.folders.some((f) => f.toLowerCase() === to.toLowerCase() && f.toLowerCase() !== from.toLowerCase())) throw new Error('exists');
+      const targets = new Map();
+      for (const [id, n] of Object.entries(idx.notes)) {
+        const target = moved(n.path);
+        const key = target.toLowerCase();
+        if (targets.has(key) && targets.get(key) !== id) throw new Error('exists');
+        targets.set(key, id);
+      }
       idx.folders = idx.folders.map(moved);
       for (const n of Object.values(idx.notes)) n.path = moved(n.path);
       for (const f of Object.values(idx.files || {})) f.path = moved(f.path);
@@ -868,6 +1039,74 @@ export class Vault {
     await this.apply('Snowlog: drawing library', (idx) => { idx.hasLibrary = true; }, async () => [{ path: LIBRARY_FILE, content: await C.encryptText(this.dek, String(text), 'library') }]);
   }
 
+  // Drawings whose save had not completed when the app locked, one record per drawing id. Each keeps, encrypted
+  // with the vault key and only in this device's cache, the latest bytes plus the version they were drawn on and
+  // that version's bytes, so a retry after unlocking still detects and merges what another device saved meanwhile.
+  async pendingDrawings() {
+    const hit = this.store && await this.store.get(PENDING_DRAWING_KEY);
+    return hit?.records && typeof hit.records === 'object' ? { ...hit.records } : {};
+  }
+
+  // Strict: throws if it could not be stored (the caller still has the drawing open, or says it was lost).
+  async storePendingDrawing(id, bytes) {
+    if (!this.store) throw new Error('no_cache');
+    const base = this.fileBaseBytes.get(id);
+    const records = await this.pendingDrawings();
+    records[id] = {
+      v: this.fileBase.get(id) ?? null,
+      content: C.toB64(await C.encryptBytes(this.dek, bytes, `pending-drawing:${id}`)),
+      base: base ? C.toB64(await C.encryptBytes(this.dek, base, `pending-drawing-base:${id}`)) : null,
+    };
+    await this.store.putMany([[PENDING_DRAWING_KEY, { records }]]);
+  }
+
+  // [{ id, v, bytes, base }] for the records some key opens (the current one, or an earlier one after a rotation).
+  async loadPendingDrawings() {
+    const out = [];
+    for (const [id, rec] of Object.entries(await this.pendingDrawings())) {
+      if (typeof rec?.content !== 'string') continue;
+      const opened = await this.withAnyKey(async (key) => ({
+        bytes: await C.decryptBytes(key, C.fromB64(rec.content), `pending-drawing:${id}`),
+        base: rec.base ? await C.decryptBytes(key, C.fromB64(rec.base), `pending-drawing-base:${id}`) : null,
+      }));
+      if (opened) out.push({ id, v: rec.v ?? null, ...opened });
+    }
+    return out;
+  }
+
+  async clearPendingDrawing(id) {
+    if (!this.store) return;
+    const records = await this.pendingDrawings();
+    if (!Object.hasOwn(records, id)) return;
+    delete records[id];
+    if (Object.keys(records).length) await this.store.put(PENDING_DRAWING_KEY, { records });
+    else await this.store.delete(PENDING_DRAWING_KEY);
+  }
+
+  // Saves a pending drawing as the save that stalled would have: against the version it was drawn on, so a newer
+  // version saved elsewhere is merged (or kept as a copy), never overwritten. If that stalled save did land after
+  // the lock (the repository already holds exactly these bytes), there is nothing to save and the record goes.
+  // Returns saveFile's result, or { alreadySaved: true }.
+  async retryPendingDrawing(pending, { merge = null } = {}) {
+    const { id, v, bytes, base } = pending;
+    if (!this.index.files?.[id]) throw new Error('missing');
+    if (v !== this.versionOf(id)) {
+      this.fileCache.delete(id);
+      const now = await this.readFile(id);
+      if (sameBytes(now, bytes)) {
+        await this.clearPendingDrawing(id);
+        return { alreadySaved: true };
+      }
+    }
+    // Without a known version, any version there counts as changed elsewhere: kept as a copy, not overwritten.
+    this.fileBase.set(id, v ?? '');
+    if (base) this.fileBaseBytes.set(id, base);
+    else this.fileBaseBytes.delete(id);
+    const res = await this.saveFile(id, bytes, { merge });
+    await this.clearPendingDrawing(id);
+    return res;
+  }
+
   // --- Vault settings (encrypted inside the index, so they are shared between devices) ---
   getSettings() {
     return { ...(this.index.settings || {}) };
@@ -875,6 +1114,14 @@ export class Vault {
 
   async saveSettings(settings) {
     await this.apply('Snowlog: settings', (idx) => { idx.settings = { ...settings }; });
+  }
+
+  // A modal sends only fields changed by the user. Undefined removes a value that returned to its default.
+  // A key "a.b" patches one field of the object setting `a` (the assistants' access: ai.mode, ai.folders…).
+  async patchSettings(patch) {
+    await this.apply('Snowlog: settings', (idx) => {
+      idx.settings = patchSettingsObject(idx.settings, patch);
+    });
   }
 
   // --- Historial ---
@@ -998,6 +1245,7 @@ export class Vault {
       if (remote && base !== undefined && verOf(remote) !== base) {
         const theirs = await this.repo.readText(filePath(id));
         if (theirs) {
+          try { await this.checkFile(id, theirs); } catch { throw new Error('file_replaced'); }
           const plain = await C.decryptBytes(this.dek, C.fromB64(theirs.trim()), id);
           if (!sameBytes(plain, bytes)) {
             const baseBytes = this.fileBaseBytes.get(id);
@@ -1055,6 +1303,29 @@ export class Vault {
     for (const id of fids) this.fileCache.delete(id);
   }
 
+  // Renames one note and saves every rewritten backlink in the same repository commit. `updates` were worked out
+  // from the notes as this vault holds them now; if another device changed one of them before the commit (a 409
+  // and a reloaded index), saving that text would undo its change, so it stops with 'busy' and nothing is saved.
+  async moveNoteWithLinks(id, newPath, updates, options = {}) {
+    const p = normalizePath(newPath);
+    validName(p);
+    const now = new Date().toISOString();
+    const readAt = new Map(updates.map(({ id: noteId }) => [noteId, verOf(this.index.notes[noteId])]));
+    await this.apply('Snowlog: move note and update links', (idx) => {
+      if (!idx.notes[id]) throw new Error('missing');
+      for (const [noteId, ver] of readAt) if (verOf(idx.notes[noteId]) !== ver) throw new Error('busy');
+      this.ensureFreeIn(idx, p, id);
+      idx.notes[id].path = p;
+      this.addFolderChain(idx, parentPath(p));
+      for (const item of updates) {
+        if (idx.notes[item.id]) Object.assign(idx.notes[item.id], { updated: now, rev: C.randomId() });
+      }
+    }, async () => Promise.all(updates.map(async ({ id: noteId, text }) => ({
+      path: notePath(noteId), content: await C.encryptText(this.dek, text, noteId),
+    }))), options);
+    for (const item of updates) this.remember(item.id, item.text);
+  }
+
   // Stores an updated vault.json in the repository (after recovering with the code).
   async writeVaultFile(vaultFile, message = 'change passphrase') {
     const change = [{ path: VAULT_FILE, content: `${JSON.stringify(vaultFile, null, 2)}\n` }];
@@ -1062,8 +1333,10 @@ export class Vault {
       await this.commit(change, `Snowlog: ${message}`);
     } catch (e) {
       if (e.status !== 409) throw e;
-      await this.repo.fetchHead();
-      await this.commit(change, `Snowlog: ${message}`);
+      // Not committed again (the vault.json being written may be stale now), but the next attempt starts from the
+      // repository's latest commit instead of failing against the same old one for ever.
+      try { await this.repo.fetchHead(); } catch { /* the next attempt fetches it */ }
+      throw new Error('busy');
     }
   }
 }

@@ -4,7 +4,7 @@
 // It never stores anything from GitHub or the sign-in: offline notes come from the app's encrypted
 // cache (IndexedDB), not from here.
 
-const VERSION = 'snowlog-v27';
+const VERSION = 'snowlog-v28';
 const SHELL = [
   './',
   'index.html',
@@ -93,11 +93,10 @@ self.addEventListener('fetch', (ev) => {
   if (/\/snowlog-portable(-github)?\.html$/.test(url.pathname)) return;
   ev.respondWith((async () => {
     const cache = await caches.open(VERSION);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      const res = await Promise.race([
-        fetch(req),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
-      ]);
+      const res = await fetch(req, { signal: controller.signal });
       // Only the app's own page is kept as the offline shell: another page on the same host never replaces it.
       const scope = new URL(self.registration.scope).pathname;
       const isApp = url.pathname === scope || url.pathname === `${scope}index.html`;
@@ -107,6 +106,8 @@ self.addEventListener('fetch', (ev) => {
       const hit = await cache.match(req.mode === 'navigate' ? 'index.html' : req, { ignoreSearch: true });
       if (hit) return hit;
       throw e;
+    } finally {
+      clearTimeout(timer);
     }
   })());
 });
