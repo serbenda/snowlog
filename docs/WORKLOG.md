@@ -16,6 +16,31 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — P28 second review: the deviation from "bsketch main" on record, and the new states checked
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), second review round
+- **What:**
+  - The phase's title, Goal, In, the engine-header acceptance box and ROADMAP's P28 row are amended explicitly:
+    the engine is copied from bsketch `development` 00dba50, in **bsketch PR #58**; once #58 merges, the copied
+    files' headers get main's merge commit (identical engine files). Written as a deviation the review asked for:
+    the owner approved P28 as "bsketch main", and the deviation goes to the owner on the PR. STATE, RISKS R-008 and
+    CHANGELOG name #58 and the second round's fixes; the P28 Result has the second round and the new counts.
+  - **Interface check of the new states** (a scratch script on the e2e harness, Chrome; desktop 1280×800 and an
+    emulated phone 375×812, light and dark; the stored drawing simulated in the page, as the vault is encrypted):
+    the read-error panel and its notice with no editor, then a note opened in its place (pane hidden, no panel, no
+    active drawing row); the read-only opening past the limits and with an SVG picture, each notice on screen and
+    readable, status "Saved". No console errors or exceptions. Seen and left: "Save failed" in the status bar after
+    a failed read, as for a note that can't be read.
+- **Why:** the reviewers found the scope still said bsketch's main, which the owner approved, while the copy is
+  from bsketch's development; the owner must see that on the PR. The new states had not been looked at in a browser.
+- **Rejected:** silently rewording the approved plan (an approval is quoted as given; the change is a deviation);
+  changing the read-failure status text only for drawings (notes say the same; one change for both, if any).
+- **Files:** `docs/phases/P28-sketch-engine-update.md`, `docs/ROADMAP.md`, `docs/STATE.md`, `docs/RISKS.md`,
+  `CHANGELOG.md`, `docs/WORKLOG.md`.
+- **Commits:** `docs: P28 second review, the deviation to bsketch development (PR #58) and the new states checked`
+- **Tested:** `npm test` 319/319, e2e 28/28, Semgrep `p/default` 0 findings (214 rules, 61 files), `test-guard.sh`,
+  `test-check-records.sh`, `test-githooks.sh` and `check-records.sh` pass.
+- **Pending:** after bsketch #58 merges, copy main's merge commit into Snowlog.
+
 ## 2026-12-10 — P28 second review: an unread drawing lets go, rebaseFile survives reads, frame texts and picture types
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), second review round
 - **What:**

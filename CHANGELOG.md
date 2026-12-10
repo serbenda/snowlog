@@ -47,9 +47,10 @@ and versions follow [SemVer](https://semver.org/).
   done, with a notice; a save past it fails and keeps the change; a `.sketch` or `.excalidraw` file past it is not
   attached; a drawing already past it (from another app or an old backup) opens read-only, so saving can't cut it;
   and if the changes from another device would take a drawing past it, your version is kept and the other one is
-  saved as a copy beside it.
+  saved as a copy beside it. A drawing with a picture that isn't a PNG, JPEG, GIF or WebP (an SVG, say) or is
+  damaged says so, and is refused on import or opens read-only in the same way.
 - A drawing that can't be read (offline, damaged) shows an error instead of an empty drawing whose first stroke would
-  have been saved over it.
+  have been saved over it; opening a note or anything else afterwards shows it in place of the error.
 - **Renewing a recovery code now revokes the old one for later content:** solo and shared vaults rotate the data key
   and re-encrypt everything (after uploading what is being written); shared vaults remove the old recovery identity
   in that same commit. The passphrase-change text says an old copy in Git history still opens with the old

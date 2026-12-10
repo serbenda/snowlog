@@ -9,7 +9,7 @@ Last updated: 2026-12-10
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
 - **Phase in progress:** none. Last closed: [P28](phases/P28-sketch-engine-update.md), the drawing engine updated
-  to bsketch 00dba50 (its `development`: main 1fb29a3 plus the decode-ceiling fix, pending bsketch's PR); before
+  to bsketch 00dba50 (its `development`: main 1fb29a3 plus the decode-ceiling fix, in bsketch PR #58); before
   it [P27](phases/P27-audit-fixes.md), merged in #45. S4 done (P08–P12); S5: P13, P14 (shared vaults, ADR 0012) and P16 done, P15
   blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
@@ -23,10 +23,10 @@ Last updated: 2026-12-10
   three executables and both portable files with signed provenance.
 - **P27 done** (2026-12-08) and merged in #45: recovery renewal rotates the key, durable offline work and drawings,
   writes authorized and checked at commit time, honest key and assistant texts, bounded memory.
-- **P28 done** (2026-12-10): the drawing engine from bsketch 00dba50, its development pending bsketch's PR (the
+- **P28 done** (2026-12-10): the drawing engine from bsketch 00dba50, its development, in bsketch PR #58 (the
   presentation pen, bsketch's P30 audit fixes, the decode ceiling); a drawing past the format's limits is a failed
   save, a kept conflict copy, a refused import or opened read-only (`public/js/drawing.js`). On `development`, for
-  the next PR to `main`; once bsketch's PR is merged, copy main's merge commit.
+  the next PR to `main`; once bsketch #58 merges, copy main's merge commit (identical engine files).
 - **Owner item:** add `if: github.ref == 'refs/heads/main'` to the deploy job in
   `.github/workflows/pages.yml`, then restrict the `github-pages` environment to `main`.
 
