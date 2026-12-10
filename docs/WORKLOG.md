@@ -16,6 +16,17 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — P28: the owner approved the copy from bsketch development
+- **Phase / issue:** P28 · PR #46
+- **What:** P28's *Owner approvals* and its deviation note record that the owner approved copying the engine from
+  bsketch `development` 00dba50 (bsketch PR #58) instead of `main`.
+- **Why:** The deviation went to the owner for approval, and the phase must show the approval came from the owner.
+- **Rejected:** Waiting for bsketch #58 to merge before opening PR #46 (the owner approved going ahead).
+- **Files:** docs/phases/P28-sketch-engine-update.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh`.
+- **Pending:** after bsketch #58 merges, the copied engine files' headers name main's merge commit.
+
 ## 2026-12-10 — P28 second review: the deviation from "bsketch main" on record, and the new states checked
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), second review round
 - **What:**

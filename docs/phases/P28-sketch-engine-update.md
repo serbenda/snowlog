@@ -4,13 +4,13 @@
 - **Status:** ✅ done
 - **Issue:** —
 - **Dates:** 2026-12-10 → 2026-12-10
-- **Owner approvals:** 2026-12-10 "Sí, empieza" (the plan below, approved as "bsketch main"; see the deviation)
+- **Owner approvals:** 2026-12-10 "Sí, empieza" (the plan below, approved as "bsketch main"; see the deviation); 2026-12-10 "Sí, apruebo" (the deviation: the engine copied from bsketch development 00dba50, PR #58)
 
 > **Deviation from the approved plan (asked for by the review).** The owner approved P28 as an update to bsketch's
 > `main` (1fb29a3). The security review then asked for a fix in bsketch itself (M1, the decode ceiling), so the
 > engine in this phase is copied from bsketch's `development`, **00dba50**, which is in **bsketch PR #58** (main plus
 > that fix). Once #58 merges, the copied files' header lines get main's merge commit (`node scripts/update-sketch.mjs`
-> from it); the engine files will be identical. The deviation is recorded here and goes to the owner on the PR.
+> from it); the engine files will be identical. The deviation is recorded here; the owner approved it in chat on 2026-12-10 ("Sí, apruebo").
 
 ## Goal
 Snowlog's copy of the bsketch drawing engine moves from commit 0990462 to bsketch's current `main` (as amended:
