@@ -16,6 +16,19 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — The drawing engine's copy names bsketch's main merge commit
+- **Phase / issue:** P28 follow-up (after bsketch PR #58 and Snowlog PR #46 merged)
+- **What:** `scripts/update-sketch.mjs` run against bsketch main 76bb516: only the header lines of the seven copied
+  files change (00dba50 → 76bb516). STATE, RISKS R-008 and ROADMAP say the copy is from main and that #46 merged.
+- **Why:** P28's deviation said that once bsketch #58 merged, the copy would name main's merge commit, so the
+  engine Snowlog runs can be traced to bsketch's main.
+- **Rejected:** Leaving 00dba50 in the headers (same code, but it points at a development commit).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, docs/STATE.md, docs/RISKS.md, docs/ROADMAP.md,
+  docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `git diff 00dba50 76bb516 -- js css` in bsketch is empty; `npm test`; `scripts/check-records.sh`.
+- **Pending:** —
+
 ## 2026-12-10 — P28: the owner approved the copy from bsketch development
 - **Phase / issue:** P28 · PR #46
 - **What:** P28's *Owner approvals* and its deviation note record that the owner approved copying the engine from
