@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — The drawing engine copied from bsketch 1fb29a3 (main)
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** `node scripts/update-sketch.mjs` from a clean worktree of bsketch's `origin/main` (1fb29a3, removed
+  afterwards): `public/js/sketch-{editor,render,scene}.js` change (the presentation pen, the format's limits,
+  picture header checks, the bounded undo history in the editor, `forgetPictures`), the other copies only change
+  their header's commit. The service worker's cache goes to `snowlog-v29` so browsers fetch the new engine.
+- **Why:** Snowlog's copy (0990462) lacked the presentation pen and bsketch's P30 audit fixes, which protect against
+  hostile drawings in shared vaults.
+- **Rejected:** Copying from the local sketch checkout (it may be on another branch with work in progress); adding
+  files to the script's list (the new engine imports only stroke, scene, render, textdiagram and templates, and the
+  undo history was folded back into `editor.js`).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, public/sw.js, docs/WORKLOG.md
+- **Tested:** `npm test` 304/304 with the new engine before Snowlog's changes; the imports of the copied files
+  checked against the script's list; both portable builds bundle it. The desktop app loads `public/` as is (no file
+  list of its own).
+- **Pending:** Snowlog's side of the new contract (`over_limits`, merges past the limits), in the next commit.
+
 ## 2026-12-10 — Plan P28: the drawing engine updated to bsketch's main
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
 - **What:** the phase file for P28 (goal, scope, acceptance criteria, plan, security impact), its ROADMAP and phases
