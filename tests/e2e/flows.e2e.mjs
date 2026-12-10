@@ -848,3 +848,53 @@ test('shared vault: share, a colleague asks to join, a member lets them in after
   await a.close();
   await b.close();
 });
+
+test('a drawing change past the format\'s limits is not done, with a notice, and the drawing is kept; such an import is refused', { skip, timeout: 180000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.press('N', { ctrl: true });
+  await page.waitFor('document.activeElement?.id === "title"');
+  await page.eval('document.getElementById("title").value = ""');
+  await page.type('Floor plan\n');
+  await page.waitFor('document.activeElement?.id === "editor"');
+  await page.press('P', { ctrl: true });
+  await page.type('new drawing into');
+  await page.press('Enter');
+  await page.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")');
+  await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  // Elements copied in the editor, pasted: one box fits; 20,000 more would pass what a drawing can hold.
+  const paste = (n) => page.eval(`(() => {
+    const elements = Array.from({ length: ${n} }, (_, i) => ({ id: 'p' + i, type: 'rectangle', x: (i % 100) * 20, y: Math.floor(i / 100) * 20, w: 10, h: 10, seed: 1 }));
+    const dt = new DataTransfer();
+    dt.setData('text/plain', JSON.stringify({ type: 'bsketch-clipboard', version: 1, elements }));
+    document.querySelector('#drawing .sk-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  await paste(1);
+  await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  await paste(20000);
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /go past what a drawing can hold/.test(n.textContent))', 30000);
+  assert.equal(await page.eval('document.getElementById("st-sync").textContent'), 'Saved', 'nothing to save: the change was not done');
+  // The drawing kept its box: the note shows it.
+  await page.click('.tree-row', 'Floor plan');
+  await page.waitFor('document.getElementById("drawing").hidden && !document.getElementById("note").hidden');
+  await page.press('E', { ctrl: true });
+  await page.waitFor('!!document.querySelector("#reading .embed-sketch svg")', 30000);
+  // A .sketch file past the limits is not attached cut: it is refused with a notice.
+  await page.press('E', { ctrl: true });
+  const drawings = await page.eval('Object.keys(document.querySelectorAll(".tree-row")).length');
+  await page.eval(`(() => {
+    const elements = Array.from({ length: 20001 }, (_, i) => ({ id: 'q' + i, type: 'rectangle', x: i, y: 0, w: 10, h: 10, seed: 1 }));
+    const dt = new DataTransfer();
+    dt.items.add(new File([JSON.stringify({ type: 'sketch', version: 1, elements })], 'huge.sketch', { type: '' }));
+    const input = document.getElementById('attach-input');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await page.waitFor('[...document.querySelectorAll(".notice.error")].some((n) => /huge\\.sketch.+could not be attached: It goes past what a drawing can hold/.test(n.textContent))', 30000);
+  assert.equal(await page.eval('Object.keys(document.querySelectorAll(".tree-row")).length'), drawings, 'nothing was added');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});

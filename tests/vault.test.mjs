@@ -486,6 +486,32 @@ test('drawings: changes from two devices to different elements are combined', as
   for (const [p, c] of fake.files()) assert.ok(!c.includes('combine') && !c.includes('rectangle'), p);
 });
 
+test('drawings: a merge whose union would pass the format\'s limits keeps mine and the other version as a copy', async () => {
+  const { parseScene, emptyScene, overLimits, MAX_ELEMENTS } = await import('../public/js/sketch-scene.js');
+  const { drawingBytes, mergeDrawing } = await import('../public/js/drawing.js');
+  const dec = (b) => parseScene(new TextDecoder().decode(b));
+  const boxes = (prefix, n) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, type: 'rectangle', x: i, y: 0, w: 10, h: 10, seed: 1 }));
+  // Each version fits; together they would hold MAX_ELEMENTS + 3 elements.
+  const half = MAX_ELEMENTS / 2 + 1;
+  const base = { ...emptyScene(), elements: boxes('b', 1) };
+  const { id } = await vault.addFile('Drawings', 'limits.sketch', drawingBytes(base));
+  const other = new Vault(newRepo(), vault.dek);
+  await other.loadIndex();
+  await other.readFile(id);
+  const mine = drawingBytes({ ...base, elements: [...base.elements, ...boxes('m', half)] });
+  const theirs = drawingBytes({ ...base, elements: [...base.elements, ...boxes('t', half)] });
+  await vault.saveFile(id, theirs, { merge: mergeDrawing });
+  const res = await other.saveFile(id, mine, { merge: mergeDrawing });
+  assert.equal(res.merged, undefined, 'mine is saved as it is: nothing combined past the limits');
+  assert.ok(res.conflict, 'the other version is kept apart');
+  const check = new Vault(newRepo(), vault.dek);
+  await check.loadIndex();
+  const saved = dec(await check.readFile(id));
+  assert.equal(overLimits(saved), null);
+  assert.deepEqual(saved.elements.map((e) => e.id), dec(mine).elements.map((e) => e.id));
+  assert.deepEqual(dec(await check.readFile(res.conflict.id)).elements.map((e) => e.id), dec(theirs).elements.map((e) => e.id));
+});
+
 test('changes on two devices in the same millisecond are still noticed (version = date + rev)', async () => {
   // Every save gets the same date: before `rev`, the second device couldn't tell the note had changed and
   // overwrote it.

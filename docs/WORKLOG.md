@@ -16,6 +16,35 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — Drawings past the format's limits: a failed save, a kept conflict, a refused import
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** Snowlog's side of the new engine's contract. A new module, `public/js/drawing.js`, holds the drawing
+  bytes (`drawingBytes`, `readDrawing`), the merge (`mergeDrawing`, moved from `app.js`) and the import
+  (`importDrawing`); `app.js` no longer calls the engine's `serializeScene` or `mergeScenes` itself.
+  - A save whose drawing passes the limits (`serializeScene` throws `over_limits`) is a failed save: the first
+    serialization (run from a timer) is caught, says "The drawing could not be saved: It goes past what a drawing
+    can hold…", writes nothing and keeps `D.dirty`; the one in the save chain lands in the chain's catch, which
+    does the same. Locking and closing keep what they can and go on, without an uncaught error.
+  - A merge whose union would pass a limit (`mergeScenes` → `limit`) saves my bytes untouched, with `conflict`, so
+    the vault keeps the other version as a copy; the notice says so. When the merge is folded into the open drawing
+    (drawn on while saving) and that would pass a limit, the editor keeps its drawing and the merged version is
+    stored as a copy beside it, so the next save drops nothing.
+  - A `.sketch` or `.excalidraw` file past the limits is refused with a notice ("could not be attached: It goes past
+    what a drawing can hold…") instead of attached cut (opening a file cuts it to the limits).
+  - Two new strings in all seven languages; `drawing.js` in the service worker's list.
+- **Why:** The new engine throws for a drawing past the limits and refuses to merge past them; uncaught, a save
+  from a timer would have thrown, and a merge folded into the editor would have dropped the other device's changes.
+- **Rejected:** Catching `over_limits` at each call in `app.js` with no module (the merge and import couldn't be
+  unit-tested outside the browser); serializing mine again in a merge past the limits (its bytes are already
+  what would be written); cutting an import to the limits silently, as before.
+- **Files:** public/js/drawing.js, public/js/app.js, public/js/i18n-*.js, public/sw.js, tests/drawing.test.mjs,
+  tests/vault.test.mjs, tests/app-robustness.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md
+- **Tested:** `npm test` 311/311 (new: a save, a merge and an import over the limits in `drawing.test.mjs`, a merge
+  over the limits through the vault, the wiring in `app.js`); e2e 27/27 in Google Chrome (new: 20,000 elements
+  pasted on a drawing show the notice and the drawing keeps its box; a `.sketch` file past the limits is refused);
+  Semgrep `p/default` 0 findings; both portable builds.
+- **Pending:** closing the phase.
+
 ## 2026-12-10 — The drawing engine copied from bsketch 1fb29a3 (main)
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
 - **What:** `node scripts/update-sketch.mjs` from a clean worktree of bsketch's `origin/main` (1fb29a3, removed

@@ -21,6 +21,7 @@ const SHELL = [
   'js/capture.js',
   'js/config.js',
   'js/crypto.js',
+  'js/drawing.js',
   'js/editor.js',
   'js/examples.js',
   'js/github.js',
