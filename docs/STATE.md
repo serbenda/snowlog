@@ -3,12 +3,13 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-10
 
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none. Last closed: [P27](phases/P27-audit-fixes.md), the 18 findings of the 2026-12-07
+- **Phase in progress:** [P28](phases/P28-sketch-engine-update.md), the drawing engine updated to bsketch's main
+  (approved 2026-12-10). Last closed: [P27](phases/P27-audit-fixes.md), the 18 findings of the 2026-12-07
   security and robustness audit. S4 done (P08–P12); S5: P13, P14 (shared vaults, ADR 0012) and P16 done, P15
   blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI

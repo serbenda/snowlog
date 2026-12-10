@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — Plan P28: the drawing engine updated to bsketch's main
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** the phase file for P28 (goal, scope, acceptance criteria, plan, security impact), its ROADMAP and phases
+  list rows (⏳) and STATE's phase in progress.
+- **Why:** Snowlog's engine copy (bsketch 0990462) lacks the presentation pen and bsketch's P30 audit fixes, and the
+  owner approved the update plan on 2026-12-10.
+- **Rejected:** Putting the phase in S4 or S5 (it is maintenance and security fixes, like P27, so it sits in S3).
+- **Files:** docs/phases/P28-sketch-engine-update.md, docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md,
+  docs/WORKLOG.md
+- **Tested:** documentation only; `test-check-records.sh` passes.
+- **Pending:** the engine copy, Snowlog's side of the new contract, tests, and closing the phase.
+
 ## 2026-12-08 — Close P27
 - **Phase / issue:** [P27](phases/P27-audit-fixes.md)
 - **What:** P27's Result and acceptance criteria, STATE (P27 done, next the PR), ROADMAP and the phases list ✅,
