@@ -357,6 +357,7 @@ button { cursor: pointer; }
 .view-content { flex: 1; overflow: auto; position: relative; }
 .view-content:has(> .drawing:not([hidden])) { overflow: hidden; }
 .drawing { position: absolute; inset: 0; }
+.drawing-error { color: var(--danger); margin: 24px; }
 /* The drawing editor with Snowlog's colors */
 .drawing .sk-editor {
   --sk-ui: var(--bg-elevated);

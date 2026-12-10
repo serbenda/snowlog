@@ -486,6 +486,79 @@ test('drawings: changes from two devices to different elements are combined', as
   for (const [p, c] of fake.files()) assert.ok(!c.includes('combine') && !c.includes('rectangle'), p);
 });
 
+test('drawings: a merge whose union would pass the format\'s limits keeps mine and the other version as a copy', async () => {
+  const { parseScene, emptyScene, overLimits, MAX_ELEMENTS } = await import('../public/js/sketch-scene.js');
+  const { drawingBytes, mergeDrawing } = await import('../public/js/drawing.js');
+  const dec = (b) => parseScene(new TextDecoder().decode(b));
+  const boxes = (prefix, n) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, type: 'rectangle', x: i, y: 0, w: 10, h: 10, seed: 1 }));
+  // Each version fits; together they would hold MAX_ELEMENTS + 3 elements.
+  const half = MAX_ELEMENTS / 2 + 1;
+  const base = { ...emptyScene(), elements: boxes('b', 1) };
+  const { id } = await vault.addFile('Drawings', 'limits.sketch', drawingBytes(base));
+  const other = new Vault(newRepo(), vault.dek);
+  await other.loadIndex();
+  await other.readFile(id);
+  const mine = drawingBytes({ ...base, elements: [...base.elements, ...boxes('m', half)] });
+  const theirs = drawingBytes({ ...base, elements: [...base.elements, ...boxes('t', half)] });
+  await vault.saveFile(id, theirs, { merge: mergeDrawing });
+  const res = await other.saveFile(id, mine, { merge: mergeDrawing });
+  assert.equal(res.merged, undefined, 'mine is saved as it is: nothing combined past the limits');
+  assert.ok(res.conflict, 'the other version is kept apart');
+  assert.equal(res.conflict.limit, 'elements', 'and the result says why');
+  const check = new Vault(newRepo(), vault.dek);
+  await check.loadIndex();
+  const saved = dec(await check.readFile(id));
+  assert.equal(overLimits(saved), null);
+  assert.deepEqual(saved.elements.map((e) => e.id), dec(mine).elements.map((e) => e.id));
+  assert.deepEqual(dec(await check.readFile(res.conflict.id)).elements.map((e) => e.id), dec(theirs).elements.map((e) => e.id));
+  // A later conflict of the same element changed on both sides carries no limit.
+  const small = { ...emptyScene(), elements: boxes('s', 1) };
+  const a = new Vault(newRepo(), vault.dek);
+  await a.loadIndex();
+  const { id: id2 } = await a.addFile('Drawings', 'small.sketch', drawingBytes(small));
+  const b = new Vault(newRepo(), vault.dek);
+  await b.loadIndex();
+  await b.readFile(id2);
+  await a.saveFile(id2, drawingBytes({ ...small, elements: [{ ...small.elements[0], x: 50 }] }), { merge: mergeDrawing });
+  const res2 = await b.saveFile(id2, drawingBytes({ ...small, elements: [{ ...small.elements[0], x: 70 }] }), { merge: mergeDrawing });
+  assert.ok(res2.conflict);
+  assert.equal(res2.conflict.limit, undefined);
+});
+
+test('drawings: after rebaseFile, the next save keeps the stored version as a copy instead of writing over it', async () => {
+  const enc = (s) => new TextEncoder().encode(s);
+  const { id } = await vault.addFile('Drawings', 'rebase.sketch', enc('v1'));
+  await vault.saveFile(id, enc('v2 with their changes'));
+  vault.rebaseFile(id, enc('v1'));
+  const res = await vault.saveFile(id, enc('v3 mine'));
+  assert.ok(res.conflict, 'the stored version is kept apart');
+  const check = new Vault(newRepo(), vault.dek);
+  await check.loadIndex();
+  assert.equal(new TextDecoder().decode(await check.readFile(id)), 'v3 mine');
+  assert.equal(new TextDecoder().decode(await check.readFile(res.conflict.id)), 'v2 with their changes');
+  // Only the next save: the one after writes as usual.
+  assert.deepEqual(await vault.saveFile(id, enc('v4')), {});
+});
+
+test('drawings: a read or an index reload after rebaseFile does not undo it (the next save still keeps a copy)', async () => {
+  const enc = (s) => new TextEncoder().encode(s);
+  const { id } = await vault.addFile('Drawings', 'rebase-read.sketch', enc('v1'));
+  await vault.saveFile(id, enc('v2 with their changes'));
+  vault.rebaseFile(id, enc('v1'));
+  // The search indexer, an embed, a backup or a 409 retry read the drawing and reload the index meanwhile.
+  await vault.loadIndex();
+  vault.fileCache.delete(id);
+  assert.equal(new TextDecoder().decode(await vault.readFile(id)), 'v2 with their changes');
+  await vault.loadIndex();
+  const res = await vault.saveFile(id, enc('v3 mine'));
+  assert.ok(res.conflict, 'the stored version is still kept apart');
+  const check = new Vault(newRepo(), vault.dek);
+  await check.loadIndex();
+  assert.equal(new TextDecoder().decode(await check.readFile(id)), 'v3 mine');
+  assert.equal(new TextDecoder().decode(await check.readFile(res.conflict.id)), 'v2 with their changes');
+  assert.equal(vault.fileRebase.has(id), false, 'cleared once written');
+});
+
 test('changes on two devices in the same millisecond are still noticed (version = date + rev)', async () => {
   // Every save gets the same date: before `rev`, the second device couldn't tell the note had changed and
   // overwrote it.

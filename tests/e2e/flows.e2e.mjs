@@ -848,3 +848,99 @@ test('shared vault: share, a colleague asks to join, a member lets them in after
   await a.close();
   await b.close();
 });
+
+test('a drawing change past the format\'s limits is not done, with a notice, and the drawing is kept; such an import is refused', { skip, timeout: 180000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.press('N', { ctrl: true });
+  await page.waitFor('document.activeElement?.id === "title"');
+  await page.eval('document.getElementById("title").value = ""');
+  await page.type('Floor plan\n');
+  await page.waitFor('document.activeElement?.id === "editor"');
+  await page.press('P', { ctrl: true });
+  await page.type('new drawing into');
+  await page.press('Enter');
+  await page.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")');
+  await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  // Elements copied in the editor, pasted: three texts fit; 20,000 boxes more would pass what a drawing can hold.
+  const paste = (elements) => page.eval(`(() => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', JSON.stringify({ type: 'bsketch-clipboard', version: 1, elements: ${elements} }));
+    document.querySelector('#drawing .sk-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  await paste(`['one', 'two', 'three'].map((text, i) => ({ id: 't' + i, type: 'text', x: 0, y: i * 40, w: 60, h: 30, seed: 1, text }))`);
+  await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  await paste(`Array.from({ length: 20000 }, (_, i) => ({ id: 'p' + i, type: 'rectangle', x: (i % 100) * 20, y: Math.floor(i / 100) * 20, w: 10, h: 10, seed: 1 }))`);
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /go past what a drawing can hold/.test(n.textContent))', 30000);
+  assert.equal(await page.eval('document.getElementById("st-sync").textContent'), 'Saved', 'nothing to save: the change was not done');
+  // The drawing kept exactly its three elements: the note shows them (each text is one <text>, and nothing else is).
+  await page.click('.tree-row', 'Floor plan');
+  await page.waitFor('document.getElementById("drawing").hidden && !document.getElementById("note").hidden');
+  await page.press('E', { ctrl: true });
+  await page.waitFor('!!document.querySelector("#reading .embed-sketch svg")', 30000);
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("#reading .embed-sketch svg text")].map((t) => t.textContent)'), ['one', 'two', 'three']);
+  assert.equal(await page.eval('document.querySelectorAll("#reading .embed-sketch svg path").length'), 0, 'no box was kept');
+  // A .sketch file past the limits is not attached cut: it is refused with a notice.
+  await page.press('E', { ctrl: true });
+  const drawings = await page.eval('Object.keys(document.querySelectorAll(".tree-row")).length');
+  await page.eval(`(() => {
+    const elements = Array.from({ length: 20001 }, (_, i) => ({ id: 'q' + i, type: 'rectangle', x: i, y: 0, w: 10, h: 10, seed: 1 }));
+    const dt = new DataTransfer();
+    dt.items.add(new File([JSON.stringify({ type: 'sketch', version: 1, elements })], 'huge.sketch', { type: '' }));
+    const input = document.getElementById('attach-input');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await page.waitFor('[...document.querySelectorAll(".notice.error")].some((n) => /huge\\.sketch.+could not be attached: It goes past what a drawing can hold/.test(n.textContent))', 30000);
+  assert.equal(await page.eval('Object.keys(document.querySelectorAll(".tree-row")).length'), drawings, 'nothing was added');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
+test('a drawing that cannot be read shows an error and no editor; opening a note afterwards shows the note', { skip, timeout: 180000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const a = await browser.newPage({ intercept: fake.fetch });
+  await newVault(a);
+  await a.press('N', { ctrl: true });
+  await a.waitFor('document.activeElement?.id === "title"');
+  await a.eval('document.getElementById("title").value = ""');
+  await a.type('Plans\n');
+  await a.fill('#editor', 'the plans note');
+  await a.press('S', { ctrl: true });
+  await a.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  const before = new Set(fake.files().keys());
+  await a.press('P', { ctrl: true });
+  await a.type('new drawing into');
+  await a.press('Enter');
+  await a.waitFor('!!document.querySelector("#drawing .sk-editor")');
+  await a.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  await a.close();
+  // The drawing's encrypted file is replaced in the repository (damaged, or swapped by someone else).
+  const drawingFile = [...fake.files().keys()].find((p) => /^a\/.+\.enc$/.test(p) && !before.has(p));
+  assert.ok(drawingFile, 'the drawing is in the repository');
+  fake.externalWrite(drawingFile, fake.files().get(drawingFile).replace(/^.{8}/, 'AAAAAAAA'));
+
+  // Another device opens it: an error in the drawing's place, and no editor that could save over it.
+  const b = await browser.newPage({ intercept: fake.fetch });
+  await b.goto(base);
+  await b.fill('#pat', 'github_pat_test');
+  await b.click('button', 'Continue');
+  await unlock(b);
+  await b.click('.tree-row.is-folder:not(.open)'); // the drawings folder, closed on a device that just signed in
+  await b.click('.tree-row.is-file');
+  await b.waitFor('!!document.querySelector("#drawing .drawing-error")', 30000);
+  assert.equal(await b.eval('document.getElementById("drawing").hidden'), false);
+  assert.equal(await b.eval('!!document.querySelector("#drawing .sk-editor")'), false, 'no editor');
+  assert.equal(await b.eval('!!document.querySelector(".tree-row.is-file.active")'), true);
+  // Opening a note shows the note: the error panel and the drawing's active row are gone.
+  await b.click('.tree-row.is-note', 'Plans');
+  await b.waitFor('!document.getElementById("note").hidden && document.getElementById("editor").value.includes("the plans note")');
+  assert.equal(await b.eval('document.getElementById("drawing").hidden'), true, 'the drawing pane is hidden');
+  assert.equal(await b.eval('!!document.querySelector("#drawing .drawing-error")'), false, 'the error panel is gone');
+  assert.equal(await b.eval('!!document.querySelector(".tree-row.is-file.active")'), false, 'the drawing is not the active row');
+  assert.deepEqual(realErrors(b).filter((e) => !/file_replaced|could not be opened/.test(e)), []);
+  await b.close();
+});

@@ -111,6 +111,8 @@ export class LocalVault {
     this.index = { v: 1, notes: {}, folders: [], files: {} };
     this.cache = new Map();
     this.fileCache = new Map();
+    // Drawings whose next save compares the file with another base than the one read (rebaseFile).
+    this.fileRebase = new Map();
     // Text as it was read or saved here: the base for combining changes made outside.
     this.baseText = new Map();
   }
@@ -410,14 +412,14 @@ export class LocalVault {
 
   // Saves a new version of a drawing. If the file changed outside since it was read,
   // `merge(base, mine, outside)` can combine both versions ({ bytes, conflict }); if it cannot,
-  // or they clash, the outside one is saved as a copy beside it. Returns { merged?, conflict? }.
+  // or they clash, the outside one is saved as a copy beside it. Returns { merged?, conflict?: { id, path, limit? } }.
   async saveFile(id, bytes, { merge = null } = {}) {
     const meta = this.index.files[id];
     if (!meta) throw new Error('missing');
     this.checkAttachment(meta.path, bytes);
     let conflict = null;
     let out = bytes;
-    const before = this.fileCache.get(id);
+    const before = this.fileRebase.get(id) ?? this.fileCache.get(id);
     let disk = null;
     try {
       const dir = await getDir(this.root, parentPath(meta.path));
@@ -437,14 +439,23 @@ export class LocalVault {
         const name = baseName(meta.path);
         const ext = extOf(name);
         conflict = await this.addFile(parentPath(meta.path), `${conflictName(name.slice(0, -(ext.length + 1)))}.${ext}`, disk);
+        // The merge kept mine because the union would pass the format's limits.
+        if (joined?.limit) conflict = { ...conflict, limit: joined.limit };
       }
     }
     await writeFile(this.root, meta.path, out);
     meta.size = out.length;
     meta.updated = iso();
     this.fileCache.set(id, out);
+    this.fileRebase.delete(id);
     const res = out !== bytes ? { merged: out } : {};
     return conflict ? { ...res, conflict } : res;
+  }
+
+  // The next save of this drawing treats the file as changed outside since `base` (as Vault.rebaseFile): merged
+  // with what is saved from `base`, or kept as a copy, never overwritten.
+  rebaseFile(id, base) {
+    this.fileRebase.set(id, base);
   }
 
   async deleteFile(id) {

@@ -1,10 +1,10 @@
-// Copied from serbenda/bsketch (js/render.js, commit 0990462) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/render.js, commit 00dba50) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // Paints a scene on a <canvas> or turns it into SVG (text to download, or DOM nodes to embed). The
 // drawing's texts never go in as HTML: they are escaped or set with textContent.
 
-import { plainText, routeElbows, hachureCap, drawOps, sceneBounds, textLayout, setTextMeasurer, aabb, bounds, center, fontOf, isImageData, frameOwners, FONT, FONT_NAME, FRAME_TITLE, FRAME_COLOR, FRAME_FONT } from './sketch-scene.js';
+import { plainText, routeElbows, hachureCap, drawOps, sceneBounds, textLayout, setTextMeasurer, aabb, bounds, center, fontOf, isImageData, imageSize, imageFits, MAX_IMAGE_SIDE, frameOwners, FONT, FONT_NAME, FRAME_TITLE, FRAME_COLOR, FRAME_FONT } from './sketch-scene.js';
 import { toSvgD, tracePath } from './sketch-stroke.js';
 
 // Measures texts with a canvas (the handwriting font is narrower than the no-DOM estimate).
@@ -31,29 +31,127 @@ export function fontReady(doc) {
 
 // Pictures, decoded once per data: URL. Painting needs them decoded: until then a picture is a grey box, and
 // onImageReady() tells the painter (the editor) to paint again.
-const pictures = new Map();
+// What is decoded is bounded. The decoded pictures, and those being decoded, are kept up to PICTURE_CACHE_PIXELS
+// (and 300 of them), the least recently painted going first; one painted in the last few seconds stays even past
+// it (on screen it would be decoded again at once, over and over). Past that, PICTURE_CEILING (twice the budget) is
+// a hard limit on starting a decode: a picture that would pass it is not decoded yet (a grey box) and is tried again
+// every half second, as the pictures not painted lately go. A picture over 50 megapixels (`imageFits`; only one
+// already in a file: the editor refuses new ones) is decoded only when no other such decode is under way and the
+// total is within the ceiling, so it may pass the ceiling by its own size, one at a time. A picture whose header
+// gives no size, or a size no decode may take (`decodable`: more pixels than PICTURE_CEILING, or a side over
+// MAX_IMAGE_SIDE), is never decoded, on screen or in an export: it stays a grey box. (A small file can claim a huge
+// size: a very compressible PNG of 30000 × 30000 would need some 3.6 GB decoded and crash the tab.) An editor that
+// is destroyed forgets its pictures (forgetPictures). Exports don't use this cache: they decode one picture at a
+// time and let it go once painted.
+export const PICTURE_CACHE_PIXELS = 2 ** 27; // about 134 million pixels, some 512 MB decoded
+export const PICTURE_CEILING = 2 * PICTURE_CACHE_PIXELS;
+// Whether a picture of this size may ever be decoded (a picture over 50 megapixels already in a file may, up to the
+// ceiling).
+export const decodable = (size) => !!size && size.w <= MAX_IMAGE_SIDE && size.h <= MAX_IMAGE_SIDE && size.w * size.h <= PICTURE_CEILING;
+const PICTURE_CACHE_COUNT = 300;
+const RECENT_MS = 5000;
+const RETRY_MS = 500;
+const pictures = new Map(); // data → { img, ready, failed, done, px, used }; in order of last use
+let cachedPixels = 0;
+let bigDecode = null; // the decode of a picture over 50 megapixels under way (a promise that never rejects), if any
+let retry = null;
+const notYet = Object.freeze({ img: null, ready: false, failed: false }); // waiting for room: a grey box for now
 const waiting = new Set();
 export function onImageReady(fn) {
   waiting.add(fn);
   return () => waiting.delete(fn);
 }
+const tell = () => { for (const fn of waiting) fn(); };
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+function drop(data) {
+  const p = pictures.get(data);
+  if (!p) return;
+  pictures.delete(data);
+  cachedPixels -= p.px;
+}
+// Lets the least recently painted pictures go (not those painted in the last few seconds) until `px` more pixels
+// and one more picture fit in the budget.
+function trimPictures(px) {
+  const old = now() - RECENT_MS;
+  for (const [data, p] of pictures) {
+    if (cachedPixels + px <= PICTURE_CACHE_PIXELS && pictures.size < PICTURE_CACHE_COUNT) break;
+    if (p.used > old) break; // the rest were used even more recently
+    drop(data);
+  }
+}
+// Whether a decode of `px` pixels may start now.
+function admit(px, big) {
+  trimPictures(px);
+  if (cachedPixels > PICTURE_CEILING) return false;
+  return big ? !bigDecode : cachedPixels + px <= PICTURE_CEILING;
+}
+// Marks a decode of a picture over 50 megapixels as the one under way until `done` settles.
+function holdBig(done) {
+  bigDecode = done;
+  done.then(() => { if (bigDecode === done) bigDecode = null; });
+}
+function tryLater() {
+  if (retry) return;
+  retry = setTimeout(() => { retry = null; tell(); }, RETRY_MS);
+  retry.unref?.();
+}
 function picture(data) {
   if (!isImageData(data) || typeof Image === 'undefined') return null;
   let p = pictures.get(data);
-  if (!p) {
-    const img = new Image();
-    p = { img, ready: false, failed: false };
-    img.src = data;
-    p.done = img.decode().then(() => { p.ready = true; }, () => { p.failed = true; }).then(() => { for (const fn of waiting) fn(); });
-    if (pictures.size > 300) pictures.delete(pictures.keys().next().value);
+  if (p) {
+    pictures.delete(data); // to the end: the most recently used
     pictures.set(data, p);
+    p.used = now();
+    return p;
   }
+  const size = imageSize(data);
+  // No size, or one no decode may take: a grey box, never decoded.
+  if (!decodable(size)) {
+    p = { img: null, ready: false, failed: true, done: Promise.resolve(), px: 0, used: now() };
+    pictures.set(data, p);
+    return p;
+  }
+  const px = size.w * size.h;
+  const big = !imageFits(data);
+  if (!admit(px, big)) {
+    tryLater();
+    return notYet;
+  }
+  const img = new Image();
+  p = { img, ready: false, failed: false, px, used: now() };
+  pictures.set(data, p);
+  cachedPixels += px;
+  img.src = data;
+  const done = img.decode().then(() => { p.ready = true; }, () => {
+    // One that can't be decoded holds no pixels.
+    p.failed = true;
+    if (pictures.get(data) === p) cachedPixels -= p.px;
+    p.px = 0;
+    img.src = '';
+  });
+  if (big) holdBig(done);
+  p.done = done.then(tell);
   return p;
 }
-// Waits until every picture in the scene is decoded (for exports).
-export function imagesReady(scene) {
-  return Promise.all(scene.elements.filter((e) => e.type === 'image').map((e) => picture(scene.files?.[e.fileId])?.done));
+// One picture decoded for an export, outside the cache (null: a grey box); the caller lets it go once painted.
+async function decodeOnce(data) {
+  if (!isImageData(data) || typeof Image === 'undefined' || !decodable(imageSize(data))) return null;
+  const big = !imageFits(data);
+  if (big) while (bigDecode) await bigDecode;
+  const img = new Image();
+  img.src = data;
+  const done = img.decode().then(() => true, () => false);
+  if (big) holdBig(done);
+  if (await done) return { img, ready: true };
+  img.src = '';
+  return null;
 }
+// Forgets the decoded pictures of a scene (an editor being destroyed); they are decoded again if painted later.
+export function forgetPictures(files) {
+  for (const data of Object.values(files || {})) drop(data);
+}
+// Test-only: how many pictures are kept decoded, and their pixels. Not part of the engine's API.
+export const pictureCache = () => ({ count: pictures.size, pixels: cachedPixels, big: !!bigDecode });
 const frameTitle = (el) => el.name || 'Frame';
 
 // Strokes prepared once per element (Path2D when available): repainting an unchanged element does not
@@ -82,7 +180,8 @@ function opsOf(el, maxLines) {
 
 // `imageFilter`: a canvas filter for pictures (the editor's dark appearance inverts the canvas; pictures are
 // inverted back so they keep their colours).
-export function paintElement(ctx, el, files, imageFilter = '', maxLines = undefined) {
+// `pic`: the picture to paint, if the caller decoded it (an export); otherwise it comes from the cache.
+export function paintElement(ctx, el, files, imageFilter = '', maxLines = undefined, pic = undefined) {
   ctx.save();
   if (el.type === 'image') {
     const b = bounds(el);
@@ -93,7 +192,7 @@ export function paintElement(ctx, el, files, imageFilter = '', maxLines = undefi
       ctx.rotate(el.angle);
       ctx.translate(-c.x, -c.y);
     }
-    const p = picture(files?.[el.fileId]);
+    const p = pic === undefined ? picture(files?.[el.fileId]) : pic;
     if (imageFilter) ctx.filter = imageFilter;
     if (p?.ready) ctx.drawImage(p.img, b.x, b.y, b.w, b.h);
     else {
@@ -169,8 +268,11 @@ export const hasFlow = (elements) => elements.some((e) => e.animated === true &&
 
 // view: { x, y, zoom } (offset in screen pixels, and scale).
 // `hideFrames`: frames still clip what lies on them but their border and title aren't painted (presenting).
-export function paintScene(ctx, scene, { view = { x: 0, y: 0, zoom: 1 }, width, height, background = true, imageFilter = '', time = 0, hideFrames = false } = {}) {
-  flowTime = Number.isFinite(time) ? time : 0;
+// Paints a scene, step by step: the steps yield each visible picture's data and take it back decoded, so the
+// editor paints from the cache at once (paintScene) and an export decodes one picture at a time (paintSceneOnce).
+function* paintSteps(ctx, scene, { view = { x: 0, y: 0, zoom: 1 }, width, height, background = true, imageFilter = '', time = 0, hideFrames = false } = {}) {
+  const t = Number.isFinite(time) ? time : 0;
+  flowTime = t;
   routeElbows(scene.elements);
   const cap = hachureCap(scene.elements);
   ctx.save();
@@ -200,10 +302,27 @@ export function paintScene(ctx, scene, { view = { x: 0, y: 0, zoom: 1 }, width, 
       ctx.rect(fb.x, fb.y, fb.w, fb.h);
       ctx.clip();
     }
-    paintElement(ctx, el, scene.files, imageFilter, cap);
+    // A picture is asked of the caller (yield its data, get it back decoded); meanwhile another paint may run.
+    const pic = el.type === 'image' ? yield scene.files?.[el.fileId] : undefined;
+    flowTime = t;
+    paintElement(ctx, el, scene.files, imageFilter, cap, pic);
     if (f) ctx.restore();
   }
   ctx.restore();
+}
+
+export function paintScene(ctx, scene, opts) {
+  const steps = paintSteps(ctx, scene, opts);
+  for (let r = steps.next(); !r.done;) r = steps.next(picture(r.value));
+}
+// For an export: every picture decoded in turn, outside the cache, and let go once painted.
+async function paintSceneOnce(ctx, scene, opts) {
+  const steps = paintSteps(ctx, scene, opts);
+  for (let r = steps.next(); !r.done;) {
+    const p = await decodeOnce(r.value);
+    r = steps.next(p);
+    if (p) p.img.src = '';
+  }
 }
 
 // Every number written into SVG markup goes through n(): a scene that skipped parseScene (an embedder's own
@@ -328,7 +447,9 @@ export function toSvgElement(doc, scene, { padding = 20, maxWidth = null, backgr
     }
     if (el.type === 'image') {
       const data = scene.files?.[el.fileId];
-      if (!isImageData(data)) continue;
+      // On the page (a library thumbnail, an embedder's preview) the browser decodes it outside the cache's
+      // bounds: a picture over 50 megapixels, or whose size can't be read, is left out.
+      if (!isImageData(data) || !imageFits(data)) continue;
       const ib = bounds(el);
       const c = center(el);
       const attrs = { href: data, x: ib.x, y: ib.y, width: ib.w, height: ib.h, preserveAspectRatio: 'none', opacity: el.opacity ?? 1 };
@@ -382,7 +503,6 @@ export async function toPngBlob(doc, scene, opts = {}) {
 export async function toImageBlob(doc, scene, { padding = 20, scale = 2, background = true, box = null, type = 'image/png', quality = 0.92, hideFrames = false } = {}) {
   measureWithCanvas(doc);
   await fontReady(doc);
-  await imagesReady(scene);
   routeElbows(scene.elements);
   const b = box || sceneBounds(scene.elements);
   scale = pngScale(b.w + padding * 2, b.h + padding * 2, scale);
@@ -391,6 +511,6 @@ export async function toImageBlob(doc, scene, { padding = 20, scale = 2, backgro
   canvas.height = Math.max(1, Math.ceil((b.h + padding * 2) * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  paintScene(ctx, scene, { background, hideFrames, width: canvas.width, height: canvas.height, view: { x: (padding - b.x) * scale, y: (padding - b.y) * scale, zoom: scale } });
+  await paintSceneOnce(ctx, scene, { background, hideFrames, width: canvas.width, height: canvas.height, view: { x: (padding - b.x) * scale, y: (padding - b.y) * scale, zoom: scale } });
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }

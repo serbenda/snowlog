@@ -253,6 +253,40 @@ test('local drawings: outside changes to other elements are combined', async () 
   assert.ok(res2.conflict);
 });
 
+test('local drawings: a merge past the limits keeps mine and the outside version as a copy, with the limit', async () => {
+  const { emptyScene, MAX_ELEMENTS } = await import('../public/js/sketch-scene.js');
+  const { drawingBytes, readDrawing, mergeDrawing } = await import('../public/js/drawing.js');
+  const boxes = (prefix, n) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, type: 'rectangle', x: i, y: 0, w: 10, h: 10, seed: 1 }));
+  const half = MAX_ELEMENTS / 2 + 1;
+  const base = { ...emptyScene(), elements: boxes('b', 1) };
+  const root = sampleFolder();
+  const v = await new LocalVault(root).load();
+  const { id } = await v.addFile('Drawings', 'big.sketch', drawingBytes(base));
+  const outside = new TextDecoder().decode(drawingBytes({ ...base, elements: [...base.elements, ...boxes('t', half)] }));
+  root.put('Drawings/big.sketch', outside);
+  const mine = drawingBytes({ ...base, elements: [...base.elements, ...boxes('m', half)] });
+  const res = await v.saveFile(id, mine, { merge: mergeDrawing });
+  assert.equal(res.merged, undefined);
+  assert.equal(res.conflict.limit, 'elements');
+  assert.equal(readDrawing(new TextEncoder().encode(root.text('Drawings/big.sketch'))).elements.length, half + 1);
+  assert.equal(root.text(res.conflict.path), outside);
+});
+
+test('local drawings: after rebaseFile, the next save keeps the file as a copy instead of writing over it', async () => {
+  const root = sampleFolder();
+  const v = await new LocalVault(root).load();
+  const enc = (s) => new TextEncoder().encode(s);
+  const { id } = await v.addFile('Drawings', 'r.sketch', enc('v1'));
+  await v.saveFile(id, enc('v2 with their changes'));
+  v.rebaseFile(id, enc('v1'));
+  assert.equal(new TextDecoder().decode(await v.readFile(id)), 'v2 with their changes', 'reading is unchanged');
+  const res = await v.saveFile(id, enc('v3 mine'));
+  assert.ok(res.conflict);
+  assert.equal(root.text('Drawings/r.sketch'), 'v3 mine');
+  assert.equal(root.text(res.conflict.path), 'v2 with their changes');
+  assert.deepEqual(await v.saveFile(id, enc('v4')), {}, 'only the next save');
+});
+
 test('the drawing library is a plain file in the hidden .snowlog folder', async () => {
   const root = sampleFolder();
   const v = await new LocalVault(root).load();

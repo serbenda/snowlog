@@ -30,7 +30,8 @@ flowchart LR
 | Local vault | The same interface over plain `.md` files in a folder (File System Access), OPFS, or a folder kept in browser storage (`kvdir.js`) | — | `public/js/localvault.js`, `kvdir.js` |
 | Markdown | Safe renderer: escapes everything before formatting; frontmatter, tables, callouts, tasks, tags, `[[links]]` | — | `public/js/markdown.js` |
 | Index and queries | In-memory index of decrypted notes; Dataview-style `TASK/LIST/TABLE` queries; search; links; graph | — | `noteindex.js`, `query.js`, `search.js`, `links.js`, `graph.js` |
-| Drawing engine | Copied from [bsketch](https://github.com/serbenda/bsketch); never edited here | — | `public/js/sketch-*.js`, `public/css/sketch.css`, `public/fonts/` |
+| Drawing engine | Copied from [bsketch](https://github.com/serbenda/bsketch) (the commit is in each file's header); never edited here | — | `public/js/sketch-*.js`, `public/css/sketch.css`, `public/fonts/` |
+| Drawings | A drawing's bytes, merges, opening and imports over the engine: a drawing past the format's limits is never written (the engine throws `over_limits`), so a save fails and keeps the change, a merge past them keeps the other version as a copy (`conflict.limit`); opening cuts a file to them, so `loadDrawing` compares the result with the file: an import that would lose anything is refused, and such a stored drawing opens read-only | — | `public/js/drawing.js` |
 | Service worker | Stores the web app itself for offline use; never GitHub or sign-in responses | — | `public/sw.js` |
 | Portable build | Bundles `public/` into one HTML file with hashed script and style: `connect-src 'none'`, or (`--github`) only the GitHub API | Node script | `scripts/build-portable.mjs` |
 | GitHub token | The personal token: the link to GitHub's form, its kind, the reminder; stored encrypted with the DEK | — | `public/js/auth.js` |

@@ -16,6 +16,220 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — P28 second review: the deviation from "bsketch main" on record, and the new states checked
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), second review round
+- **What:**
+  - The phase's title, Goal, In, the engine-header acceptance box and ROADMAP's P28 row are amended explicitly:
+    the engine is copied from bsketch `development` 00dba50, in **bsketch PR #58**; once #58 merges, the copied
+    files' headers get main's merge commit (identical engine files). Written as a deviation the review asked for:
+    the owner approved P28 as "bsketch main", and the deviation goes to the owner on the PR. STATE, RISKS R-008 and
+    CHANGELOG name #58 and the second round's fixes; the P28 Result has the second round and the new counts.
+  - **Interface check of the new states** (a scratch script on the e2e harness, Chrome; desktop 1280×800 and an
+    emulated phone 375×812, light and dark; the stored drawing simulated in the page, as the vault is encrypted):
+    the read-error panel and its notice with no editor, then a note opened in its place (pane hidden, no panel, no
+    active drawing row); the read-only opening past the limits and with an SVG picture, each notice on screen and
+    readable, status "Saved". No console errors or exceptions. Seen and left: "Save failed" in the status bar after
+    a failed read, as for a note that can't be read.
+- **Why:** the reviewers found the scope still said bsketch's main, which the owner approved, while the copy is
+  from bsketch's development; the owner must see that on the PR. The new states had not been looked at in a browser.
+- **Rejected:** silently rewording the approved plan (an approval is quoted as given; the change is a deviation);
+  changing the read-failure status text only for drawings (notes say the same; one change for both, if any).
+- **Files:** `docs/phases/P28-sketch-engine-update.md`, `docs/ROADMAP.md`, `docs/STATE.md`, `docs/RISKS.md`,
+  `CHANGELOG.md`, `docs/WORKLOG.md`.
+- **Commits:** `docs: P28 second review, the deviation to bsketch development (PR #58) and the new states checked`
+- **Tested:** `npm test` 319/319, e2e 28/28, Semgrep `p/default` 0 findings (214 rules, 61 files), `test-guard.sh`,
+  `test-check-records.sh`, `test-githooks.sh` and `check-records.sh` pass.
+- **Pending:** after bsketch #58 merges, copy main's merge commit into Snowlog.
+
+## 2026-12-10 — P28 second review: an unread drawing lets go, rebaseFile survives reads, frame texts and picture types
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), second review round
+- **What:**
+  - **D1:** `closeDrawing` with no editor (a drawing whose read failed, or still loading) now resets `D.id`, empties
+    and hides `#drawing` and redraws the tree (no active row). Before, the error panel stayed over the next note and
+    over `showEmpty`'s view, and the drawing's row stayed active.
+  - **S1:** `Vault.rebaseFile` keeps the rebase in its own `fileRebase` map (as LocalVault does), used as the base of
+    the next `saveFile` and cleared only after a successful write. Before, it was written into `fileBase`, which
+    `readFile` (search indexer, embeds, attachments, backup) and `loadIndex` (a 409 retry, a sync) reset, so the next
+    save wrote over the version kept apart. `storePendingDrawing` stores the rebase too.
+  - **S2:** `lostOnOpen` counts a frame's speaker notes past `MAX_NOTES` (2,000) and a name past 100 characters as
+    cut text, measured as the engine keeps them (trimmed, spaces collapsed in names).
+  - **S3:** a used picture that isn't a PNG, JPEG, GIF or WebP data URL (an SVG, say) or is damaged is now
+    `picture_type`, not `pictures`: an import is refused with `bad_picture` ("…is damaged: it would be lost") and a
+    stored drawing opens read-only with its own notice. A picture past the limits in the same file still reports the
+    limits. Two new strings, in all 7 languages.
+- **Why:** the second review found a stuck error panel (DoD), a data loss path in the fold copy's fallback, and two
+  gaps and a misleading message in the import check; all fixed before the PR.
+- **Rejected:** clearing the rebase on `readFile`/`loadIndex` paths one by one (any new reader would bring the bug
+  back); a separate notice per picture type (one honest sentence covers SVG and damaged data).
+- **Files:** `public/js/app.js`, `public/js/vault.js`, `public/js/drawing.js`, `public/js/i18n-*.js`,
+  `tests/vault.test.mjs`, `tests/drawing.test.mjs`, `tests/app-robustness.test.mjs`, `tests/e2e/flows.e2e.mjs`.
+- **Commits:** `fix: an unread drawing lets go on close, rebaseFile survives reads, frame texts and picture types`
+- **Tested:** new tests: rebaseFile then `readFile` and `loadIndex` then a save that still keeps the copy (fails on
+  the old code); frame notes and names; SVG and damaged pictures; the e2e walkthrough "a drawing that cannot be read
+  shows an error and no editor; opening a note afterwards shows the note" (fails on the old `closeDrawing`).
+  `npm test` 319/319.
+- **Pending:** —
+
+## 2026-12-10 — P28 review: the security review on record, THREAT_MODEL, STATE and the interface check
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
+- **What:**
+  - **Security review (guidance mode)** before the PR: the security-reviewer's verdict was **"approve with fixes"**,
+    with M1 (a picture whose header claims a huge size crashed the tab on every open and export) and the import
+    check not matching what the engine cuts; the dod-reviewer and architecture-reviewer added the read-only opening
+    of stored over-limit drawings, the unread drawing opened as an empty one, the stale `limit`, the pending
+    retry's notice, the double copy, THREAT_MODEL, STATE and the e2e element count. **Decision:** fix all of them
+    in P28 (M1 in bsketch as its P30 follow-up, 00dba50, copied from its `development` pending its PR), none
+    accepted as a risk; done in the two entries below.
+  - THREAT_MODEL: a row for hostile drawings exhausting memory (another member of a shared vault, anyone who can
+    write to the repository, an import), with the engine's controls, Snowlog's, the residual risk (one picture up to
+    the ceiling, about 1 GB decoded, can still be heavy on a phone) and the tests that check it.
+  - STATE: P27 merged in #45; the next PR carries P28 only; copy bsketch main's merge commit once its PR is merged.
+  - CHANGELOG (an over-limit drawing opens read-only; an unread drawing shows an error), ARCHITECTURE (the Drawings
+    row) and P28's Result (the review round, the counts, the interface check).
+  - **Interface check** in Chrome with a scratch script on the e2e harness (fake GitHub, a second DevTools session
+    for the size, colour scheme, screenshots and real mouse input): desktop 1280×800 and phone 375×812, light and
+    dark, a drawing open; the editor follows the theme, the presentation bar shows laser, pen (pressed) and clear,
+    a pen stroke draws, the over-limits notice is on screen and readable, the status stays "Saved", no console
+    errors. Found: on the phone the 7-button presentation bar is 380 px wide, 2.5 px past each side of the screen
+    (border clipped, every button usable): a bsketch CSS follow-up, left out.
+- **Why:** The review round has to be recorded with its verdict and decision, and the documents must match what
+  P28 now does, including the threat it mitigates.
+- **Rejected:** Treating the presentation bar's overflow here (bsketch's CSS, outside the review's list); synthetic
+  pointer events for the pen check (they have no active pointer, so `setPointerCapture` throws: an artefact of the
+  test, not the app, which real DevTools mouse input confirmed).
+- **Files:** CHANGELOG.md, docs/ARCHITECTURE.md, docs/STATE.md, docs/THREAT_MODEL.md,
+  docs/phases/P28-sketch-engine-update.md, docs/WORKLOG.md
+- **Tested:** `npm test` 316/316, e2e 27/27 in Google Chrome, Semgrep `p/default` 0 findings, `test-guard.sh`,
+  `test-check-records.sh` and `test-githooks.sh` pass; the interface check above (no console errors).
+- **Pending:** bsketch's PR (00dba50), then Snowlog copies main's merge commit; the presentation bar's width on a
+  375 px phone, in bsketch.
+
+## 2026-12-10 — P28 review fixes: what opening cuts, read-only and unread drawings, honest merge notices
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
+- **What:**
+  - `drawing.js`: `fileOverLimits` (a prediction) replaced by `lostOnOpen`, which compares the parsed scene with
+    the file: the element list cut at 20,000 before deleted ones are skipped, `.sketch` elements counted whatever
+    their `isDeleted`, Excalidraw text as `originalText ?? text`, points, and every picture a kept element uses
+    that the scene lacks (unused entries pushing it out, or over ~7.5 MB). `loadDrawing` refuses a file over the
+    engine's 100 MB first and returns `{ scene, lost }`; `importDrawing` refuses when `lost`.
+  - `openDrawing`: a drawing whose read fails (offline, damaged) opens no editor, only an error in its place, so no
+    stroke can be saved over the real one; a stored drawing past the limits (cut on opening) opens read-only with
+    a notice, so no save makes the cut permanent.
+  - The vaults return `conflict.limit` from the attempt that made the copy (`Vault.saveFile`, `LocalVault.saveFile`),
+    so `saveDrawing` no longer keeps a `limit` variable across `vault.apply` attempts; `offerPendingDrawing` shows
+    the over-limits notice too.
+  - A fold past the limits while a clash copy was also made names both copies; if its own copy can't be stored
+    (two tries), `rebaseFile` (new in both vaults) makes the next save keep the stored version as a copy instead of
+    writing over it.
+  - The e2e test pastes three texts and checks the note's preview shows exactly those three and no box.
+  - Three new strings in the seven languages; `.drawing-error` style.
+- **Why:** The three reviewers reproduced imports cut without a word (the prediction didn't match what the engine
+  cuts), a stored over-limit drawing cut for good by its first save, an unread drawing replaced by an empty one, a
+  stale `limit` across attempts and a pending retry announced as "combined".
+- **Rejected:** Asking before the first save of an over-limit drawing (read-only is simpler and loses nothing);
+  storing the merged version with `storePendingDrawing` when its copy fails (one record per drawing: the editor's
+  own pending copy would replace it); parsing a file once (the engine only takes text).
+- **Files:** public/js/drawing.js, public/js/app.js, public/js/vault.js, public/js/localvault.js, public/css/app.css,
+  public/js/i18n-*.js, tests/drawing.test.mjs, tests/vault.test.mjs, tests/localvault.test.mjs,
+  tests/app-robustness.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md
+- **Tested:** `npm test` 316/316 (new: deleted elements, unused pictures, a long `originalText`, a used picture
+  over 10 MB, the 100 MB check, opening an over-limit drawing, `conflict.limit` and `rebaseFile` in both vaults,
+  the wiring of `openDrawing`, the fold and the pending retry); e2e 27/27 in Google Chrome; Semgrep `p/default` 0
+  findings; both portable builds.
+- **Pending:** the review's documentation items (next entry).
+
+## 2026-12-10 — The drawing engine copied again, from bsketch 00dba50 (development)
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
+- **What:** `node scripts/update-sketch.mjs` from a scratch worktree of bsketch 00dba50 (removed afterwards): only
+  `sketch-render.js` changes (`decodable`: no picture is decoded, on screen or in an export, whose header claims
+  more than the decode ceiling or a side over 32,768); the other copies only change their header's commit. P28's
+  Result, R-008, STATE and CHANGELOG name the commit and say it is bsketch's `development`, pending its PR to main.
+- **Why:** The security review's finding M1: a hostile drawing in a shared vault, with a small PNG claiming 30000 ×
+  30000, crashed the tab on every open and every export. Fixed in bsketch (its P30 follow-up) and copied here.
+- **Rejected:** Patching `sketch-render.js` here (the copies are never edited in Snowlog); waiting for bsketch's PR
+  (the coordinator pushes it; Snowlog copies main's merge commit afterwards, with the same engine files).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, CHANGELOG.md, docs/RISKS.md, docs/STATE.md,
+  docs/phases/P28-sketch-engine-update.md, docs/WORKLOG.md
+- **Tested:** bsketch `npm test` 96/96 and e2e 46/46 on 00dba50; here `npm test` and e2e with the review's fixes
+  (next entry). The service worker stays `snowlog-v29`: it hasn't been deployed since the last bump.
+- **Pending:** copy bsketch main's merge commit once its PR is merged.
+
+## 2026-12-10 — Close P28
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** P28's Result (every contract change found and how Snowlog handles it) and acceptance criteria, STATE
+  (P28 done, next the PR with P27 and P28), ROADMAP and the phases list ✅, CHANGELOG (the presentation pen, nothing
+  cut past the limits, the engine's memory bounds under Security), RISKS (R-008 names P28 and the contract; R-004
+  notes the pen is untested with a real stylus) and ARCHITECTURE (the `drawing.js` row; the engine's commit is in
+  each copied file's header).
+- **Why:** The engine update and Snowlog's side of its contract are done and verified, so the phase must be recorded
+  as closed.
+- **Rejected:** Naming the engine's commit in ARCHITECTURE (it would drift; each copied file's header names it).
+- **Files:** CHANGELOG.md, docs/ARCHITECTURE.md, docs/RISKS.md, docs/ROADMAP.md, docs/STATE.md,
+  docs/phases/P28-sketch-engine-update.md, docs/phases/README.md, docs/WORKLOG.md
+- **Tested:** `npm test` 311/311, e2e 27/27 in Google Chrome, Semgrep `p/default` 0 findings, `test-guard.sh`,
+  `test-check-records.sh` and `test-githooks.sh` pass; `shellcheck` is not installed here (CI runs it).
+  `test-scripts.sh` (setup-repo and sync-from-template, not in SETUP's Verify) reports 12 failures here; P28 changes
+  no script.
+- **Pending:** the development → main PR (`/prepare-pr`); the owner tries the pen with a real stylus.
+
+## 2026-12-10 — Drawings past the format's limits: a failed save, a kept conflict, a refused import
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** Snowlog's side of the new engine's contract. A new module, `public/js/drawing.js`, holds the drawing
+  bytes (`drawingBytes`, `readDrawing`), the merge (`mergeDrawing`, moved from `app.js`) and the import
+  (`importDrawing`); `app.js` no longer calls the engine's `serializeScene` or `mergeScenes` itself.
+  - A save whose drawing passes the limits (`serializeScene` throws `over_limits`) is a failed save: the first
+    serialization (run from a timer) is caught, says "The drawing could not be saved: It goes past what a drawing
+    can hold…", writes nothing and keeps `D.dirty`; the one in the save chain lands in the chain's catch, which
+    does the same. Locking and closing keep what they can and go on, without an uncaught error.
+  - A merge whose union would pass a limit (`mergeScenes` → `limit`) saves my bytes untouched, with `conflict`, so
+    the vault keeps the other version as a copy; the notice says so. When the merge is folded into the open drawing
+    (drawn on while saving) and that would pass a limit, the editor keeps its drawing and the merged version is
+    stored as a copy beside it, so the next save drops nothing.
+  - A `.sketch` or `.excalidraw` file past the limits is refused with a notice ("could not be attached: It goes past
+    what a drawing can hold…") instead of attached cut (opening a file cuts it to the limits).
+  - Two new strings in all seven languages; `drawing.js` in the service worker's list.
+- **Why:** The new engine throws for a drawing past the limits and refuses to merge past them; uncaught, a save
+  from a timer would have thrown, and a merge folded into the editor would have dropped the other device's changes.
+- **Rejected:** Catching `over_limits` at each call in `app.js` with no module (the merge and import couldn't be
+  unit-tested outside the browser); serializing mine again in a merge past the limits (its bytes are already
+  what would be written); cutting an import to the limits silently, as before.
+- **Files:** public/js/drawing.js, public/js/app.js, public/js/i18n-*.js, public/sw.js, tests/drawing.test.mjs,
+  tests/vault.test.mjs, tests/app-robustness.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md
+- **Tested:** `npm test` 311/311 (new: a save, a merge and an import over the limits in `drawing.test.mjs`, a merge
+  over the limits through the vault, the wiring in `app.js`); e2e 27/27 in Google Chrome (new: 20,000 elements
+  pasted on a drawing show the notice and the drawing keeps its box; a `.sketch` file past the limits is refused);
+  Semgrep `p/default` 0 findings; both portable builds.
+- **Pending:** closing the phase.
+
+## 2026-12-10 — The drawing engine copied from bsketch 1fb29a3 (main)
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** `node scripts/update-sketch.mjs` from a clean worktree of bsketch's `origin/main` (1fb29a3, removed
+  afterwards): `public/js/sketch-{editor,render,scene}.js` change (the presentation pen, the format's limits,
+  picture header checks, the bounded undo history in the editor, `forgetPictures`), the other copies only change
+  their header's commit. The service worker's cache goes to `snowlog-v29` so browsers fetch the new engine.
+- **Why:** Snowlog's copy (0990462) lacked the presentation pen and bsketch's P30 audit fixes, which protect against
+  hostile drawings in shared vaults.
+- **Rejected:** Copying from the local sketch checkout (it may be on another branch with work in progress); adding
+  files to the script's list (the new engine imports only stroke, scene, render, textdiagram and templates, and the
+  undo history was folded back into `editor.js`).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, public/sw.js, docs/WORKLOG.md
+- **Tested:** `npm test` 304/304 with the new engine before Snowlog's changes; the imports of the copied files
+  checked against the script's list; both portable builds bundle it. The desktop app loads `public/` as is (no file
+  list of its own).
+- **Pending:** Snowlog's side of the new contract (`over_limits`, merges past the limits), in the next commit.
+
+## 2026-12-10 — Plan P28: the drawing engine updated to bsketch's main
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** the phase file for P28 (goal, scope, acceptance criteria, plan, security impact), its ROADMAP and phases
+  list rows (⏳) and STATE's phase in progress.
+- **Why:** Snowlog's engine copy (bsketch 0990462) lacks the presentation pen and bsketch's P30 audit fixes, and the
+  owner approved the update plan on 2026-12-10.
+- **Rejected:** Putting the phase in S4 or S5 (it is maintenance and security fixes, like P27, so it sits in S3).
+- **Files:** docs/phases/P28-sketch-engine-update.md, docs/phases/README.md, docs/ROADMAP.md, docs/STATE.md,
+  docs/WORKLOG.md
+- **Tested:** documentation only; `test-check-records.sh` passes.
+- **Pending:** the engine copy, Snowlog's side of the new contract, tests, and closing the phase.
+
 ## 2026-12-08 — Close P27
 - **Phase / issue:** [P27](phases/P27-audit-fixes.md)
 - **What:** P27's Result and acceptance criteria, STATE (P27 done, next the PR), ROADMAP and the phases list ✅,

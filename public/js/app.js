@@ -7,7 +7,7 @@ import { WELCOMES } from './welcome.js';
 import * as C from './crypto.js';
 import * as Auth from './auth.js';
 import { GitHubRepo } from './github.js';
-import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName } from './vault.js';
+import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName, conflictName } from './vault.js';
 import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
 import { planImport, formatBytes, readImportFiles } from './import.js';
 import { exampleSpace } from './examples.js';
@@ -20,7 +20,8 @@ import { makeBackup, openBackup, parseBackup } from './backup.js';
 import { openCache } from './cache.js';
 import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
-import { emptyScene as emptySketch, parseScene as parseSketch, serializeScene as serializeSketch, mergeScenes as mergeSketch } from './sketch-scene.js';
+import { emptyScene as emptySketch, parseScene as parseSketch } from './sketch-scene.js';
+import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing } from './drawing.js';
 import { toSvgElement as sketchSvg } from './sketch-render.js';
 import { textToElements } from './sketch-textdiagram.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
@@ -189,6 +190,8 @@ function errText(e) {
     bad_backup: 'That file is not a Snowlog backup, or it is damaged.',
     bad_zip: 'The backup content is damaged.',
     bad_file: 'That file is not a sketch or Excalidraw drawing.',
+    over_limits: 'It goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures).',
+    bad_picture: 'It has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged: it would be lost.',
     zip_compressed: 'This .zip is compressed and cannot be read here. Unzip it and use “Import folder”.',
     bad_type: 'Only images (png, jpg, gif, webp, avif, bmp) and PDFs can be attached.',
     too_big: 'The attachment is too large (20 MB at most).',
@@ -1315,8 +1318,9 @@ async function lock(message = '') {
   // Keep the latest drawing bytes before waiting for a network request. They stay encrypted in this device's cache
   // and can be retried after unlocking even if the request stalls past the lock deadline.
   if (D.dirty && D.id && D.editor && vault.storePendingDrawing) {
-    const bytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
     try {
+      // A drawing past the format's limits has no bytes to keep (the engine refuses it): locking goes on.
+      const bytes = drawingBytes(D.editor.getScene());
       await Promise.race([vault.storePendingDrawing(D.id, bytes), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000))]);
     } catch { /* locking still has to forget the key */ }
   }
@@ -4252,17 +4256,29 @@ async function openDrawing(id) {
   $('st-words').textContent = '';
   $('st-chars').textContent = '';
   setStatus('loading');
-  let scene = emptySketch();
+  let loaded;
   try {
-    scene = parseSketch(new TextDecoder().decode(await S.vault.readFile(id)));
+    loaded = loadDrawing(await S.vault.readFile(id));
     setStatus('saved');
   } catch (e) {
+    // Not read (offline, damaged): no editor, so nothing can be saved over the real drawing.
+    if (D.id !== id) return;
+    const text = trf('The drawing could not be opened: {error}', { error: errText(e) });
     setStatus('error');
-    notice(trf('The drawing could not be opened: {error}', { error: errText(e) }), 'error');
+    notice(text, 'error');
+    box.replaceChildren(h('p', { class: 'error-text drawing-error', role: 'alert' }, text));
+    return;
   }
   if (D.id !== id) return;
+  box.replaceChildren();
+  // A drawing already past the format's limits (a backup restored, another app) was cut on opening: it opens
+  // read-only, so no save makes the cut permanent.
+  const readOnly = !!loaded.lost;
+  if (loaded.lost === 'picture_type') notice(tr('This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.'), 'error');
+  else if (readOnly) notice(tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.'), 'error');
   D.editor = createSketch(box, {
-    scene,
+    scene: loaded.scene,
+    readOnly,
     onChange: () => scheduleDrawingSave(),
     // The library of pieces to reuse lives in the vault (encrypted in a GitHub vault, a plain file in a folder).
     library: { load: () => S.vault.readLibrary(), save: (text) => S.vault.saveLibrary(text) },
@@ -4289,7 +4305,15 @@ function saveDrawing() {
   if (D.queued === D.generation) return D.saving;
   const id = D.id;
   const vault = S.vault;
-  const queuedBytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
+  let queuedBytes;
+  try {
+    queuedBytes = drawingBytes(D.editor.getScene());
+  } catch (e) {
+    // Past the format's limits (the engine refuses to write it): a failed save. The change stays in the editor and
+    // dirty, and nothing is written.
+    drawingSaveFailed(e);
+    return D.saving;
+  }
   D.queued = D.generation;
   let bytes = queuedBytes;
   let generation = D.generation;
@@ -4298,9 +4322,10 @@ function saveDrawing() {
     .then(() => {
       if (D.id === id && D.editor) {
         if (!D.dirty) return { skipped: true }; // the save before this one already took this state
-        bytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
+        bytes = drawingBytes(D.editor.getScene());
         generation = D.generation;
       }
+      // A merge past the format's limits comes back as res.conflict.limit (the vault sets it on each attempt).
       return vault.saveFile(id, bytes, { merge: mergeDrawing });
     })
     .then(async (res) => {
@@ -4312,20 +4337,47 @@ function saveDrawing() {
       if (D.id === id && !D.dirty) setStatus('saved');
       // Changes from another device were combined: the editor now shows the combined drawing. If it was drawn on
       // meanwhile, those strokes are combined with it too, so the next save doesn't drop what was merged.
+      let apart = null;
+      let later = false;
       if (res?.merged && D.id === id && D.editor) {
+        let fold = null;
         try {
-          const next = D.dirty
-            ? mergeDrawing(bytes, new TextEncoder().encode(serializeSketch(D.editor.getScene())), res.merged).bytes
-            : res.merged;
-          D.editor.setScene(parseSketch(new TextDecoder().decode(next)), { fit: false });
+          fold = D.dirty ? mergeDrawing(bytes, drawingBytes(D.editor.getScene()), res.merged) : { bytes: res.merged };
+          if (!fold.limit) D.editor.setScene(readDrawing(fold.bytes), { fit: false });
         } catch { /* it will show when reopened */ }
+        // Together with what was drawn meanwhile it would pass the limits: the editor keeps its drawing, and the
+        // version saved with the other device's changes is kept apart, so the next save doesn't drop them. If that
+        // copy can't be stored (twice), the vault is told to treat the saved version as changed elsewhere: the next
+        // save (the drawing is dirty) keeps it as a copy instead of writing over it.
+        if (fold?.limit) {
+          const path = vault.index.files?.[id]?.path || '';
+          const copy = () => vault.addFile(parentPath(path), `${conflictName(baseName(path).replace(/\.sketch$/i, ''))}.sketch`, res.merged);
+          try {
+            apart = await copy();
+          } catch {
+            try {
+              apart = await copy();
+            } catch {
+              vault.rebaseFile(id, bytes);
+              later = true;
+            }
+          }
+        }
       }
-      if (res?.conflict) {
+      const named = (c) => ({ name: baseName(c.path) });
+      if (apart && res?.conflict) {
         renderTree();
-        notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', { name: baseName(res.conflict.path) }));
-      } else if (res?.merged) {
+        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other versions are in “{name}” and “{other}”.', { ...named(res.conflict), other: baseName(apart.path) }));
+      } else if (apart || res?.conflict?.limit) {
+        renderTree();
+        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', named(apart || res.conflict)));
+      } else if (res?.conflict) {
+        renderTree();
+        notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', named(res.conflict)));
+      } else if (res?.merged && !later) {
         notice(tr('The changes made to this drawing elsewhere were combined.'));
       }
+      if (later) notice(tr('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one will be kept as a copy when it is saved next.'));
     })
     .catch((e) => {
       if (D.id === id) {
@@ -4339,11 +4391,13 @@ function saveDrawing() {
   return D.saving;
 }
 
-// Combines two versions of a drawing element by element (null if either is not a valid drawing).
-function mergeDrawing(base, mine, theirs) {
-  const dec = (b) => parseSketch(new TextDecoder().decode(b));
-  const r = mergeSketch(dec(base), dec(mine), dec(theirs));
-  return { bytes: new TextEncoder().encode(serializeSketch(r.scene)), conflict: r.conflict };
+// Combines two versions of a drawing: mergeDrawing in drawing.js. A save that could not even start (a drawing past
+// the format's limits) is a failed save: the change stays, dirty, and the next change tries again.
+function drawingSaveFailed(e) {
+  D.dirty = true;
+  D.queued = null;
+  setStatus('error');
+  notice(trf('The drawing could not be saved: {error}', { error: errText(e) }), 'error');
 }
 
 // Drawings as "notes" for search: name, folder and the texts inside them.
@@ -4368,11 +4422,23 @@ async function drawingNotes() {
 }
 
 async function closeDrawing() {
-  if (!D.editor) return;
+  if (!D.editor) {
+    // A drawing that could not be read (or is still loading) has no editor, but it still holds the pane and the
+    // tree's active row: let them go, so the next note or the empty view shows.
+    if (D.id) {
+      D.id = null;
+      D.generation = 0;
+      D.queued = null;
+      $('drawing').replaceChildren();
+      $('drawing').hidden = true;
+      renderTree();
+    }
+    return;
+  }
   await saveDrawing();
   if (D.dirty && D.id && S.vault?.storePendingDrawing) {
-    const bytes = new TextEncoder().encode(serializeSketch(D.editor.getScene()));
-    try { await S.vault.storePendingDrawing(D.id, bytes); } catch { /* the save error is already visible */ }
+    // A drawing past the format's limits has no bytes to keep (drawingBytes throws): the save error is visible too.
+    try { await S.vault.storePendingDrawing(D.id, drawingBytes(D.editor.getScene())); } catch { /* the save error is already visible */ }
   }
   D.editor.destroy();
   D.editor = null;
@@ -4399,7 +4465,8 @@ async function offerPendingDrawing() {
     try {
       const res = await vault.retryPendingDrawing(pending, { merge: mergeDrawing });
       renderTree();
-      if (res.conflict) notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', { name: baseName(res.conflict.path) }));
+      if (res.conflict?.limit) notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', { name: baseName(res.conflict.path) }));
+      else if (res.conflict) notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', { name: baseName(res.conflict.path) }));
       else notice(trf('The pending drawing “{name}” was saved.', { name }));
     } catch (e) {
       notice(trf('The pending drawing could not be saved: {error}', { error: errText(e) }), 'error');
@@ -4416,7 +4483,7 @@ async function newDrawing({ insert = false, template: tplId = null } = {}) {
   const tpl = tplId ? sketchTemplate(tplId, LANG) : null;
   const name = `${tpl ? tpl.name : tr('Drawing')} ${isoDate(d)} ${p(d.getHours())}${p(d.getMinutes())}.sketch`;
   try {
-    const { id, path } = await S.vault.addFile(WS.drawingsFolder || '', name, new TextEncoder().encode(serializeSketch(emptySketch())));
+    const { id, path } = await S.vault.addFile(WS.drawingsFolder || '', name, drawingBytes(emptySketch()));
     if (into) {
       insertEmbed(path);
       await saveNow();
@@ -4557,9 +4624,10 @@ async function attachFiles(files) {
     try {
       let name = pastedName(file);
       let data = new Uint8Array(await file.arrayBuffer());
-      // An .excalidraw file becomes a sketch drawing; a .sketch file is checked before saving it.
+      // An .excalidraw file becomes a sketch drawing; a .sketch file is checked before saving it. One past the
+      // format's limits is refused (over_limits), not stored cut.
       if (/\.(excalidraw|sketch)$/i.test(name)) {
-        data = new TextEncoder().encode(serializeSketch(parseSketch(new TextDecoder().decode(data))));
+        data = importDrawing(data);
         name = name.replace(/\.excalidraw$/i, '.sketch');
       }
       const { path } = await vault.addFile(/\.sketch$/i.test(name) ? (WS.drawingsFolder || folder) : folder, name, data);

@@ -1,4 +1,4 @@
-// Copied from serbenda/bsketch (js/editor.js, commit 0990462) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/editor.js, commit 00dba50) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // Drawing editor: toolbar, canvas and style panel. It mounts in any container (the sketch site or
@@ -11,7 +11,7 @@
 // save(text): Promise }. Without it the editor has no library. `onNotice(text)` shows a short message.
 
 import * as E from './sketch-scene.js';
-import { paintScene, measureWithCanvas, fontReady, onImageReady, toSvgElement, hasFlow } from './sketch-render.js';
+import { paintScene, measureWithCanvas, fontReady, onImageReady, forgetPictures, toSvgElement, hasFlow } from './sketch-render.js';
 import { textToElements } from './sketch-textdiagram.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -38,6 +38,8 @@ const ICONS = {
   present: 'M3 4h18v12H3z M12 16v4 M8 20h8 M10 8l4 2-4 2z',
   prev: 'M15 6l-6 6 6 6',
   notes: 'M5 5h14 M5 10h14 M5 15h9 M5 20h6',
+  laser: 'M4 20l9-9 M16 8a2 2 0 1 0 0-.01 M16 2v2 M22 8h-2 M20.2 3.8l-1.4 1.4',
+  pen: 'M4 20l1-4L16 5l3 3L8 19z M14 7l3 3',
   next: 'M9 6l6 6-6 6',
   front: 'M8 8h12v12H8z M4 4h10v2 M4 4v10h2',
   back: 'M4 4h12v12H4z M18 8h2v12H8v-2',
@@ -99,6 +101,83 @@ function el(tag, attrs = {}, ...children) {
   return n;
 }
 
+// The editor's undo and redo steps. They live here, not in a module of their own: Snowlog copies the engine's files
+// by name (scripts/update-sketch.mjs there), so a new file would break its copy. A step is { text, files }: the
+// drawing as text (its elements and background) and the pictures those elements use (the drawing's own strings, not
+// copies). The steps are bounded by count and by size, pictures included (each picture counted once, however many
+// steps hold it), so a big drawing edited many times can't fill the page's memory: past either limit the oldest
+// steps go first (undo's, then the farthest redo's). The newest undo step always stays, so the last change can
+// always be undone.
+export const MAX_STEPS = 200;
+export const MAX_CHARS = 64 * 1024 * 1024; // every step together, pictures included (about 128 MB in memory)
+
+export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {}) {
+  const undo = [];
+  const redo = [];
+  const held = new Map(); // a picture → how many steps hold it
+  let chars = 0;
+  const add = (list, step) => {
+    list.push(step);
+    chars += step.text.length;
+    for (const d of Object.values(step.files || {})) {
+      const n = held.get(d) || 0;
+      if (!n) chars += d.length;
+      held.set(d, n + 1);
+    }
+  };
+  const take = (list, at) => {
+    const [step] = list.splice(at, 1);
+    chars -= step.text.length;
+    for (const d of Object.values(step.files || {})) {
+      const n = held.get(d);
+      if (n > 1) held.set(d, n - 1);
+      else {
+        held.delete(d);
+        chars -= d.length;
+      }
+    }
+    return step;
+  };
+  function trim() {
+    while (undo.length > maxSteps) take(undo, 0);
+    while (chars > maxChars) {
+      if (undo.length > 1) take(undo, 0);
+      else if (redo.length) take(redo, 0);
+      else break;
+    }
+  }
+  return {
+    // A step to undo to; it doesn't touch the redo steps (a new change clears them with clearRedo).
+    push(step) {
+      add(undo, step);
+      trim();
+    },
+    pop: () => (undo.length ? take(undo, undo.length - 1) : null),
+    pushRedo(step) {
+      add(redo, step);
+      trim();
+    },
+    popRedo: () => (redo.length ? take(redo, redo.length - 1) : null),
+    clearRedo() {
+      while (redo.length) take(redo, 0);
+    },
+    clear() {
+      undo.length = 0;
+      redo.length = 0;
+      held.clear();
+      chars = 0;
+    },
+    get canUndo() { return undo.length > 0; },
+    get canRedo() { return redo.length > 0; },
+    get steps() { return undo.length + redo.length; },
+    get chars() { return chars; },
+  };
+}
+
+// The pictures some elements use, taken from `files` (no copies; no check of the data, which was checked on the
+// way in). Built from pairs, so an id like "__proto__" stays an ordinary key.
+const usedFiles = (elements, files) => (files ? Object.fromEntries(elements.filter((e) => e.type === 'image' && Object.hasOwn(files, e.fileId)).map((e) => [e.fileId, files[e.fileId]])) : {});
+
 // t: translates the interface's English text (the site passes its own; by default English as written).
 export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly = false, t: tr = (s) => s, library = null, onNotice = () => {} } = {}) {
   measureWithCanvas(document);
@@ -108,8 +187,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   let tool = 'select';
   let view = { x: 0, y: 0, zoom: 1 };
   let style = { ...E.DEFAULT_STYLE };
-  const undo = [];
-  const redo = [];
+  const steps = createHistory(); // undo and redo steps, bounded by count and size (above)
   let action = null; // what the pointer is doing
   let editingText = null;
   let grid = false; // with the grid on, new shapes and moves land on it
@@ -128,7 +206,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     + 'Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; '
     + 'arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.');
   const canvas = ui('canvas', { class: 'sk-canvas', 'aria-label': 'Drawing canvas' });
-  const textBox = ui('textarea', { class: 'sk-textbox', 'aria-label': 'Text', spellcheck: 'false', hidden: true });
+  const textBox = ui('textarea', { class: 'sk-textbox', 'aria-label': 'Text', spellcheck: 'false', hidden: true, maxlength: String(E.MAX_TEXT) });
   const status = ui('div', { class: 'sk-sr', 'aria-live': 'polite' });
   const toolButtons = new Map();
   const imageInput = ui('input', { type: 'file', accept: IMAGE_ACCEPT, hidden: true, 'aria-label': 'Insert an image' });
@@ -251,12 +329,17 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const notesView = ui('div', { class: 'sk-panel sk-notesview', 'aria-label': 'Speaker notes', 'aria-live': 'polite', hidden: true });
   const presentTimer = ui('span', { class: 'sk-timer', 'aria-label': 'Time presenting' }, '0:00');
   const slideCount = ui('span', { class: 'sk-slidecount', 'aria-live': 'polite' });
+  // While presenting, the pointer is a laser (it fades) or a pen (its ink stays on the slide until cleared).
+  const laserBtn = btn('laser', 'Laser pointer (L)', () => setPresentTool('laser'));
+  const penBtn = btn('pen', 'Pen: draw on the slide (P)', () => setPresentTool('pen'));
+  const clearInkBtn = btn('eraser', 'Clear the drawing on this slide (C)', () => clearInk());
   const presentBar = ui('div', { class: 'sk-group sk-present', role: 'toolbar', 'aria-label': 'Presentation', hidden: true },
     btn('prev', 'Previous slide (←)', () => goSlide(-1)),
     slideCount,
     btn('next', 'Next slide (→)', () => goSlide(1)),
     presentTimer,
     btn('notes', 'Speaker notes (N)', () => toggleNotes()),
+    laserBtn, penBtn, clearInkBtn,
     btn('close', 'End the presentation (Esc)', () => stopPresenting()));
   const stage = ui('div', { class: 'sk-stage' }, canvas, textBox);
   if (readOnly) root.append(stage);
@@ -410,6 +493,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const flowing = !stillMotion.matches && hasFlow(hidden.elements);
     paintScene(ctx, hidden, { view, width: r.width, height: r.height, background: false, imageFilter: inverted ? 'hue-rotate(180deg) invert(100%)' : '', time: flowing ? performance.now() : 0, hideFrames: !!presenting });
     if (presenting) {
+      paintInk();
       paintLaser();
       zoomLabel.textContent = `${Math.round(view.zoom * 100)} %`;
       return;
@@ -474,47 +558,88 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // ended up changing nothing leaves no undo step and keeps the redo stack. Several commits before one
   // changed() (a double click that opens a text) are a single step.
   let pending = false;
-  // A step keeps the elements and the canvas background.
-  const snapshot = () => JSON.stringify({ background: scene.background, elements: scene.elements });
+  // The drawing when the step opened: its elements (the same objects, never changed in place) and background.
+  let before = null;
+  // Whether the drawing already passed the format's limits when the step opened (a scene an embedder passed in):
+  // then a change isn't undone for it, or nothing could be changed.
+  let overBefore = false;
+  // A step keeps the elements, the canvas background and the pictures the elements use.
+  const snapshot = () => ({ text: JSON.stringify({ background: scene.background, elements: scene.elements }), files: usedFiles(scene.elements, scene.files) });
+  // The drawing keeps only the pictures its elements use: one taken out (an undone or refused insert) lives on only
+  // in the steps that hold it, and comes back with them.
+  function keepUsedFiles(files = scene.files) {
+    const used = usedFiles(scene.elements, files);
+    if (Object.keys(used).length) scene.files = used;
+    else delete scene.files;
+  }
+  // Puts the drawing back as a step holds it.
+  function apply(step) {
+    const s = JSON.parse(step.text);
+    scene.elements = s.elements;
+    scene.background = s.background;
+    keepUsedFiles({ ...(scene.files || {}), ...step.files });
+    selected = new Set([...selected].filter((id) => byId(id)));
+    announce();
+  }
   function commit() {
     if (pending) return;
-    undo.push(snapshot());
-    if (undo.length > 200) undo.shift();
+    steps.push(snapshot());
+    before = { elements: scene.elements.slice(), background: scene.background };
+    overBefore = !!E.overLimits(scene);
     pending = true;
   }
   // Drops the step opened by commit() (the change was cancelled).
   function discard() {
     if (!pending) return;
-    undo.pop();
+    steps.pop();
+    before = null;
     pending = false;
   }
+  // What a drawing can hold (docs/FORMAT.md). A change that would pass it is undone with this notice, instead of
+  // being saved and cut the next time the drawing opens.
+  const tooBig = () => onNotice(tr('That would go past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it was not done.'));
   function changed() {
+    if (pending && !overBefore && E.overLimits(scene)) {
+      pending = false;
+      before = null;
+      apply(steps.pop());
+      tooBig();
+      redraw();
+      syncPanel();
+      return;
+    }
     if (pending) {
       pending = false;
-      if (undo[undo.length - 1] === snapshot()) undo.pop();
-      else redo.length = 0;
+      if (unchanged(before)) steps.pop();
+      else steps.clearRedo();
+      before = null;
     }
+    keepUsedFiles();
     redraw();
     syncPanel();
     onChange(getScene());
   }
-  function restore(json) {
-    const s = JSON.parse(json);
-    scene.elements = s.elements;
-    scene.background = s.background;
-    selected = new Set([...selected].filter((id) => byId(id)));
-    announce();
+  // Whether the drawing is as it was when the step opened, without writing it all out again: elements that are the
+  // same objects didn't change; only the others are compared as text (a move by nothing makes a new, equal object).
+  function unchanged(b) {
+    const now = scene.elements;
+    if (!b || b.background !== scene.background || b.elements.length !== now.length) return false;
+    return now.every((e, i) => e === b.elements[i] || JSON.stringify(e) === JSON.stringify(b.elements[i]));
+  }
+  function restore(step) {
+    if (!step) return;
+    apply(step);
     changed();
   }
   function doUndo() {
-    if (!undo.length) return;
-    redo.push(snapshot());
-    restore(undo.pop());
+    if (!steps.canUndo) return;
+    steps.pushRedo(snapshot());
+    restore(steps.pop());
   }
   function doRedo() {
-    if (!redo.length) return;
-    undo.push(snapshot());
-    restore(redo.pop());
+    if (!steps.canRedo) return;
+    steps.push(snapshot());
+    restore(steps.popRedo());
   }
 
   // --- Tools and style ---
@@ -676,11 +801,14 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       r.readAsDataURL(file);
     });
   }
-  // A picture file → { data, w, h } ready to keep (scaled down if it is very big), or null if it isn't one we take.
+  // A picture file → { data, w, h } ready to keep (scaled down if it is very big), or null if it isn't one we take,
+  // or 'too_big' if it has too many pixels to decode safely (read from its header, before decoding).
   async function loadPicture(file) {
     const type = String(file?.type || '').replace('image/', '');
     if (!E.IMAGE_TYPES.includes(type) || file.size > 50 * 1024 * 1024) return null;
     const data = await readAsDataUrl(file);
+    if (!E.imageSize(data)) return null;
+    if (!E.imageFits(data)) return 'too_big';
     const img = new Image();
     img.src = data;
     await img.decode();
@@ -704,6 +832,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     try {
       pic = await loadPicture(file);
     } catch { /* not a picture the browser can read */ }
+    if (pic === 'too_big') {
+      onNotice(tr('That picture is too big to use (more than 50 megapixels).'));
+      return false;
+    }
     if (!pic) {
       onNotice(tr('That file is not a picture bsketch can use (PNG, JPEG, GIF or WebP).'));
       return false;
@@ -726,7 +858,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     setTool('select');
     select([e.id]);
     changed();
-    return true;
+    return !!byId(e.id); // false if it was undone for passing the limits
   }
   imageInput.addEventListener('change', () => {
     const [file] = imageInput.files;
@@ -832,7 +964,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const c = viewCenter();
     finishText();
     commit();
-    const t = { ...E.createElement('text', c.x, c.y, { ...style, fill: 'transparent' }), text: text.replace(/\s+$/, '').slice(0, 10000) };
+    const t = { ...E.createElement('text', c.x, c.y, { ...style, fill: 'transparent' }), text: text.replace(/\s+$/, '').slice(0, E.MAX_TEXT) };
     addElements([t]);
     changed();
   });
@@ -886,7 +1018,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     await loadLibrary();
     if (libItems.length >= E.MAX_LIBRARY_ITEMS) return onNotice(tr('The library is full: remove something first.'));
     const elements = structuredClone(s);
-    libItems = [{ id: E.newId(), name: '', elements, files: E.filesFor(elements, scene.files) }, ...libItems];
+    const next = [{ id: E.newId(), name: '', elements, files: E.filesFor(elements, scene.files) }, ...libItems];
+    // Its pictures must fit with the rest, or the library would lose items the next time it opens.
+    if (E.libraryOverLimits(next)) return onNotice(tr('The library is full: remove something first.'));
+    libItems = next;
     renderLibrary();
     await saveLibrary();
   }
@@ -932,10 +1067,24 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       return onNotice(tr('That file is not a library.'));
     }
     await loadLibrary();
-    libItems = [...items, ...libItems].slice(0, E.MAX_LIBRARY_ITEMS);
+    // What fits (items and pictures) goes in first, in order; the rest is left out and the notice says so. (Before,
+    // the oldest items were dropped to make room, and lost without a word.)
+    let room = E.MAX_LIBRARY_ITEMS - libItems.length;
+    let chars = E.MAX_FILES_CHARS - libItems.reduce((n, it) => n + E.pictureChars(it.elements, it.files), 0);
+    const fit = [];
+    for (const it of items) {
+      const size = E.pictureChars(it.elements, it.files);
+      if (room <= 0 || size > chars) continue;
+      fit.push(it);
+      room -= 1;
+      chars -= size;
+    }
+    const full = fit.length < items.length ? ` ${tr('The library is full: remove something first.')}` : '';
+    if (!fit.length) return onNotice(full.trim());
+    libItems = [...fit, ...libItems];
     renderLibrary();
     await saveLibrary();
-    onNotice(tr('Added to the library: {n}.').replace('{n}', items.length));
+    onNotice(tr('Added to the library: {n}.').replace('{n}', fit.length) + full);
   });
 
   // Moves some elements. An arrow moved without its shape is no longer attached to it; `keep` is
@@ -1040,7 +1189,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       const p = root.requestFullscreen?.();
       if (p?.catch) p.catch(() => {});
     } catch { /* full screen refused: present in the window */ }
-    status.textContent = tr('Presenting. Arrow keys move through the slides; Escape ends.');
+    ink.clear();
+    inkCount.clear();
+    setPresentTool('laser');
+    status.textContent = tr('Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.');
     showSlide();
     root.focus();
   }
@@ -1049,6 +1201,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const back = presenting;
     presenting = null;
     laser = [];
+    ink.clear();
+    inkCount.clear();
+    inkStroke = null;
     clearInterval(timerTick);
     notesView.hidden = true;
     root.classList.remove('sk-presenting');
@@ -1071,6 +1226,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const n = presenting.slides.length;
     presenting.at = to ?? Math.max(0, Math.min(n - 1, presenting.at + d));
     laser = [];
+    inkStroke = null;
     showSlide();
   }
   function presentKey(ev) {
@@ -1081,17 +1237,22 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     else if (k === 'Home') goSlide(0, 0);
     else if (k === 'End') goSlide(0, presenting.slides.length - 1);
     else if (k === 'n' || k === 'N') toggleNotes();
+    else if (k === 'p' || k === 'P') setPresentTool('pen');
+    else if (k === 'l' || k === 'L') setPresentTool('laser');
+    else if (k === 'c' || k === 'C') clearInk();
     else return;
     ev.preventDefault();
   }
-  document.addEventListener('fullscreenchange', () => {
+  // On the document, so it is taken away in destroy() (an embedder mounts and destroys editors).
+  function onFullscreen() {
     // Leaving full screen (Escape in the browser) ends the presentation too.
     if (presenting && document.fullscreenElement !== root && presenting.wasFull) stopPresenting();
     else if (presenting && document.fullscreenElement === root) {
       presenting.wasFull = true;
       showSlide();
     }
-  });
+  }
+  document.addEventListener('fullscreenchange', onFullscreen);
   // The laser: a red trail that fades in LASER_MS; repainted while it lasts.
   const LASER_MS = 900;
   function laserAt(ev) {
@@ -1127,6 +1288,86 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     ctx.fill();
     ctx.restore();
     if (!laserTimer) laserTimer = setTimeout(() => { laserTimer = 0; if (alive) redraw(); }, 30);
+  }
+
+  // The pen: ink on the slide while presenting, with a finger, a stylus or the mouse. Each slide keeps its own until
+  // it is cleared; it is never saved in the drawing, and it goes when the presentation ends.
+  const INK = '#e61e1e';
+  const MAX_INK_POINTS = 20000; // per slide
+  const ink = new Map(); // slide index → [{ id, width, points: [{ x, y }] }]
+  const inkCount = new Map(); // slide index → how many points it has, kept as they come
+  let inkTool = 'laser';
+  let inkStroke = null;
+  let penSeen = false; // once a stylus draws, touches are the hand resting on the screen
+  function setPresentTool(t) {
+    inkTool = t;
+    laserBtn.setAttribute('aria-pressed', String(t === 'laser'));
+    penBtn.setAttribute('aria-pressed', String(t === 'pen'));
+    laser = [];
+    inkStroke = null;
+    if (!presenting) return;
+    canvas.style.cursor = t === 'pen' ? 'crosshair' : 'none';
+    status.textContent = t === 'pen' ? tr('Pen: draw on the slide. C clears it.') : tr('Laser pointer.');
+    redraw();
+  }
+  const inkPoints = () => inkCount.get(presenting.at) || 0;
+  function addInkPoint(e) {
+    inkStroke.points.push(toWorld(e.clientX, e.clientY));
+    inkCount.set(presenting.at, inkPoints() + 1);
+  }
+  function inkDown(ev) {
+    if (ev.button > 0) return;
+    if (ev.pointerType === 'pen') penSeen = true;
+    else if (ev.pointerType === 'touch' && penSeen) return;
+    if (inkPoints() >= MAX_INK_POINTS) return;
+    canvas.setPointerCapture?.(ev.pointerId);
+    inkStroke = { id: ev.pointerId, width: 3 / view.zoom, points: [] };
+    addInkPoint(ev);
+    if (!ink.has(presenting.at)) ink.set(presenting.at, []);
+    ink.get(presenting.at).push(inkStroke);
+    redraw();
+  }
+  function inkMove(ev) {
+    if (!inkStroke || inkStroke.id !== ev.pointerId) return;
+    // A stylus sends many more points than there are frames: all of them, for a smooth line.
+    const events = ev.getCoalescedEvents?.() || [];
+    for (const e of events.length ? events : [ev]) {
+      if (inkPoints() >= MAX_INK_POINTS) { inkStroke = null; break; }
+      addInkPoint(e);
+    }
+    redraw();
+  }
+  function inkUp(ev) {
+    if (inkStroke?.id === ev.pointerId) inkStroke = null;
+  }
+  function clearInk() {
+    if (!presenting) return;
+    ink.delete(presenting.at);
+    inkCount.delete(presenting.at);
+    inkStroke = null;
+    redraw();
+  }
+  function paintInk() {
+    const strokes = ink.get(presenting.at);
+    if (!strokes?.length) return;
+    ctx.save();
+    ctx.translate(view.x, view.y);
+    ctx.scale(view.zoom, view.zoom);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    for (const st of strokes) {
+      const pts = st.points;
+      ctx.lineWidth = st.width;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      if (pts.length === 1) ctx.lineTo(pts[0].x + 0.01, pts[0].y); // a dot
+      // Through the middle of each pair of points: a smooth line, not a polygon.
+      for (let i = 1; i < pts.length - 1; i++) ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+      if (pts.length > 1) ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // --- Search ---
@@ -1417,7 +1658,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     textBox.hidden = true;
     const t = byId(id);
     if (!t) return;
-    const text = textBox.value.replace(/\s+$/, '');
+    const text = textBox.value.replace(/\s+$/, '').slice(0, E.MAX_TEXT);
     if (!text.trim()) {
       update(scene.elements.filter((e) => e.id !== id));
       selected.delete(id);
@@ -1478,7 +1719,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', rot: 'grab', p0: 'move', p1: 'move', mid: 'grab' };
 
   canvas.addEventListener('pointerdown', (ev) => {
-    if (presenting) { laserAt(ev); return; } // presenting: the pointer is a laser, nothing changes
+    // Presenting: the pointer is a laser or a pen; the drawing itself never changes.
+    if (presenting) { if (inkTool === 'pen') inkDown(ev); else laserAt(ev); return; }
     if (ev.button === 2) return; // the context menu, not a tool
     if (pointers.size >= 2) return; // a third finger changes nothing
     if (tool !== 'text') root.focus({ preventScroll: true });
@@ -1591,7 +1833,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   canvas.addEventListener('pointermove', (ev) => {
-    if (presenting) { laserAt(ev); return; }
+    if (presenting) { if (inkTool === 'pen') inkMove(ev); else laserAt(ev); return; }
     if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (!action) {
       if (tool === 'select') {
@@ -1700,7 +1942,15 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       let dy = q.y - start.y;
       const list = scene.elements.map((e) => {
         if (e.id !== action.id) return e;
-        if (e.type === 'draw') return { ...e, points: [...e.points, { x: dx, y: dy }] };
+        if (e.type === 'draw') {
+          // A stroke holds at most MAX_POINTS points (more would be cut when the drawing opens again).
+          if (e.points.length >= E.MAX_POINTS) {
+            if (!action.full) tooBig();
+            action.full = true;
+            return e;
+          }
+          return { ...e, points: [...e.points, { x: dx, y: dy }] };
+        }
         if (e.type === 'line' || e.type === 'arrow') {
           if (ev.shiftKey) {
             // Angles in 15-degree steps.
@@ -1730,6 +1980,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   });
 
   function endPointer(ev) {
+    if (presenting) { inkUp(ev); return; }
     pointers.delete(ev.pointerId);
     if (!action) return;
     if (action.kind === 'pinch') {
@@ -1965,8 +2216,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     scene = structuredClone(next);
     update(scene.elements);
     selected.clear();
-    undo.length = 0;
-    redo.length = 0;
+    steps.clear();
+    before = null;
     pending = false;
     if (fit) requestAnimationFrame(() => zoomToFit());
     redraw();
@@ -2019,6 +2270,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       alive = false;
       ro.disconnect();
       offImages();
+      forgetPictures(scene.files);
+      document.removeEventListener('fullscreenchange', onFullscreen);
       clearTimeout(flowTimer);
       clearTimeout(laserTimer);
       clearInterval(timerTick);

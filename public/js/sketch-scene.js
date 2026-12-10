@@ -1,4 +1,4 @@
-// Copied from serbenda/bsketch (js/scene.js, commit 0990462) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/scene.js, commit 00dba50) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // A drawing's scene: a list of elements with their style. Pure functions (no DOM) to create, measure,
@@ -75,11 +75,109 @@ export const IMAGE_TYPES = ['png', 'jpeg', 'gif', 'webp'];
 export const MAX_IMAGE_CHARS = 10 * 1024 * 1024; // ~7.5 MB of picture
 export const MAX_FILES_CHARS = 60 * 1024 * 1024; // all the pictures of one drawing
 export const MAX_FILE_BYTES = 100 * 1024 * 1024; // a file bigger than this isn't read at all
-const MAX_FILES = 500;
+export const MAX_FILES = 500;
 const DATA_URL_RE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 // Names an object must never take from a file (they would reach its prototype).
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+// The format's limits (docs/FORMAT.md): a file is cut to them on opening, so the editor never makes a drawing that
+// passes them (see overLimits) and serializeScene refuses one.
+export const MAX_ELEMENTS = 20000;
+export const MAX_POINTS = 5000; // per line, arrow or pencil stroke
+export const MAX_TEXT = 10000; // characters per text
 export const isImageData = (v) => typeof v === 'string' && v.length <= MAX_IMAGE_CHARS && DATA_URL_RE.test(v);
+
+// --- A picture's size, read from its header (no decoding): PNG, GIF, JPEG and WebP, by their bytes rather than the
+// type the URL claims (browsers go by the bytes). Pictures too big to decode safely are refused before decoding:
+// inserting one says so, and one in a file is shown as a grey box (it stays in the file). ---
+export const MAX_IMAGE_PIXELS = 50_000_000; // a 48-megapixel phone photo fits; decoded, about 200 MB
+export const MAX_IMAGE_SIDE = 32768;
+// The first `n` bytes of a base64 data: URL, as a byte string ('' if it isn't one).
+function bytesOf(data, n = Infinity) {
+  const at = data.indexOf(',');
+  if (at < 0) return '';
+  const b64 = data.slice(at + 1, n === Infinity ? undefined : at + 1 + Math.ceil(n / 3) * 4);
+  try {
+    return atob(b64.length % 4 === 1 ? b64.slice(0, -1) : b64);
+  } catch {
+    return '';
+  }
+}
+const u16be = (b, i) => (b.charCodeAt(i) << 8) | b.charCodeAt(i + 1);
+const u16le = (b, i) => b.charCodeAt(i) | (b.charCodeAt(i + 1) << 8);
+const u32be = (b, i) => ((b.charCodeAt(i) << 24) >>> 0) + (b.charCodeAt(i + 1) << 16) + (b.charCodeAt(i + 2) << 8) + b.charCodeAt(i + 3);
+const u24le = (b, i) => b.charCodeAt(i) | (b.charCodeAt(i + 1) << 8) | (b.charCodeAt(i + 2) << 16);
+// A JPEG's size, read from its markers the way libjpeg (and so the browser) reads them before decoding
+// (`next_marker` and `read_markers` in jdmarker.c): bytes that are not a marker are skipped, FF 00 included (a
+// stuffed byte, not a marker), and so are FF fill bytes; RSTn and TEM have no length; the segments libjpeg skips
+// by their length (APPn, COM, DQT, DHT, DAC, DRI, DNL) are skipped by it; the first SOFn gives the size. Anything
+// else before it (SOS, EOI, a second SOI, JPG, JPGn, reserved markers, a length under 2) is an error to libjpeg,
+// and null here: a picture whose size can't be read is not decoded.
+const JPEG_SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+const JPEG_SKIP = new Set([0xc4, 0xcc, 0xdb, 0xdc, 0xdd, 0xfe, ...Array.from({ length: 16 }, (_, k) => 0xe0 + k)]);
+function jpegSize(b) {
+  let i = 2;
+  while (i + 1 < b.length) {
+    if (b.charCodeAt(i) !== 0xff) { i += 1; continue; } // not a marker
+    const m = b.charCodeAt(i + 1);
+    if (m === 0xff) { i += 1; continue; } // fill byte
+    if (m === 0x00 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // stuffed byte, TEM, RSTn
+    if (JPEG_SOF.has(m)) return i + 8 < b.length ? { w: u16be(b, i + 7), h: u16be(b, i + 5) } : null;
+    if (!JPEG_SKIP.has(m) || i + 3 >= b.length) return null;
+    const len = u16be(b, i + 2);
+    if (len < 2) return null;
+    i += 2 + len;
+  }
+  return null;
+}
+// A GIF's frames may be bigger than its "screen": browsers then grow the picture, so every frame is read.
+function gifSize(b) {
+  let w = u16le(b, 6);
+  let h = u16le(b, 8);
+  let i = 13 + (b.charCodeAt(10) & 0x80 ? 3 * 2 ** ((b.charCodeAt(10) & 7) + 1) : 0);
+  const blocks = () => {
+    while (i < b.length) {
+      const n = b.charCodeAt(i);
+      i += 1 + n;
+      if (!n) return;
+    }
+  };
+  while (i < b.length) {
+    const kind = b.charCodeAt(i);
+    if (kind === 0x3b) break; // the end
+    if (kind === 0x21) { i += 2; blocks(); continue; } // an extension
+    if (kind !== 0x2c || i + 10 > b.length) return null;
+    w = Math.max(w, u16le(b, i + 1) + u16le(b, i + 5));
+    h = Math.max(h, u16le(b, i + 3) + u16le(b, i + 7));
+    const flags = b.charCodeAt(i + 9);
+    i += 10 + (flags & 0x80 ? 3 * 2 ** ((flags & 7) + 1) : 0) + 1; // the frame, its colours, its LZW code size
+    blocks();
+  }
+  return { w, h };
+}
+export function imageSize(data) {
+  if (typeof data !== 'string' || !/^data:image\/[a-z]+;base64,/.test(data)) return null;
+  let b = bytesOf(data, 64);
+  let size = null;
+  if (b.startsWith('\x89PNG\r\n\x1a\n') && b.slice(12, 16) === 'IHDR') size = { w: u32be(b, 16), h: u32be(b, 20) };
+  else if (/^GIF8[79]a/.test(b)) size = gifSize(bytesOf(data));
+  else if (b.startsWith('RIFF') && b.slice(8, 12) === 'WEBP') {
+    const chunk = b.slice(12, 16);
+    if (chunk === 'VP8 ' && b.length >= 30) size = { w: u16le(b, 26) & 0x3fff, h: u16le(b, 28) & 0x3fff };
+    else if (chunk === 'VP8L' && b.length >= 25) {
+      const [b0, b1, b2, b3] = [21, 22, 23, 24].map((k) => b.charCodeAt(k));
+      size = { w: 1 + (b0 | ((b1 & 0x3f) << 8)), h: 1 + ((b1 >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)) };
+    } else if (chunk === 'VP8X' && b.length >= 30) size = { w: 1 + u24le(b, 24), h: 1 + u24le(b, 27) };
+  } else if (b.startsWith('\xff\xd8')) {
+    b = bytesOf(data, 256 * 1024);
+    size = jpegSize(b) || jpegSize(bytesOf(data));
+  }
+  return size && size.w > 0 && size.h > 0 ? size : null;
+}
+// Whether a picture can be decoded: its size is known and within the limits.
+export function imageFits(data) {
+  const s = imageSize(data);
+  return !!s && s.w <= MAX_IMAGE_SIDE && s.h <= MAX_IMAGE_SIDE && s.w * s.h <= MAX_IMAGE_PIXELS;
+}
 
 // The files a list of elements uses, taken from `files` (nothing else is kept).
 export function filesFor(elements, files) {
@@ -940,7 +1038,10 @@ function sameAs(el, out) {
 
 // Three-way merge of two versions of a drawing (mine and another device's) from the one both started
 // from, element by element by id. If both changed the same element differently, mine wins and
-// `conflict` is true (the caller can keep the other version separately).
+// `conflict` is true (the caller can keep the other version separately). If the union would pass the format's
+// limits, the result is mine alone with `conflict` true and `limit` naming the limit: what theirs adds stays in
+// their version, for the caller to keep like any conflict, and the result is never a scene serializeScene refuses
+// (unless mine already was).
 export function mergeScenes(base, mine, theirs) {
   const key = (e) => JSON.stringify(e);
   const B = new Map(base.elements.map((e) => [e.id, key(e)]));
@@ -986,6 +1087,8 @@ export function mergeScenes(base, mine, theirs) {
   const scene = { ...mine, background: bg, elements };
   if (Object.keys(files).length) scene.files = files;
   else delete scene.files;
+  const limit = overLimits(scene);
+  if (limit) return { scene: mine, conflict: true, limit };
   return { scene, conflict };
 }
 
@@ -1062,7 +1165,7 @@ export function cleanElement(raw) {
   }
   if (isLinear(el)) {
     // Points are relative to x, y; where they land stays within ±MAX_COORD like any coordinate.
-    const pts = Array.isArray(raw.points) ? raw.points.slice(0, 5000).map((p) => ({ x: coord(el.x + num(p?.x)) - el.x, y: coord(el.y + num(p?.y)) - el.y })) : [];
+    const pts = Array.isArray(raw.points) ? raw.points.slice(0, MAX_POINTS).map((p) => ({ x: coord(el.x + num(p?.x)) - el.x, y: coord(el.y + num(p?.y)) - el.y })) : [];
     if (!pts.length) return null;
     el.points = pts;
   } else if (el.type !== 'frame') {
@@ -1070,7 +1173,7 @@ export function cleanElement(raw) {
     if (angle) el.angle = angle;
   }
   if (el.type === 'text') {
-    el.text = str(raw.text).slice(0, 10000);
+    el.text = str(raw.text).slice(0, MAX_TEXT);
     if (raw.font !== 'hand' && typeof raw.font === 'string' && Object.hasOwn(FONTS, raw.font)) el.font = raw.font;
     if (ref(raw.containerId)) {
       el.containerId = ref(raw.containerId);
@@ -1110,20 +1213,69 @@ function sceneFrom(data) {
     type: FORMAT,
     version: VERSION,
     background: color(data.background, '#ffffff'),
-    elements: data.elements.slice(0, 20000).map(cleanElement).filter(Boolean),
+    elements: data.elements.slice(0, MAX_ELEMENTS).map(cleanElement).filter(Boolean),
   }, cleanFiles(data.files));
+}
+
+// Ids must be unique (docs/FORMAT.md). In a file that repeats one, the first element keeps it (and what refers to
+// it goes to that one); later ones get new ids, so selecting or deleting one never takes another with it. A valid
+// file comes back as it was.
+function uniqueIds(elements) {
+  const seen = new Set();
+  if (elements.every((e) => !seen.has(e.id) && seen.add(e.id))) return elements;
+  const taken = new Set(elements.map((e) => e.id));
+  const kept = new Set();
+  return elements.map((e) => {
+    if (!kept.has(e.id)) {
+      kept.add(e.id);
+      return e;
+    }
+    let id = newId();
+    while (taken.has(id)) id = newId();
+    taken.add(id);
+    kept.add(id);
+    return { ...e, id };
+  });
 }
 
 // Keeps the pictures the elements use; a picture element whose file is missing or refused is dropped.
 function withFiles(scene, files) {
-  const elements = syncBindings(scene.elements.filter((e) => e.type !== 'image' || Object.hasOwn(files, e.fileId)));
+  const elements = syncBindings(uniqueIds(scene.elements).filter((e) => e.type !== 'image' || Object.hasOwn(files, e.fileId)));
   const used = filesFor(elements, files);
   const out = { ...scene, elements };
   if (Object.keys(used).length) out.files = used;
   return out;
 }
 
+// Which of the format's limits a scene passes ('elements', 'points', 'text', 'pictures'), or null if it fits. A
+// scene that passes one would lose something when opened again (opening cuts a file to them), so the editor undoes
+// a change that would pass one, and serializeScene refuses to write it.
+export function overLimits(scene) {
+  const els = scene?.elements || [];
+  if (els.length > MAX_ELEMENTS) return 'elements';
+  for (const e of els) {
+    if (Array.isArray(e.points) && e.points.length > MAX_POINTS) return 'points';
+    if (typeof e.text === 'string' && e.text.length > MAX_TEXT) return 'text';
+  }
+  // The pictures as they would be written.
+  const files = Object.values(filesFor(els, scene.files));
+  if (files.length > MAX_FILES || files.reduce((n, v) => n + v.length, 0) > MAX_FILES_CHARS) return 'pictures';
+  return null;
+}
+
+// Characters of the pictures some elements use, as they would be written.
+export const pictureChars = (elements, files) => Object.values(filesFor(elements, files)).reduce((n, v) => n + v.length, 0);
+
+// The same for a library: at most MAX_LIBRARY_ITEMS items, and their pictures within one drawing's limit (as
+// parseLibrary keeps them).
+export function libraryOverLimits(items) {
+  if (items.length > MAX_LIBRARY_ITEMS) return 'items';
+  return items.reduce((n, it) => n + pictureChars(it.elements, it.files), 0) > MAX_FILES_CHARS ? 'pictures' : null;
+}
+
 export function serializeScene(scene) {
+  const over = overLimits(scene);
+  if (over) throw Object.assign(new Error('over_limits'), { limit: over });
   const files = filesFor(scene.elements, scene.files);
   const data = { type: FORMAT, version: VERSION, background: scene.background, elements: scene.elements };
   if (Object.keys(files).length) data.files = files;
@@ -1145,7 +1297,7 @@ function excalidrawHeads(e) {
 export function fromExcalidraw(data) {
   const map = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', freedraw: 'draw', text: 'text', image: 'image', frame: 'frame', magicframe: 'frame' };
   const elements = [];
-  for (const e of Array.isArray(data.elements) ? data.elements.slice(0, 20000) : []) {
+  for (const e of Array.isArray(data.elements) ? data.elements.slice(0, MAX_ELEMENTS) : []) {
     if (!e || e.isDeleted || typeof e.type !== 'string' || !Object.hasOwn(map, e.type)) continue;
     const el = cleanElement({
       id: e.id,
@@ -1175,7 +1327,8 @@ export function fromExcalidraw(data) {
       startId: e.startBinding?.elementId,
       endId: e.endBinding?.elementId,
       group: Array.isArray(e.groupIds) ? e.groupIds[e.groupIds.length - 1] : undefined,
-      points: Array.isArray(e.points) ? e.points.map((p) => ({ x: p?.[0], y: p?.[1] })) : undefined,
+      // Cut before mapping: a file with millions of points makes no more objects than are kept.
+      points: Array.isArray(e.points) ? e.points.slice(0, MAX_POINTS).map((p) => ({ x: p?.[0], y: p?.[1] })) : undefined,
       fileId: e.fileId,
       name: e.name,
     });
@@ -1251,7 +1404,7 @@ export function toExcalidraw(scene) {
     files[id] = { id, mimeType: dataURL.slice(5, dataURL.indexOf(';')), dataURL, created: 0 };
   }
   return {
-    type: 'excalidraw', version: 2, source: 'https://bendi.dev/bsketch/', elements: out,
+    type: 'excalidraw', version: 2, source: 'https://bsketch.bendi.dev/', elements: out,
     appState: { viewBackgroundColor: scene.background || '#ffffff', gridSize: null }, files,
   };
 }
@@ -1393,9 +1546,10 @@ export function parseLibrary(text) {
   }
   let raw;
   if (data?.type === LIBRARY_FORMAT && Array.isArray(data.items)) {
-    raw = data.items.map((it) => ({ name: it?.name, scene: { type: FORMAT, elements: Array.isArray(it?.elements) ? it.elements : [], files: it?.files } }));
+    raw = data.items.slice(0, MAX_LIBRARY_ITEMS).map((it) => ({ name: it?.name, scene: { type: FORMAT, elements: Array.isArray(it?.elements) ? it.elements : [], files: it?.files } }));
   } else if (data?.type === 'excalidrawlib' && (Array.isArray(data.libraryItems) || Array.isArray(data.library))) {
-    const list = Array.isArray(data.libraryItems) ? data.libraryItems.map((it) => ({ name: it?.name, elements: it?.elements })) : data.library.map((els) => ({ elements: els }));
+    // Cut before mapping (as below): only the items that can be kept are looked at.
+    const list = Array.isArray(data.libraryItems) ? data.libraryItems.slice(0, MAX_LIBRARY_ITEMS).map((it) => ({ name: it?.name, elements: it?.elements })) : data.library.slice(0, MAX_LIBRARY_ITEMS).map((els) => ({ elements: els }));
     // The pictures are shared by every item: checked once, and each item keeps only the ones it uses.
     const files = cleanFiles(data.files);
     raw = list.map((it) => ({ name: it.name, scene: { type: 'excalidraw', elements: Array.isArray(it.elements) ? it.elements : [], files } }));
