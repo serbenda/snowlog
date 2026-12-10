@@ -863,24 +863,25 @@ test('a drawing change past the format\'s limits is not done, with a notice, and
   await page.press('Enter');
   await page.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")');
   await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
-  // Elements copied in the editor, pasted: one box fits; 20,000 more would pass what a drawing can hold.
-  const paste = (n) => page.eval(`(() => {
-    const elements = Array.from({ length: ${n} }, (_, i) => ({ id: 'p' + i, type: 'rectangle', x: (i % 100) * 20, y: Math.floor(i / 100) * 20, w: 10, h: 10, seed: 1 }));
+  // Elements copied in the editor, pasted: three texts fit; 20,000 boxes more would pass what a drawing can hold.
+  const paste = (elements) => page.eval(`(() => {
     const dt = new DataTransfer();
-    dt.setData('text/plain', JSON.stringify({ type: 'bsketch-clipboard', version: 1, elements }));
+    dt.setData('text/plain', JSON.stringify({ type: 'bsketch-clipboard', version: 1, elements: ${elements} }));
     document.querySelector('#drawing .sk-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     return true;
   })()`);
-  await paste(1);
+  await paste(`['one', 'two', 'three'].map((text, i) => ({ id: 't' + i, type: 'text', x: 0, y: i * 40, w: 60, h: 30, seed: 1, text }))`);
   await page.waitFor('document.getElementById("st-sync").textContent === "Saved"');
-  await paste(20000);
+  await paste(`Array.from({ length: 20000 }, (_, i) => ({ id: 'p' + i, type: 'rectangle', x: (i % 100) * 20, y: Math.floor(i / 100) * 20, w: 10, h: 10, seed: 1 }))`);
   await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => /go past what a drawing can hold/.test(n.textContent))', 30000);
   assert.equal(await page.eval('document.getElementById("st-sync").textContent'), 'Saved', 'nothing to save: the change was not done');
-  // The drawing kept its box: the note shows it.
+  // The drawing kept exactly its three elements: the note shows them (each text is one <text>, and nothing else is).
   await page.click('.tree-row', 'Floor plan');
   await page.waitFor('document.getElementById("drawing").hidden && !document.getElementById("note").hidden');
   await page.press('E', { ctrl: true });
   await page.waitFor('!!document.querySelector("#reading .embed-sketch svg")', 30000);
+  assert.deepEqual(await page.eval('[...document.querySelectorAll("#reading .embed-sketch svg text")].map((t) => t.textContent)'), ['one', 'two', 'three']);
+  assert.equal(await page.eval('document.querySelectorAll("#reading .embed-sketch svg path").length'), 0, 'no box was kept');
   // A .sketch file past the limits is not attached cut: it is refused with a notice.
   await page.press('E', { ctrl: true });
   const drawings = await page.eval('Object.keys(document.querySelectorAll(".tree-row")).length');

@@ -5,8 +5,8 @@
 // over them is refused instead of stored cut.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawingBytes, readDrawing, mergeDrawing, importDrawing, fileOverLimits, isOverLimits } from '../public/js/drawing.js';
-import { emptyScene, overLimits, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT } from '../public/js/sketch-scene.js';
+import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing, lostOnOpen, isOverLimits } from '../public/js/drawing.js';
+import { emptyScene, overLimits, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT, MAX_FILE_BYTES } from '../public/js/sketch-scene.js';
 
 const box = (id, x = 0) => ({ id, type: 'rectangle', x, y: 0, w: 10, h: 10, seed: 1 });
 const boxes = (prefix, n) => Array.from({ length: n }, (_, i) => box(`${prefix}${i}`, i));
@@ -54,16 +54,44 @@ test('an import over the limits is refused, not stored cut; sketch and Excalidra
   refused({ type: 'sketch', version: 1, elements: boxes('e', MAX_ELEMENTS + 1) }, 'elements');
   refused({ type: 'sketch', version: 1, elements: [{ id: 't', type: 'text', x: 0, y: 0, w: 1, h: 1, text: 'x'.repeat(MAX_TEXT + 1) }] }, 'text');
   refused({ type: 'excalidraw', elements: [{ id: 'f', type: 'freedraw', x: 0, y: 0, points: Array.from({ length: MAX_POINTS + 1 }, (_, i) => [i, 0]) }] }, 'points');
-  // Excalidraw's deleted elements don't count.
-  const deleted = Array.from({ length: MAX_ELEMENTS + 1 }, (_, i) => ({ id: `d${i}`, type: 'rectangle', x: 0, y: 0, width: 1, height: 1, isDeleted: i > 0 }));
-  assert.equal(fileOverLimits({ type: 'excalidraw', elements: deleted }), null);
-  assert.equal(readDrawing(importDrawing(enc({ type: 'excalidraw', elements: deleted }))).elements.length, 1);
-  // Unused pictures don't count; used ones do.
-  assert.equal(fileOverLimits({ elements: [], files: Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`p${i}`, 'data:image/png;base64,AA=='])) }), null);
-  const used = Array.from({ length: 501 }, (_, i) => ({ id: `i${i}`, type: 'image', fileId: `p${i}` }));
-  assert.equal(fileOverLimits({ elements: used, files: Object.fromEntries(used.map((e) => [e.fileId, { dataURL: 'data:image/png;base64,AA==' }])) }), 'pictures');
+  // Excalidraw: the element list is cut at MAX_ELEMENTS before deleted ones are skipped, so deleted ones count for the
+  // cut, but losing only deleted ones loses nothing.
+  const exBox = (id, isDeleted = false) => ({ id, type: 'rectangle', x: 0, y: 0, width: 1, height: 1, isDeleted });
+  const deletedFirst = [...Array.from({ length: MAX_ELEMENTS }, (_, i) => exBox(`d${i}`, true)), exBox('live')];
+  refused({ type: 'excalidraw', elements: deletedFirst }, 'elements');
+  const deletedLast = [exBox('live'), ...Array.from({ length: MAX_ELEMENTS }, (_, i) => exBox(`d${i}`, true))];
+  assert.deepEqual(readDrawing(importDrawing(enc({ type: 'excalidraw', elements: deletedLast }))).elements.map((e) => e.id), ['live']);
+  // A .sketch file has no deleted elements: one marked isDeleted is drawn, and counts.
+  const marked = Array.from({ length: MAX_ELEMENTS + 1 }, (_, i) => ({ ...box(`s${i}`, i), isDeleted: true }));
+  refused({ type: 'sketch', version: 1, elements: marked }, 'elements');
+  // Excalidraw's text is originalText when it has one (text is only its wrapped copy).
+  refused({ type: 'excalidraw', elements: [{ id: 't', type: 'text', x: 0, y: 0, width: 1, height: 1, text: 'short', originalText: 'x'.repeat(MAX_TEXT + 1) }] }, 'text');
+  // Pictures: unused entries listed first can push out a used one (the engine keeps the first 500 entries).
+  const pic = 'data:image/png;base64,AA==';
+  const image = (id, fileId) => ({ id, type: 'image', x: 0, y: 0, w: 10, h: 10, fileId });
+  const unusedFirst = { ...Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`u${i}`, pic])), used: pic };
+  refused({ type: 'sketch', version: 1, elements: [image('i', 'used')], files: unusedFirst }, 'pictures');
+  // Unused pictures alone lose nothing (they were never part of the drawing).
+  assert.equal(lostOnOpen({ type: 'sketch', elements: [], files: unusedFirst }, emptyScene()), null);
+  // A used picture over ~7.5 MB (10 MB of base64) is dropped on opening: refused.
+  const huge = `data:image/png;base64,${'A'.repeat(10 * 1024 * 1024 + 4)}`;
+  refused({ type: 'sketch', version: 1, elements: [image('i', 'big')], files: { big: huge } }, 'pictures');
+  refused({ type: 'excalidraw', elements: [{ id: 'i', type: 'image', x: 0, y: 0, width: 10, height: 10, fileId: 'big' }], files: { big: { dataURL: huge } } }, 'pictures');
+  // A used picture that fits is kept.
+  assert.deepEqual(Object.keys(readDrawing(importDrawing(enc({ type: 'sketch', version: 1, elements: [image('i', 'p')], files: { p: pic } }))).files), ['p']);
+  // A file past the engine's size isn't read at all.
+  assert.throws(() => loadDrawing({ length: MAX_FILE_BYTES + 1 }), (e) => isOverLimits(e) && e.limit === 'file');
   // Within the limits it is stored; not a drawing is bad_file.
   assert.deepEqual(readDrawing(importDrawing(enc({ type: 'sketch', version: 1, elements: [box('a')] }))).elements.map((e) => e.id), ['a']);
   assert.throws(() => importDrawing(new TextEncoder().encode('{nope')), /bad_file/);
   assert.throws(() => importDrawing(enc({ type: 'other' })), /bad_file/);
+});
+
+test('opening a stored drawing says what opening cut, so the app can open it read-only', () => {
+  const over = loadDrawing(enc({ type: 'sketch', version: 1, elements: boxes('e', MAX_ELEMENTS + 5) }));
+  assert.equal(over.lost, 'elements');
+  assert.equal(over.scene.elements.length, MAX_ELEMENTS, 'the scene is the cut one: saving it would lose the rest');
+  const fine = loadDrawing(drawingBytes(scene([box('a'), box('b')])));
+  assert.equal(fine.lost, null);
+  assert.deepEqual(fine.scene.elements.map((e) => e.id), ['a', 'b']);
 });

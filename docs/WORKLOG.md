@@ -16,6 +16,40 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — P28 review fixes: what opening cuts, read-only and unread drawings, honest merge notices
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
+- **What:**
+  - `drawing.js`: `fileOverLimits` (a prediction) replaced by `lostOnOpen`, which compares the parsed scene with
+    the file: the element list cut at 20,000 before deleted ones are skipped, `.sketch` elements counted whatever
+    their `isDeleted`, Excalidraw text as `originalText ?? text`, points, and every picture a kept element uses
+    that the scene lacks (unused entries pushing it out, or over ~7.5 MB). `loadDrawing` refuses a file over the
+    engine's 100 MB first and returns `{ scene, lost }`; `importDrawing` refuses when `lost`.
+  - `openDrawing`: a drawing whose read fails (offline, damaged) opens no editor, only an error in its place, so no
+    stroke can be saved over the real one; a stored drawing past the limits (cut on opening) opens read-only with
+    a notice, so no save makes the cut permanent.
+  - The vaults return `conflict.limit` from the attempt that made the copy (`Vault.saveFile`, `LocalVault.saveFile`),
+    so `saveDrawing` no longer keeps a `limit` variable across `vault.apply` attempts; `offerPendingDrawing` shows
+    the over-limits notice too.
+  - A fold past the limits while a clash copy was also made names both copies; if its own copy can't be stored
+    (two tries), `rebaseFile` (new in both vaults) makes the next save keep the stored version as a copy instead of
+    writing over it.
+  - The e2e test pastes three texts and checks the note's preview shows exactly those three and no box.
+  - Three new strings in the seven languages; `.drawing-error` style.
+- **Why:** The three reviewers reproduced imports cut without a word (the prediction didn't match what the engine
+  cuts), a stored over-limit drawing cut for good by its first save, an unread drawing replaced by an empty one, a
+  stale `limit` across attempts and a pending retry announced as "combined".
+- **Rejected:** Asking before the first save of an over-limit drawing (read-only is simpler and loses nothing);
+  storing the merged version with `storePendingDrawing` when its copy fails (one record per drawing: the editor's
+  own pending copy would replace it); parsing a file once (the engine only takes text).
+- **Files:** public/js/drawing.js, public/js/app.js, public/js/vault.js, public/js/localvault.js, public/css/app.css,
+  public/js/i18n-*.js, tests/drawing.test.mjs, tests/vault.test.mjs, tests/localvault.test.mjs,
+  tests/app-robustness.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md
+- **Tested:** `npm test` 316/316 (new: deleted elements, unused pictures, a long `originalText`, a used picture
+  over 10 MB, the 100 MB check, opening an over-limit drawing, `conflict.limit` and `rebaseFile` in both vaults,
+  the wiring of `openDrawing`, the fold and the pending retry); e2e 27/27 in Google Chrome; Semgrep `p/default` 0
+  findings; both portable builds.
+- **Pending:** the review's documentation items (next entry).
+
 ## 2026-12-10 — The drawing engine copied again, from bsketch 00dba50 (development)
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
 - **What:** `node scripts/update-sketch.mjs` from a scratch worktree of bsketch 00dba50 (removed afterwards): only

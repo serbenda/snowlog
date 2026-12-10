@@ -1218,7 +1218,8 @@ export class Vault {
   // Saves a new version of an attachment (a drawing). If it changed on another device since it was
   // read here, `merge(base, mine, theirs)` can combine both versions ({ bytes, conflict }); if it
   // cannot, or they clash, the other version is saved as a copy beside it.
-  // Devuelve { merged?: bytes guardados, conflict?: { id, path } }.
+  // Returns { merged?: the bytes saved, conflict?: { id, path, limit? } } (`limit` when the merge kept mine
+  // because the union would pass the format's limits).
   async saveFile(id, bytes, { merge = null } = {}) {
     const meta = this.index.files?.[id];
     if (!meta) throw new Error('missing');
@@ -1255,7 +1256,8 @@ export class Vault {
             } catch { /* could not combine: copy */ }
             if (joined?.bytes) out = joined.bytes;
             if (!joined?.bytes || joined.conflict) {
-              conflict = { id: C.randomId(), bytes: plain };
+              // `limit`: the merge kept mine because the union would pass the format's limits (this attempt's).
+              conflict = { id: C.randomId(), bytes: plain, limit: joined?.limit || null };
               changes.push({ path: filePath(conflict.id), content: C.toB64(await C.encryptBytes(this.dek, plain, conflict.id)) });
             }
           }
@@ -1273,7 +1275,15 @@ export class Vault {
     this.fileCache.set(conflict.id, conflict.bytes);
     this.fileBase.set(conflict.id, this.versionOf(conflict.id));
     this.fileBaseBytes.set(conflict.id, conflict.bytes);
-    return { ...res, conflict: { id: conflict.id, path: conflict.path } };
+    return { ...res, conflict: { id: conflict.id, path: conflict.path, ...(conflict.limit ? { limit: conflict.limit } : {}) } };
+  }
+
+  // The next save of this drawing treats the version stored now as changed elsewhere since `base`: it is merged
+  // with what is saved from `base`, or kept as a copy, never overwritten. For a version the editor could not take in
+  // (a merge past the format's limits) and that could not be stored as a copy at once.
+  rebaseFile(id, base) {
+    this.fileBase.set(id, '');
+    this.fileBaseBytes.set(id, base);
   }
 
   async deleteFile(id) {

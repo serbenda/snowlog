@@ -57,8 +57,30 @@ test('a merge past the limits keeps the other version apart, also when it is fol
   const save = app.slice(app.indexOf('function saveDrawing()'), app.indexOf('// Combines two versions of a drawing'));
   // Folded while drawing on: the editor keeps its drawing and the merged version is stored as a copy beside it.
   assert.match(save, /if \(!fold\.limit\) D\.editor\.setScene\(/);
-  assert.match(save, /if \(fold\?\.limit\) \{[\s\S]*apart = await vault\.addFile\(parentPath\(path\), `\$\{conflictName\(/);
-  assert.match(save, /if \(apart \|\| \(res\?\.conflict && limit\)\) \{/);
+  assert.match(save, /if \(fold\?\.limit\) \{[\s\S]*const copy = \(\) => vault\.addFile\(parentPath\(path\), `\$\{conflictName\(/);
+  // If the copy can't be stored (tried twice), the next save keeps the stored version as a copy (rebaseFile).
+  assert.match(save, /apart = await copy\(\);\s*\} catch \{\s*try \{\s*apart = await copy\(\);\s*\} catch \{\s*vault\.rebaseFile\(id, bytes\);/);
+  // The limit comes from this save's own result (the vault sets it per attempt), not from a variable kept across.
+  assert.match(save, /\} else if \(apart \|\| res\?\.conflict\?\.limit\) \{/);
+  assert.doesNotMatch(save, /let limit\b/);
+  // Two copies at once (a clash, then a fold past the limits): the notice names both.
+  assert.match(save, /if \(apart && res\?\.conflict\) \{[\s\S]*?the other versions are in “\{name\}” and “\{other\}”/);
+  // A pending drawing retried after unlocking uses the over-limits notice too.
+  const offer = app.slice(app.indexOf('async function offerPendingDrawing()'), app.indexOf('// A new drawing (empty, or from'));
+  assert.match(offer, /if \(res\.conflict\?\.limit\) notice\(trf\('With the changes made elsewhere, this drawing would go past what a drawing can hold/);
+});
+
+test('opening a drawing: a failed read opens no editor, and one already past the limits opens read-only', () => {
+  const open = app.slice(app.indexOf('async function openDrawing('), app.indexOf('function scheduleDrawingSave()'));
+  // The read fails: an error in the box and a return, before any createSketch (an empty editable scene would let the
+  // first stroke save over the real drawing).
+  const failed = open.slice(open.indexOf('} catch (e) {'), open.indexOf('D.editor = createSketch('));
+  assert.match(failed, /box\.replaceChildren\(h\('p', \{ class: 'error-text drawing-error', role: 'alert' \}, text\)\);\s*return;/);
+  assert.doesNotMatch(open, /emptySketch\(\)/);
+  // Cut on opening (loadDrawing's `lost`): read-only, with a notice.
+  assert.match(open, /loaded = loadDrawing\(await S\.vault\.readFile\(id\)\);/);
+  assert.match(open, /const readOnly = !!loaded\.lost;/);
+  assert.match(open, /createSketch\(box, \{\s*scene: loaded\.scene,\s*readOnly,/);
 });
 
 test('renewing the recovery code uploads what is being written before rotating, solo and shared', () => {

@@ -21,7 +21,7 @@ import { openCache } from './cache.js';
 import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch } from './sketch-scene.js';
-import { drawingBytes, readDrawing, mergeDrawing, importDrawing } from './drawing.js';
+import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing } from './drawing.js';
 import { toSvgElement as sketchSvg } from './sketch-render.js';
 import { textToElements } from './sketch-textdiagram.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
@@ -4255,17 +4255,28 @@ async function openDrawing(id) {
   $('st-words').textContent = '';
   $('st-chars').textContent = '';
   setStatus('loading');
-  let scene = emptySketch();
+  let loaded;
   try {
-    scene = parseSketch(new TextDecoder().decode(await S.vault.readFile(id)));
+    loaded = loadDrawing(await S.vault.readFile(id));
     setStatus('saved');
   } catch (e) {
+    // Not read (offline, damaged): no editor, so nothing can be saved over the real drawing.
+    if (D.id !== id) return;
+    const text = trf('The drawing could not be opened: {error}', { error: errText(e) });
     setStatus('error');
-    notice(trf('The drawing could not be opened: {error}', { error: errText(e) }), 'error');
+    notice(text, 'error');
+    box.replaceChildren(h('p', { class: 'error-text drawing-error', role: 'alert' }, text));
+    return;
   }
   if (D.id !== id) return;
+  box.replaceChildren();
+  // A drawing already past the format's limits (a backup restored, another app) was cut on opening: it opens
+  // read-only, so no save makes the cut permanent.
+  const readOnly = !!loaded.lost;
+  if (readOnly) notice(tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.'), 'error');
   D.editor = createSketch(box, {
-    scene,
+    scene: loaded.scene,
+    readOnly,
     onChange: () => scheduleDrawingSave(),
     // The library of pieces to reuse lives in the vault (encrypted in a GitHub vault, a plain file in a folder).
     library: { load: () => S.vault.readLibrary(), save: (text) => S.vault.saveLibrary(text) },
@@ -4304,14 +4315,6 @@ function saveDrawing() {
   D.queued = D.generation;
   let bytes = queuedBytes;
   let generation = D.generation;
-  // The limit the last merge with another device's version would have passed, if any (its notice is different).
-  let limit = null;
-  const merge = (b, m, t) => {
-    limit = null;
-    const r = mergeDrawing(b, m, t);
-    limit = r.limit || null;
-    return r;
-  };
   setStatus('saving');
   D.saving = D.saving
     .then(() => {
@@ -4320,7 +4323,8 @@ function saveDrawing() {
         bytes = drawingBytes(D.editor.getScene());
         generation = D.generation;
       }
-      return vault.saveFile(id, bytes, { merge });
+      // A merge past the format's limits comes back as res.conflict.limit (the vault sets it on each attempt).
+      return vault.saveFile(id, bytes, { merge: mergeDrawing });
     })
     .then(async (res) => {
       if (res?.skipped) return;
@@ -4332,6 +4336,7 @@ function saveDrawing() {
       // Changes from another device were combined: the editor now shows the combined drawing. If it was drawn on
       // meanwhile, those strokes are combined with it too, so the next save doesn't drop what was merged.
       let apart = null;
+      let later = false;
       if (res?.merged && D.id === id && D.editor) {
         let fold = null;
         try {
@@ -4339,21 +4344,38 @@ function saveDrawing() {
           if (!fold.limit) D.editor.setScene(readDrawing(fold.bytes), { fit: false });
         } catch { /* it will show when reopened */ }
         // Together with what was drawn meanwhile it would pass the limits: the editor keeps its drawing, and the
-        // version saved with the other device's changes is kept apart, so the next save doesn't drop them.
+        // version saved with the other device's changes is kept apart, so the next save doesn't drop them. If that
+        // copy can't be stored (twice), the vault is told to treat the saved version as changed elsewhere: the next
+        // save (the drawing is dirty) keeps it as a copy instead of writing over it.
         if (fold?.limit) {
           const path = vault.index.files?.[id]?.path || '';
-          apart = await vault.addFile(parentPath(path), `${conflictName(baseName(path).replace(/\.sketch$/i, ''))}.sketch`, res.merged);
+          const copy = () => vault.addFile(parentPath(path), `${conflictName(baseName(path).replace(/\.sketch$/i, ''))}.sketch`, res.merged);
+          try {
+            apart = await copy();
+          } catch {
+            try {
+              apart = await copy();
+            } catch {
+              vault.rebaseFile(id, bytes);
+              later = true;
+            }
+          }
         }
       }
-      if (apart || (res?.conflict && limit)) {
+      const named = (c) => ({ name: baseName(c.path) });
+      if (apart && res?.conflict) {
         renderTree();
-        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', { name: baseName((apart || res.conflict).path) }));
+        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other versions are in “{name}” and “{other}”.', { ...named(res.conflict), other: baseName(apart.path) }));
+      } else if (apart || res?.conflict?.limit) {
+        renderTree();
+        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', named(apart || res.conflict)));
       } else if (res?.conflict) {
         renderTree();
-        notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', { name: baseName(res.conflict.path) }));
-      } else if (res?.merged) {
+        notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', named(res.conflict)));
+      } else if (res?.merged && !later) {
         notice(tr('The changes made to this drawing elsewhere were combined.'));
       }
+      if (later) notice(tr('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one will be kept as a copy when it is saved next.'));
     })
     .catch((e) => {
       if (D.id === id) {
@@ -4429,7 +4451,8 @@ async function offerPendingDrawing() {
     try {
       const res = await vault.retryPendingDrawing(pending, { merge: mergeDrawing });
       renderTree();
-      if (res.conflict) notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', { name: baseName(res.conflict.path) }));
+      if (res.conflict?.limit) notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', { name: baseName(res.conflict.path) }));
+      else if (res.conflict) notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', { name: baseName(res.conflict.path) }));
       else notice(trf('The pending drawing “{name}” was saved.', { name }));
     } catch (e) {
       notice(trf('The pending drawing could not be saved: {error}', { error: errText(e) }), 'error');
