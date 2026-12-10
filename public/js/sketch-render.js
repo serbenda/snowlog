@@ -1,10 +1,10 @@
-// Copied from serbenda/bsketch (js/render.js, commit 1fb29a3) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/render.js, commit 00dba50) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // Paints a scene on a <canvas> or turns it into SVG (text to download, or DOM nodes to embed). The
 // drawing's texts never go in as HTML: they are escaped or set with textContent.
 
-import { plainText, routeElbows, hachureCap, drawOps, sceneBounds, textLayout, setTextMeasurer, aabb, bounds, center, fontOf, isImageData, imageSize, imageFits, frameOwners, FONT, FONT_NAME, FRAME_TITLE, FRAME_COLOR, FRAME_FONT } from './sketch-scene.js';
+import { plainText, routeElbows, hachureCap, drawOps, sceneBounds, textLayout, setTextMeasurer, aabb, bounds, center, fontOf, isImageData, imageSize, imageFits, MAX_IMAGE_SIDE, frameOwners, FONT, FONT_NAME, FRAME_TITLE, FRAME_COLOR, FRAME_FONT } from './sketch-scene.js';
 import { toSvgD, tracePath } from './sketch-stroke.js';
 
 // Measures texts with a canvas (the handwriting font is narrower than the no-DOM estimate).
@@ -38,10 +38,16 @@ export function fontReady(doc) {
 // every half second, as the pictures not painted lately go. A picture over 50 megapixels (`imageFits`; only one
 // already in a file: the editor refuses new ones) is decoded only when no other such decode is under way and the
 // total is within the ceiling, so it may pass the ceiling by its own size, one at a time. A picture whose header
-// gives no size is never decoded: it stays a grey box. An editor that is destroyed forgets its pictures
-// (forgetPictures). Exports don't use this cache: they decode one picture at a time and let it go once painted.
+// gives no size, or a size no decode may take (`decodable`: more pixels than PICTURE_CEILING, or a side over
+// MAX_IMAGE_SIDE), is never decoded, on screen or in an export: it stays a grey box. (A small file can claim a huge
+// size: a very compressible PNG of 30000 × 30000 would need some 3.6 GB decoded and crash the tab.) An editor that
+// is destroyed forgets its pictures (forgetPictures). Exports don't use this cache: they decode one picture at a
+// time and let it go once painted.
 export const PICTURE_CACHE_PIXELS = 2 ** 27; // about 134 million pixels, some 512 MB decoded
 export const PICTURE_CEILING = 2 * PICTURE_CACHE_PIXELS;
+// Whether a picture of this size may ever be decoded (a picture over 50 megapixels already in a file may, up to the
+// ceiling).
+export const decodable = (size) => !!size && size.w <= MAX_IMAGE_SIDE && size.h <= MAX_IMAGE_SIDE && size.w * size.h <= PICTURE_CEILING;
 const PICTURE_CACHE_COUNT = 300;
 const RECENT_MS = 5000;
 const RETRY_MS = 500;
@@ -99,7 +105,8 @@ function picture(data) {
     return p;
   }
   const size = imageSize(data);
-  if (!size) {
+  // No size, or one no decode may take: a grey box, never decoded.
+  if (!decodable(size)) {
     p = { img: null, ready: false, failed: true, done: Promise.resolve(), px: 0, used: now() };
     pictures.set(data, p);
     return p;
@@ -128,7 +135,7 @@ function picture(data) {
 }
 // One picture decoded for an export, outside the cache (null: a grey box); the caller lets it go once painted.
 async function decodeOnce(data) {
-  if (!isImageData(data) || typeof Image === 'undefined' || !imageSize(data)) return null;
+  if (!isImageData(data) || typeof Image === 'undefined' || !decodable(imageSize(data))) return null;
   const big = !imageFits(data);
   if (big) while (bigDecode) await bigDecode;
   const img = new Image();

@@ -71,9 +71,9 @@ and versions follow [SemVer](https://semver.org/).
 - The keyboard can leave the editor: Esc, then Tab (Tab alone indents). Esc closes a link preview.
 
 ### Security
-- **Hostile drawings in a shared vault use less memory** (P28, the drawing engine from bsketch 1fb29a3): a
+- **Hostile drawings in a shared vault use less memory** (P28, the drawing engine from bsketch 00dba50): a
   picture's size is read from its header and a new one over 50 megapixels is refused before decoding, decodes stay
-  within a hard pixel ceiling, Excalidraw points and library items are cut before they are read, the undo history is
+  within a hard pixel ceiling (a picture whose header claims more is never decoded), Excalidraw points and library items are cut before they are read, the undo history is
   bounded by size, and a drawing that closes forgets its pictures.
 
 ## [1.2.0] - 2026-12-02

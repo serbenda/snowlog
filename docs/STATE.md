@@ -9,7 +9,7 @@ Last updated: 2026-12-10
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
 - **Phase in progress:** none. Last closed: [P28](phases/P28-sketch-engine-update.md), the drawing engine updated
-  to bsketch's main (1fb29a3); before it [P27](phases/P27-audit-fixes.md), the 18 findings of the 2026-12-07
+  to bsketch 00dba50 (its development, pending bsketch's PR; main 1fb29a3 plus the decode-ceiling fix); before it [P27](phases/P27-audit-fixes.md), the 18 findings of the 2026-12-07
   security and robustness audit. S4 done (P08–P12); S5: P13, P14 (shared vaults, ADR 0012) and P16 done, P15
   blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done
 - **Environment:** https://snowlog.bendi.dev/ (GitHub Pages from `main`), two portable files, desktop builds as CI
@@ -23,7 +23,7 @@ Last updated: 2026-12-10
   three executables and both portable files with signed provenance.
 - **P27 done** (2026-12-08): recovery renewal rotates the key, durable offline work and drawings, writes
   authorized and checked at commit time, honest key and assistant texts, bounded memory; serde_json 1.0.157.
-- **P28 done** (2026-12-10): the drawing engine from bsketch 1fb29a3 (the presentation pen, bsketch's P30 audit
+- **P28 done** (2026-12-10): the drawing engine from bsketch 00dba50, its development pending bsketch's PR (the presentation pen, bsketch's P30 audit
   fixes); a drawing past the format's limits is a failed save, a kept conflict copy or a refused import
   (`public/js/drawing.js`). P27 and P28 are on `development`, for the next PR to `main`.
 - **Owner item:** add `if: github.ref == 'refs/heads/main'` to the deploy job in

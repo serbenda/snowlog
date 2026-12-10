@@ -1,4 +1,4 @@
-// Copied from serbenda/bsketch (js/templates.js, commit 1fb29a3) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/templates.js, commit 00dba50) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // Diagrams to start from. Each is written as text (an indented list or Mermaid) and drawn by textdiagram.js, so it

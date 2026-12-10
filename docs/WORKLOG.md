@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — The drawing engine copied again, from bsketch 00dba50 (development)
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
+- **What:** `node scripts/update-sketch.mjs` from a scratch worktree of bsketch 00dba50 (removed afterwards): only
+  `sketch-render.js` changes (`decodable`: no picture is decoded, on screen or in an export, whose header claims
+  more than the decode ceiling or a side over 32,768); the other copies only change their header's commit. P28's
+  Result, R-008, STATE and CHANGELOG name the commit and say it is bsketch's `development`, pending its PR to main.
+- **Why:** The security review's finding M1: a hostile drawing in a shared vault, with a small PNG claiming 30000 ×
+  30000, crashed the tab on every open and every export. Fixed in bsketch (its P30 follow-up) and copied here.
+- **Rejected:** Patching `sketch-render.js` here (the copies are never edited in Snowlog); waiting for bsketch's PR
+  (the coordinator pushes it; Snowlog copies main's merge commit afterwards, with the same engine files).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, CHANGELOG.md, docs/RISKS.md, docs/STATE.md,
+  docs/phases/P28-sketch-engine-update.md, docs/WORKLOG.md
+- **Tested:** bsketch `npm test` 96/96 and e2e 46/46 on 00dba50; here `npm test` and e2e with the review's fixes
+  (next entry). The service worker stays `snowlog-v29`: it hasn't been deployed since the last bump.
+- **Pending:** copy bsketch main's merge commit once its PR is merged.
+
 ## 2026-12-10 — Close P28
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
 - **What:** P28's Result (every contract change found and how Snowlog handles it) and acceptance criteria, STATE

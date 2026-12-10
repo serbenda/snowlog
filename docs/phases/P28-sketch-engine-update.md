@@ -67,7 +67,10 @@ past the format's limits is never written, and nothing is lost or crashes becaus
 
 ## Result
 - **What was done:**
-  - The engine copied from bsketch's `main`, 1fb29a3, from a clean worktree removed afterwards. The script's file
+  - The engine copied from bsketch's `main`, 1fb29a3, from a clean worktree removed afterwards; after the review,
+    copied again from bsketch's `development`, 00dba50 (main plus the decode-ceiling fix for review finding M1),
+    also from a scratch worktree: **pending that bsketch PR to main**, after which Snowlog should copy main's merge
+    commit (same engine files). The script's file
     list needed no change (the new engine imports only stroke, scene, render, textdiagram and templates; the undo
     history is back in `editor.js`). Service worker cache `snowlog-v29`, with `js/drawing.js`; the portable builds
     bundle it (47 modules); the desktop app loads `public/` as is.
