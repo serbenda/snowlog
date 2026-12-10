@@ -83,23 +83,40 @@ past the format's limits is never written, and nothing is lost or crashes becaus
       `mergeDrawing` returns my bytes untouched (no serialization) with `conflict`, so both vaults keep the other
       version as a copy, with its own notice. When the merge is folded into the open drawing (drawn on while
       saving), the editor keeps its drawing and the merged version is stored as a copy beside it.
-    - Opening a file cuts it to the limits, so an import is checked first (`fileOverLimits`, sketch and Excalidraw
-      formats): past the limits it is refused with a notice, not attached cut.
+    - Opening a file cuts it to the limits without a word, so `loadDrawing` compares the parsed scene with the file
+      (`lostOnOpen`: elements cut at 20,000 before deleted ones are skipped, points, texts with Excalidraw's
+      `originalText`, every used picture the scene lacks) after refusing a file over 100 MB: an import that would
+      lose anything is refused with a notice, and a stored drawing that would lose anything opens read-only.
     - `imagesReady` was removed: Snowlog never used it. `destroy()` now forgets the editor's pictures and its
       full-screen listener: Snowlog destroys the editor on close and lock, which is what it wants. `insertImage`
       returns false when refused: Snowlog doesn't call it. Editor options are unchanged (`scene`, `onChange`,
       `library`, `onNotice` as before); the engine's new notices reach Snowlog's notices through `onNotice`.
-  - Two new strings in the seven languages.
-- **How it was tested:** `npm test` 311/311 (a save, a merge and an import over the limits in `drawing.test.mjs`; a
-  merge over the limits through the vault in `vault.test.mjs`; the wiring in `app-robustness.test.mjs`); e2e 27/27
-  in Google Chrome (20,000 pasted elements show the notice and the drawing keeps its box; a `.sketch` file past the
-  limits is refused); Semgrep `p/default` 0 findings; `test-guard.sh`, `test-check-records.sh` and
-  `test-githooks.sh` pass.
+  - Five new strings in the seven languages.
+- **Review round** (security-reviewer, dod-reviewer and architecture-reviewer; the security review's verdict was
+  "approve with fixes"): in bsketch, no picture is decoded past the decode ceiling or a side over 32,768 (M1, its
+  P30 follow-up, 00dba50, copied here from its `development`, pending its PR); the import check compares instead of
+  predicting; a stored over-limit drawing opens read-only; a drawing whose read fails opens no editor (a
+  pre-existing bug: the first stroke saved an empty scene over it); the pending retry's and the double copy's
+  notices; `conflict.limit` per vault attempt; `rebaseFile` when a fold's copy can't be stored; THREAT_MODEL's row
+  for hostile drawings; the e2e test counts the elements kept.
+- **How it was tested:** `npm test` 316/316 (`drawing.test.mjs`: a save, a merge, an import and an opening over the
+  limits, deleted elements, unused pictures, a long `originalText`, a used picture over 10 MB, the 100 MB check;
+  `vault.test.mjs` and `localvault.test.mjs`: a merge over the limits with `conflict.limit`, `rebaseFile`;
+  `app-robustness.test.mjs`: the wiring in `app.js`); e2e 27/27 in Google Chrome (three pasted texts kept, exactly,
+  after 20,000 boxes are refused with the notice; a `.sketch` file past the limits is refused); Semgrep `p/default`
+  0 findings; `test-guard.sh`, `test-check-records.sh` and `test-githooks.sh` pass. bsketch: `npm test` 96/96, e2e
+  46/46.
+- **Interface check** (2026-12-10, a scratch script on the e2e harness, Chrome): desktop 1280×800 and an emulated
+  phone 375×812, light and dark themes, a drawing open: the editor follows the theme, the presentation bar shows
+  the laser, pen (pressed) and clear buttons, a pen stroke with real mouse input draws, the over-limits notice is
+  on screen and readable in both themes, the status stays "Saved", and no console errors or exceptions. Found: on
+  the phone the presentation bar, now 7 buttons, is 380 px wide and overflows the 375 px screen by 2.5 px on each
+  side (its rounded border is clipped; every button is visible and usable): a bsketch CSS follow-up, not fixed here.
 - **What was left out and why:** translating the engine's own interface (its buttons and notices, the pen's
   included, stay in English in Snowlog, as before: Snowlog doesn't pass `t` to the editor; a phase of its own). A
   drawing past the limits at lock time can't be stored on the device either (it has no bytes the engine will write);
-  the editor never makes one, so this is defensive only. If storing the copy fails when a fold passes the limits,
-  the save fails with a notice and the next save writes the editor's version (an edge of an edge).
+  the editor never makes one, so this is defensive only. The presentation bar's 2.5 px overflow on a 375 px phone
+  (bsketch's CSS).
 - **Lessons learned:** keeping every call into the engine's format in one module makes a contract change one file
   and unit-testable outside the browser.
 - **PR:** —

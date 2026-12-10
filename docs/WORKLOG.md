@@ -16,6 +16,40 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — P28 review: the security review on record, THREAT_MODEL, STATE and the interface check
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
+- **What:**
+  - **Security review (guidance mode)** before the PR: the security-reviewer's verdict was **"approve with fixes"**,
+    with M1 (a picture whose header claims a huge size crashed the tab on every open and export) and the import
+    check not matching what the engine cuts; the dod-reviewer and architecture-reviewer added the read-only opening
+    of stored over-limit drawings, the unread drawing opened as an empty one, the stale `limit`, the pending
+    retry's notice, the double copy, THREAT_MODEL, STATE and the e2e element count. **Decision:** fix all of them
+    in P28 (M1 in bsketch as its P30 follow-up, 00dba50, copied from its `development` pending its PR), none
+    accepted as a risk; done in the two entries below.
+  - THREAT_MODEL: a row for hostile drawings exhausting memory (another member of a shared vault, anyone who can
+    write to the repository, an import), with the engine's controls, Snowlog's, the residual risk (one picture up to
+    the ceiling, about 1 GB decoded, can still be heavy on a phone) and the tests that check it.
+  - STATE: P27 merged in #45; the next PR carries P28 only; copy bsketch main's merge commit once its PR is merged.
+  - CHANGELOG (an over-limit drawing opens read-only; an unread drawing shows an error), ARCHITECTURE (the Drawings
+    row) and P28's Result (the review round, the counts, the interface check).
+  - **Interface check** in Chrome with a scratch script on the e2e harness (fake GitHub, a second DevTools session
+    for the size, colour scheme, screenshots and real mouse input): desktop 1280×800 and phone 375×812, light and
+    dark, a drawing open; the editor follows the theme, the presentation bar shows laser, pen (pressed) and clear,
+    a pen stroke draws, the over-limits notice is on screen and readable, the status stays "Saved", no console
+    errors. Found: on the phone the 7-button presentation bar is 380 px wide, 2.5 px past each side of the screen
+    (border clipped, every button usable): a bsketch CSS follow-up, left out.
+- **Why:** The review round has to be recorded with its verdict and decision, and the documents must match what
+  P28 now does, including the threat it mitigates.
+- **Rejected:** Treating the presentation bar's overflow here (bsketch's CSS, outside the review's list); synthetic
+  pointer events for the pen check (they have no active pointer, so `setPointerCapture` throws: an artefact of the
+  test, not the app, which real DevTools mouse input confirmed).
+- **Files:** CHANGELOG.md, docs/ARCHITECTURE.md, docs/STATE.md, docs/THREAT_MODEL.md,
+  docs/phases/P28-sketch-engine-update.md, docs/WORKLOG.md
+- **Tested:** `npm test` 316/316, e2e 27/27 in Google Chrome, Semgrep `p/default` 0 findings, `test-guard.sh`,
+  `test-check-records.sh` and `test-githooks.sh` pass; the interface check above (no console errors).
+- **Pending:** bsketch's PR (00dba50), then Snowlog copies main's merge commit; the presentation bar's width on a
+  375 px phone, in bsketch.
+
 ## 2026-12-10 — P28 review fixes: what opening cuts, read-only and unread drawings, honest merge notices
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
 - **What:**
