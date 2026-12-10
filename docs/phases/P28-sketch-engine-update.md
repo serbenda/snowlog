@@ -1,9 +1,9 @@
 # P28 — The drawing engine updated to bsketch's main
 
 - **Stage:** S3
-- **Status:** ⏳ in progress
+- **Status:** ✅ done
 - **Issue:** —
-- **Dates:** 2026-12-10 → 
+- **Dates:** 2026-12-10 → 2026-12-10
 - **Owner approvals:** 2026-12-10 "Sí, empieza" (the plan below)
 
 ## Goal
@@ -30,12 +30,12 @@ past the format's limits is never written, and nothing is lost or crashes becaus
 - Translating the engine's own interface texts in Snowlog (Snowlog shows them in English, as before).
 
 ## Acceptance criteria
-- [ ] Every `public/js/sketch-*.js`, `public/css/sketch.css` names bsketch's `main` commit in its header.
-- [ ] A save of a drawing past the limits writes nothing, says so, and the drawing stays changed and dirty.
-- [ ] A merge whose union passes a limit saves mine and keeps the other version as a conflict copy.
-- [ ] A `.sketch` or `.excalidraw` file past the limits is refused with a notice, not attached cut.
-- [ ] A change past a limit in the editor shows the notice and the drawing keeps what it had (e2e).
-- [ ] `npm test`, `npm run test:e2e`, Semgrep `p/default`, `test-guard.sh`, `test-check-records.sh` and
+- [x] Every `public/js/sketch-*.js`, `public/css/sketch.css` names bsketch's `main` commit in its header.
+- [x] A save of a drawing past the limits writes nothing, says so, and the drawing stays changed and dirty.
+- [x] A merge whose union passes a limit saves mine and keeps the other version as a conflict copy.
+- [x] A `.sketch` or `.excalidraw` file past the limits is refused with a notice, not attached cut.
+- [x] A change past a limit in the editor shows the notice and the drawing keeps what it had (e2e).
+- [x] `npm test`, `npm run test:e2e`, Semgrep `p/default`, `test-guard.sh`, `test-check-records.sh` and
       `test-githooks.sh` pass.
 
 ## Plan
@@ -66,9 +66,37 @@ past the format's limits is never written, and nothing is lost or crashes becaus
 ---
 
 ## Result
-<!-- Filled in with /close-phase. -->
 - **What was done:**
-- **How it was tested:**
-- **What was left out and why:**
-- **Lessons learned:**
-- **PR:** #
+  - The engine copied from bsketch's `main`, 1fb29a3, from a clean worktree removed afterwards. The script's file
+    list needed no change (the new engine imports only stroke, scene, render, textdiagram and templates; the undo
+    history is back in `editor.js`). Service worker cache `snowlog-v29`, with `js/drawing.js`; the portable builds
+    bundle it (47 modules); the desktop app loads `public/` as is.
+  - Contract changes found, and how Snowlog handles them:
+    - `serializeScene` throws `Error('over_limits')` with `.limit`: all serialization goes through `drawing.js`
+      (`drawingBytes`). The save's first serialization (run from a timer) is caught as a failed save (notice,
+      `D.dirty` kept, nothing written); the one in the save chain falls into its catch (same); locking and closing
+      catch it and go on; a new drawing (empty) can't hit it.
+    - `mergeScenes` returns mine with `conflict: true` and `limit` when the union would pass a limit:
+      `mergeDrawing` returns my bytes untouched (no serialization) with `conflict`, so both vaults keep the other
+      version as a copy, with its own notice. When the merge is folded into the open drawing (drawn on while
+      saving), the editor keeps its drawing and the merged version is stored as a copy beside it.
+    - Opening a file cuts it to the limits, so an import is checked first (`fileOverLimits`, sketch and Excalidraw
+      formats): past the limits it is refused with a notice, not attached cut.
+    - `imagesReady` was removed: Snowlog never used it. `destroy()` now forgets the editor's pictures and its
+      full-screen listener: Snowlog destroys the editor on close and lock, which is what it wants. `insertImage`
+      returns false when refused: Snowlog doesn't call it. Editor options are unchanged (`scene`, `onChange`,
+      `library`, `onNotice` as before); the engine's new notices reach Snowlog's notices through `onNotice`.
+  - Two new strings in the seven languages.
+- **How it was tested:** `npm test` 311/311 (a save, a merge and an import over the limits in `drawing.test.mjs`; a
+  merge over the limits through the vault in `vault.test.mjs`; the wiring in `app-robustness.test.mjs`); e2e 27/27
+  in Google Chrome (20,000 pasted elements show the notice and the drawing keeps its box; a `.sketch` file past the
+  limits is refused); Semgrep `p/default` 0 findings; `test-guard.sh`, `test-check-records.sh` and
+  `test-githooks.sh` pass.
+- **What was left out and why:** translating the engine's own interface (its buttons and notices, the pen's
+  included, stay in English in Snowlog, as before: Snowlog doesn't pass `t` to the editor; a phase of its own). A
+  drawing past the limits at lock time can't be stored on the device either (it has no bytes the engine will write);
+  the editor never makes one, so this is defensive only. If storing the copy fails when a fold passes the limits,
+  the save fails with a notice and the next save writes the editor's version (an edge of an edge).
+- **Lessons learned:** keeping every call into the engine's format in one module makes a contract change one file
+  and unit-testable outside the browser.
+- **PR:** —

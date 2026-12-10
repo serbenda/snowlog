@@ -38,8 +38,15 @@ and versions follow [SemVer](https://semver.org/).
 - For a company's security team: a security white paper (how notes are protected and where data goes), an
   accessibility conformance report (WCAG 2.2 AA), and an SBOM (CycloneDX) of each release.
 - The system's "reduce motion" setting turns off the interface's transitions.
+- **A pen while presenting a drawing** (P28, from bsketch), next to the laser pointer: draw on the slide with a
+  finger, a stylus or the mouse (P); C clears it, L goes back to the laser. The ink is never saved in the drawing.
 
 ### Fixed
+- **Nothing in a drawing is cut when it opens again** (P28): a change that would pass what a drawing can hold
+  (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures) is not
+  done, with a notice; a save past it fails and keeps the change; a `.sketch` or `.excalidraw` file past it is not
+  attached; and if the changes from another device would take a drawing past it, your version is kept and the other
+  one is saved as a copy beside it.
 - **Renewing a recovery code now revokes the old one for later content:** solo and shared vaults rotate the data key
   and re-encrypt everything (after uploading what is being written); shared vaults remove the old recovery identity
   in that same commit. The passphrase-change text says an old copy in Git history still opens with the old
@@ -62,6 +69,12 @@ and versions follow [SemVer](https://semver.org/).
   a conflict is checked for replacement before it is decrypted.
 - A query's own words ("Note", "No results.") are shown in the interface's language.
 - The keyboard can leave the editor: Esc, then Tab (Tab alone indents). Esc closes a link preview.
+
+### Security
+- **Hostile drawings in a shared vault use less memory** (P28, the drawing engine from bsketch 1fb29a3): a
+  picture's size is read from its header and a new one over 50 megapixels is refused before decoding, decodes stay
+  within a hard pixel ceiling, Excalidraw points and library items are cut before they are read, the undo history is
+  bounded by size, and a drawing that closes forgets its pictures.
 
 ## [1.2.0] - 2026-12-02
 

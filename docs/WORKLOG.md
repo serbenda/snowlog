@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — Close P28
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
+- **What:** P28's Result (every contract change found and how Snowlog handles it) and acceptance criteria, STATE
+  (P28 done, next the PR with P27 and P28), ROADMAP and the phases list ✅, CHANGELOG (the presentation pen, nothing
+  cut past the limits, the engine's memory bounds under Security), RISKS (R-008 names P28 and the contract; R-004
+  notes the pen is untested with a real stylus) and ARCHITECTURE (the `drawing.js` row; the engine's commit is in
+  each copied file's header).
+- **Why:** The engine update and Snowlog's side of its contract are done and verified, so the phase must be recorded
+  as closed.
+- **Rejected:** Naming the engine's commit in ARCHITECTURE (it would drift; each copied file's header names it).
+- **Files:** CHANGELOG.md, docs/ARCHITECTURE.md, docs/RISKS.md, docs/ROADMAP.md, docs/STATE.md,
+  docs/phases/P28-sketch-engine-update.md, docs/phases/README.md, docs/WORKLOG.md
+- **Tested:** `npm test` 311/311, e2e 27/27 in Google Chrome, Semgrep `p/default` 0 findings, `test-guard.sh`,
+  `test-check-records.sh` and `test-githooks.sh` pass; `shellcheck` is not installed here (CI runs it).
+  `test-scripts.sh` (setup-repo and sync-from-template, not in SETUP's Verify) reports 12 failures here; P28 changes
+  no script.
+- **Pending:** the development → main PR (`/prepare-pr`); the owner tries the pen with a real stylus.
+
 ## 2026-12-10 — Drawings past the format's limits: a failed save, a kept conflict, a refused import
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md)
 - **What:** Snowlog's side of the new engine's contract. A new module, `public/js/drawing.js`, holds the drawing
