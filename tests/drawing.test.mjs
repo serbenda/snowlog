@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing, lostOnOpen, isOverLimits } from '../public/js/drawing.js';
-import { emptyScene, overLimits, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT, MAX_FILE_BYTES } from '../public/js/sketch-scene.js';
+import { emptyScene, overLimits, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT, MAX_NOTES, MAX_FILE_BYTES } from '../public/js/sketch-scene.js';
 
 const box = (id, x = 0) => ({ id, type: 'rectangle', x, y: 0, w: 10, h: 10, seed: 1 });
 const boxes = (prefix, n) => Array.from({ length: n }, (_, i) => box(`${prefix}${i}`, i));
@@ -94,4 +94,31 @@ test('opening a stored drawing says what opening cut, so the app can open it rea
   const fine = loadDrawing(drawingBytes(scene([box('a'), box('b')])));
   assert.equal(fine.lost, null);
   assert.deepEqual(fine.scene.elements.map((e) => e.id), ['a', 'b']);
+});
+
+test('a frame\'s speaker notes past MAX_NOTES or a name past 100 characters count as cut text', () => {
+  const frame = (extra) => ({ type: 'sketch', version: 1, elements: [{ id: 'f', type: 'frame', x: 0, y: 0, w: 100, h: 100, seed: 1, ...extra }] });
+  const refused = (data, limit) => assert.throws(() => importDrawing(enc(data)), (e) => isOverLimits(e) && e.limit === limit, limit);
+  refused(frame({ notes: 'n'.repeat(MAX_NOTES + 1) }), 'text');
+  refused(frame({ name: 'x'.repeat(101) }), 'text');
+  refused({ type: 'excalidraw', elements: [{ id: 'f', type: 'frame', x: 0, y: 0, width: 100, height: 100, name: 'x'.repeat(101) }] }, 'text');
+  assert.equal(loadDrawing(enc(frame({ notes: 'n'.repeat(MAX_NOTES + 1) }))).lost, 'text', 'a stored one opens read-only');
+  // Measured as the engine keeps them: what its trimming or collapsing removes was never content.
+  const kept = readDrawing(importDrawing(enc(frame({ name: `  ${'x'.repeat(50)}      ${'y'.repeat(49)}  `, notes: `\r\n${'n'.repeat(MAX_NOTES)}\r\n` })))).elements[0];
+  assert.equal(kept.name.length, 100);
+  assert.equal(kept.notes.length, MAX_NOTES);
+});
+
+test('a picture of another type or a damaged one is its own reason, not the limits', () => {
+  const image = (id, fileId) => ({ id, type: 'image', x: 0, y: 0, w: 10, h: 10, seed: 1, fileId });
+  const svg = 'data:image/svg+xml;base64,PHN2Zy8+';
+  const damaged = 'data:image/png;base64,***';
+  for (const bad of [svg, damaged, { dataURL: svg }]) {
+    const data = { type: 'sketch', version: 1, elements: [image('i', 'p')], files: { p: bad } };
+    assert.throws(() => importDrawing(enc(data)), (e) => e.message === 'bad_picture' && !isOverLimits(e));
+    assert.equal(loadDrawing(enc(data)).lost, 'picture_type', 'a stored one still opens read-only');
+  }
+  // A picture past the limits in the same file is reported as the limits (the stronger reason).
+  const both = { type: 'sketch', version: 1, elements: [image('i', 'p'), image('j', 'q')], files: { p: svg, q: `data:image/png;base64,${'A'.repeat(10 * 1024 * 1024 + 4)}` } };
+  assert.equal(loadDrawing(enc(both)).lost, 'pictures');
 });

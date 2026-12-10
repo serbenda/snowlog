@@ -154,6 +154,8 @@ export class Vault {
     // The same for editable attachments (drawings): the version they were read with here.
     this.fileBase = new Map();
     this.fileBaseBytes = new Map(); // content of each attachment as it was read or saved here (for merging)
+    // rebaseFile: the base of the next save of an attachment, kept apart so that no read or index reload undoes it.
+    this.fileRebase = new Map();
     this.applyTail = Promise.resolve();
     this.outboxUnreadable = false;
   }
@@ -1050,10 +1052,11 @@ export class Vault {
   // Strict: throws if it could not be stored (the caller still has the drawing open, or says it was lost).
   async storePendingDrawing(id, bytes) {
     if (!this.store) throw new Error('no_cache');
-    const base = this.fileBaseBytes.get(id);
+    const rebase = this.fileRebase.get(id);
+    const base = rebase || this.fileBaseBytes.get(id);
     const records = await this.pendingDrawings();
     records[id] = {
-      v: this.fileBase.get(id) ?? null,
+      v: rebase ? '' : this.fileBase.get(id) ?? null,
       content: C.toB64(await C.encryptBytes(this.dek, bytes, `pending-drawing:${id}`)),
       base: base ? C.toB64(await C.encryptBytes(this.dek, base, `pending-drawing-base:${id}`)) : null,
     };
@@ -1242,14 +1245,15 @@ export class Vault {
       out = bytes;
       const changes = [];
       const remote = this.index.files?.[id];
-      const base = this.fileBase.get(id);
+      const rebase = this.fileRebase.get(id);
+      const base = rebase ? '' : this.fileBase.get(id);
       if (remote && base !== undefined && verOf(remote) !== base) {
         const theirs = await this.repo.readText(filePath(id));
         if (theirs) {
           try { await this.checkFile(id, theirs); } catch { throw new Error('file_replaced'); }
           const plain = await C.decryptBytes(this.dek, C.fromB64(theirs.trim()), id);
           if (!sameBytes(plain, bytes)) {
-            const baseBytes = this.fileBaseBytes.get(id);
+            const baseBytes = rebase || this.fileBaseBytes.get(id);
             let joined = null;
             try {
               joined = merge && baseBytes ? merge(baseBytes, bytes, plain) : null;
@@ -1270,6 +1274,7 @@ export class Vault {
     this.fileCache.set(id, out);
     this.fileBase.set(id, this.versionOf(id));
     this.fileBaseBytes.set(id, out);
+    this.fileRebase.delete(id); // only once written: a failed save keeps it for the next one
     const res = out !== bytes ? { merged: out } : {};
     if (!conflict) return res;
     this.fileCache.set(conflict.id, conflict.bytes);
@@ -1281,9 +1286,9 @@ export class Vault {
   // The next save of this drawing treats the version stored now as changed elsewhere since `base`: it is merged
   // with what is saved from `base`, or kept as a copy, never overwritten. For a version the editor could not take in
   // (a merge past the format's limits) and that could not be stored as a copy at once.
+  // Kept in its own map (as LocalVault does): readFile and loadIndex reset fileBase, and must not undo this.
   rebaseFile(id, base) {
-    this.fileBase.set(id, '');
-    this.fileBaseBytes.set(id, base);
+    this.fileRebase.set(id, base);
   }
 
   async deleteFile(id) {

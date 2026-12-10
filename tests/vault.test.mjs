@@ -540,6 +540,25 @@ test('drawings: after rebaseFile, the next save keeps the stored version as a co
   assert.deepEqual(await vault.saveFile(id, enc('v4')), {});
 });
 
+test('drawings: a read or an index reload after rebaseFile does not undo it (the next save still keeps a copy)', async () => {
+  const enc = (s) => new TextEncoder().encode(s);
+  const { id } = await vault.addFile('Drawings', 'rebase-read.sketch', enc('v1'));
+  await vault.saveFile(id, enc('v2 with their changes'));
+  vault.rebaseFile(id, enc('v1'));
+  // The search indexer, an embed, a backup or a 409 retry read the drawing and reload the index meanwhile.
+  await vault.loadIndex();
+  vault.fileCache.delete(id);
+  assert.equal(new TextDecoder().decode(await vault.readFile(id)), 'v2 with their changes');
+  await vault.loadIndex();
+  const res = await vault.saveFile(id, enc('v3 mine'));
+  assert.ok(res.conflict, 'the stored version is still kept apart');
+  const check = new Vault(newRepo(), vault.dek);
+  await check.loadIndex();
+  assert.equal(new TextDecoder().decode(await check.readFile(id)), 'v3 mine');
+  assert.equal(new TextDecoder().decode(await check.readFile(res.conflict.id)), 'v2 with their changes');
+  assert.equal(vault.fileRebase.has(id), false, 'cleared once written');
+});
+
 test('changes on two devices in the same millisecond are still noticed (version = date + rev)', async () => {
   // Every save gets the same date: before `rev`, the second device couldn't tell the note had changed and
   // overwrote it.

@@ -81,6 +81,12 @@ test('opening a drawing: a failed read opens no editor, and one already past the
   assert.match(open, /loaded = loadDrawing\(await S\.vault\.readFile\(id\)\);/);
   assert.match(open, /const readOnly = !!loaded\.lost;/);
   assert.match(open, /createSketch\(box, \{\s*scene: loaded\.scene,\s*readOnly,/);
+  // A picture lost by its type or damage says so, not the limits.
+  assert.match(open, /if \(loaded\.lost === 'picture_type'\) notice\(tr\('This drawing has a picture that is not a PNG, JPEG, GIF or WebP/);
+  assert.match(app, /bad_picture: 'It has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged: it would be lost\.'/);
+  // Closing a drawing that has no editor (it could not be read) still lets go of its pane and its row.
+  const close = app.slice(app.indexOf('async function closeDrawing()'), app.indexOf('async function offerPendingDrawing()'));
+  assert.match(close, /if \(!D\.editor\) \{[\s\S]*?if \(D\.id\) \{\s*D\.id = null;[\s\S]*?\$\('drawing'\)\.hidden = true;\s*renderTree\(\);\s*\}\s*return;\s*\}/);
 });
 
 test('renewing the recovery code uploads what is being written before rotating, solo and shared', () => {

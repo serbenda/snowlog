@@ -191,6 +191,7 @@ function errText(e) {
     bad_zip: 'The backup content is damaged.',
     bad_file: 'That file is not a sketch or Excalidraw drawing.',
     over_limits: 'It goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures).',
+    bad_picture: 'It has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged: it would be lost.',
     zip_compressed: 'This .zip is compressed and cannot be read here. Unzip it and use “Import folder”.',
     bad_type: 'Only images (png, jpg, gif, webp, avif, bmp) and PDFs can be attached.',
     too_big: 'The attachment is too large (20 MB at most).',
@@ -4273,7 +4274,8 @@ async function openDrawing(id) {
   // A drawing already past the format's limits (a backup restored, another app) was cut on opening: it opens
   // read-only, so no save makes the cut permanent.
   const readOnly = !!loaded.lost;
-  if (readOnly) notice(tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.'), 'error');
+  if (loaded.lost === 'picture_type') notice(tr('This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.'), 'error');
+  else if (readOnly) notice(tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.'), 'error');
   D.editor = createSketch(box, {
     scene: loaded.scene,
     readOnly,
@@ -4420,7 +4422,19 @@ async function drawingNotes() {
 }
 
 async function closeDrawing() {
-  if (!D.editor) return;
+  if (!D.editor) {
+    // A drawing that could not be read (or is still loading) has no editor, but it still holds the pane and the
+    // tree's active row: let them go, so the next note or the empty view shows.
+    if (D.id) {
+      D.id = null;
+      D.generation = 0;
+      D.queued = null;
+      $('drawing').replaceChildren();
+      $('drawing').hidden = true;
+      renderTree();
+    }
+    return;
+  }
   await saveDrawing();
   if (D.dirty && D.id && S.vault?.storePendingDrawing) {
     // A drawing past the format's limits has no bytes to keep (drawingBytes throws): the save error is visible too.

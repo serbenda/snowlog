@@ -16,6 +16,35 @@
 - **Pending:**
 -->
 
+## 2026-12-10 — P28 second review: an unread drawing lets go, rebaseFile survives reads, frame texts and picture types
+- **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), second review round
+- **What:**
+  - **D1:** `closeDrawing` with no editor (a drawing whose read failed, or still loading) now resets `D.id`, empties
+    and hides `#drawing` and redraws the tree (no active row). Before, the error panel stayed over the next note and
+    over `showEmpty`'s view, and the drawing's row stayed active.
+  - **S1:** `Vault.rebaseFile` keeps the rebase in its own `fileRebase` map (as LocalVault does), used as the base of
+    the next `saveFile` and cleared only after a successful write. Before, it was written into `fileBase`, which
+    `readFile` (search indexer, embeds, attachments, backup) and `loadIndex` (a 409 retry, a sync) reset, so the next
+    save wrote over the version kept apart. `storePendingDrawing` stores the rebase too.
+  - **S2:** `lostOnOpen` counts a frame's speaker notes past `MAX_NOTES` (2,000) and a name past 100 characters as
+    cut text, measured as the engine keeps them (trimmed, spaces collapsed in names).
+  - **S3:** a used picture that isn't a PNG, JPEG, GIF or WebP data URL (an SVG, say) or is damaged is now
+    `picture_type`, not `pictures`: an import is refused with `bad_picture` ("…is damaged: it would be lost") and a
+    stored drawing opens read-only with its own notice. A picture past the limits in the same file still reports the
+    limits. Two new strings, in all 7 languages.
+- **Why:** the second review found a stuck error panel (DoD), a data loss path in the fold copy's fallback, and two
+  gaps and a misleading message in the import check; all fixed before the PR.
+- **Rejected:** clearing the rebase on `readFile`/`loadIndex` paths one by one (any new reader would bring the bug
+  back); a separate notice per picture type (one honest sentence covers SVG and damaged data).
+- **Files:** `public/js/app.js`, `public/js/vault.js`, `public/js/drawing.js`, `public/js/i18n-*.js`,
+  `tests/vault.test.mjs`, `tests/drawing.test.mjs`, `tests/app-robustness.test.mjs`, `tests/e2e/flows.e2e.mjs`.
+- **Commits:** `fix: an unread drawing lets go on close, rebaseFile survives reads, frame texts and picture types`
+- **Tested:** new tests: rebaseFile then `readFile` and `loadIndex` then a save that still keeps the copy (fails on
+  the old code); frame notes and names; SVG and damaged pictures; the e2e walkthrough "a drawing that cannot be read
+  shows an error and no editor; opening a note afterwards shows the note" (fails on the old `closeDrawing`).
+  `npm test` 319/319.
+- **Pending:** —
+
 ## 2026-12-10 — P28 review: the security review on record, THREAT_MODEL, STATE and the interface check
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), review round
 - **What:**

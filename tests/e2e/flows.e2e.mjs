@@ -899,3 +899,48 @@ test('a drawing change past the format\'s limits is not done, with a notice, and
   assert.deepEqual(realErrors(page), []);
   await page.close();
 });
+
+test('a drawing that cannot be read shows an error and no editor; opening a note afterwards shows the note', { skip, timeout: 180000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const a = await browser.newPage({ intercept: fake.fetch });
+  await newVault(a);
+  await a.press('N', { ctrl: true });
+  await a.waitFor('document.activeElement?.id === "title"');
+  await a.eval('document.getElementById("title").value = ""');
+  await a.type('Plans\n');
+  await a.fill('#editor', 'the plans note');
+  await a.press('S', { ctrl: true });
+  await a.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  const before = new Set(fake.files().keys());
+  await a.press('P', { ctrl: true });
+  await a.type('new drawing into');
+  await a.press('Enter');
+  await a.waitFor('!!document.querySelector("#drawing .sk-editor")');
+  await a.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  await a.close();
+  // The drawing's encrypted file is replaced in the repository (damaged, or swapped by someone else).
+  const drawingFile = [...fake.files().keys()].find((p) => /^a\/.+\.enc$/.test(p) && !before.has(p));
+  assert.ok(drawingFile, 'the drawing is in the repository');
+  fake.externalWrite(drawingFile, fake.files().get(drawingFile).replace(/^.{8}/, 'AAAAAAAA'));
+
+  // Another device opens it: an error in the drawing's place, and no editor that could save over it.
+  const b = await browser.newPage({ intercept: fake.fetch });
+  await b.goto(base);
+  await b.fill('#pat', 'github_pat_test');
+  await b.click('button', 'Continue');
+  await unlock(b);
+  await b.click('.tree-row.is-folder:not(.open)'); // the drawings folder, closed on a device that just signed in
+  await b.click('.tree-row.is-file');
+  await b.waitFor('!!document.querySelector("#drawing .drawing-error")', 30000);
+  assert.equal(await b.eval('document.getElementById("drawing").hidden'), false);
+  assert.equal(await b.eval('!!document.querySelector("#drawing .sk-editor")'), false, 'no editor');
+  assert.equal(await b.eval('!!document.querySelector(".tree-row.is-file.active")'), true);
+  // Opening a note shows the note: the error panel and the drawing's active row are gone.
+  await b.click('.tree-row.is-note', 'Plans');
+  await b.waitFor('!document.getElementById("note").hidden && document.getElementById("editor").value.includes("the plans note")');
+  assert.equal(await b.eval('document.getElementById("drawing").hidden'), true, 'the drawing pane is hidden');
+  assert.equal(await b.eval('!!document.querySelector("#drawing .drawing-error")'), false, 'the error panel is gone');
+  assert.equal(await b.eval('!!document.querySelector(".tree-row.is-file.active")'), false, 'the drawing is not the active row');
+  assert.deepEqual(realErrors(b).filter((e) => !/file_replaced|could not be opened/.test(e)), []);
+  await b.close();
+});

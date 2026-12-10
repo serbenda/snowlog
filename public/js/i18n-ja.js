@@ -667,4 +667,6 @@ export const JA = {
   "With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other versions are in “{name}” and “{other}”.": "ほかの場所での変更と合わせると、この描画は 1 つの描画に収まる範囲を超えます。あなたのバージョンを残し、ほかのバージョンは「{name}」と「{other}」にあります。",
   "With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one will be kept as a copy when it is saved next.": "ほかの場所での変更と合わせると、この描画は 1 つの描画に収まる範囲を超えます。あなたのバージョンを残し、もう一方は次の保存時にコピーとして残されます。",
   "This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.": "この描画は 1 つの描画に収まる範囲（要素 20,000 個、線 1 本あたり 5,000 点、テキスト 1 つあたり 10,000 文字、画像 500 枚または画像 60 MB）を超えているため、読み取り専用で開きます。ここで保存すると切り詰められます。",
+  "It has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged: it would be lost.": "PNG、JPEG、GIF、WebP 以外の画像か、破損した画像が含まれています。その画像は失われます。",
+  "This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.": "この描画には PNG、JPEG、GIF、WebP 以外の画像か、破損した画像が含まれているため、読み取り専用で開きます。ここで保存するとその画像は失われます。",
 };
