@@ -682,4 +682,6 @@ export const IT = {
   "1 subfolder": "1 sottocartella",
   "{n} subfolders": "{n} sottocartelle",
   "Delete “{name}” and everything in it ({items})? You can recover it from the repository history.": "Eliminare “{name}” e tutto il suo contenuto ({items})? Puoi recuperarlo dalla cronologia del repository.",
+  "GitHub did not answer in time. Check your connection and try again.": "GitHub non ha risposto in tempo. Controlla la connessione e riprova.",
+  "Retry": "Riprova",
 };

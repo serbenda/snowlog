@@ -682,4 +682,6 @@ export const ZH = {
   "1 subfolder": "1 个子文件夹",
   "{n} subfolders": "{n} 个子文件夹",
   "Delete “{name}” and everything in it ({items})? You can recover it from the repository history.": "删除“{name}”及其中的全部内容（{items}）吗？你可以从仓库历史中恢复。",
+  "GitHub did not answer in time. Check your connection and try again.": "GitHub 未能及时响应。请检查网络连接后重试。",
+  "Retry": "重试",
 };

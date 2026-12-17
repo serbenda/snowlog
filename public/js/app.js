@@ -182,6 +182,7 @@ function errText(e) {
     missing_note: 'This note\'s encrypted file is missing from the repository (it may have been deleted there). Nothing was changed: restore it from the note\'s history or the repository.',
     bad_vault: 'The vault file (.snowlog/vault.json) on GitHub has been changed or is damaged: Snowlog will not use it. Check the repository\'s history.',
     rolled_back: 'The vault file (.snowlog/vault.json) on GitHub is older than the one this device last opened: it may have been put back on purpose. Snowlog will not use it. Check the repository\'s history.',
+    timeout: 'GitHub did not answer in time. Check your connection and try again.',
     session_expired: 'The access to GitHub has expired. Create a new token and paste it here.',
     vault_exists: 'There is already a vault in the repository.',
     key_changed: 'The encryption key was changed on another device. Unlock again with your passphrase.',
@@ -673,6 +674,10 @@ async function exportZip() {
   }
 }
 
+// A failure the user can simply try again (a timeout from our own bound, or no connection), as opposed to a bad
+// token or a missing repository that needs a different input.
+const isRetryable = (e) => e?.name === 'TimeoutError' || e?.message === 'timeout' || e instanceof TypeError;
+
 // Once there are credentials: check the repository and open or create the vault.
 async function afterAuth(errEl, button) {
   const done = button ? busy(button, tr('Connecting…')) : () => {};
@@ -685,6 +690,13 @@ async function afterAuth(errEl, button) {
     else showUnlock(vaultFile, { fresh: true });
   } catch (e) {
     done();
+    // A timeout or a dropped connection keeps the credentials and offers a Retry, instead of sending the person
+    // back to re-enter everything; a token/repository error still clears the credentials.
+    if (errEl && isRetryable(e)) {
+      showError(errEl, e);
+      errEl.append(' ', h('button', { class: 'link-btn', type: 'button', onclick: () => { errEl.hidden = true; afterAuth(errEl, button); } }, tr('Retry')));
+      return;
+    }
     S.cred = null;
     if (errEl) showError(errEl, e);
     else showLogin(errText(e));

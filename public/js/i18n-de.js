@@ -682,4 +682,6 @@ export const DE = {
   "1 subfolder": "1 Unterordner",
   "{n} subfolders": "{n} Unterordner",
   "Delete “{name}” and everything in it ({items})? You can recover it from the repository history.": "„{name}“ und den gesamten Inhalt ({items}) löschen? Du kannst es aus dem Repository-Verlauf wiederherstellen.",
+  "GitHub did not answer in time. Check your connection and try again.": "GitHub hat nicht rechtzeitig geantwortet. Prüfe deine Verbindung und versuche es erneut.",
+  "Retry": "Erneut versuchen",
 };

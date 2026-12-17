@@ -214,3 +214,16 @@ test('P29: folder delete counts notes, drawings, images, PDFs and subfolders sep
   // "empty folder" now means no notes, files or subfolders.
   assert.match(del, /parts\.length[\s\S]*?Delete the empty folder/);
 });
+
+test('P29: a stalled connect offers Retry and keeps the credentials, and github.js bounds every request', () => {
+  assert.match(app, /const isRetryable = \(e\) => e\?\.name === 'TimeoutError' \|\| e\?\.message === 'timeout' \|\| e instanceof TypeError;/);
+  const after = app.slice(app.indexOf('async function afterAuth('), app.indexOf('function makeRepo('));
+  assert.match(after, /if \(errEl && isRetryable\(e\)\) \{[\s\S]*?tr\('Retry'\)[\s\S]*?return;/);
+  // The retryable branch returns before clearing S.cred, so Retry can reuse the token.
+  assert.ok(after.indexOf("tr('Retry')") < after.indexOf('S.cred = null;'));
+  const gh = readFileSync(new URL('../public/js/github.js', import.meta.url), 'utf8');
+  assert.match(gh, /const timer = setTimeout\(\(\) => controller\.abort\(\), timeout\);/);
+  assert.match(gh, /if \(controller\.signal\.aborted\) throw Object\.assign\(new Error\('timeout'\), \{ name: 'TimeoutError' \}\);/);
+  assert.match(gh, /\} finally \{\s*clearTimeout\(timer\);/);
+  assert.match(app, /timeout: 'GitHub did not answer in time\./);
+});

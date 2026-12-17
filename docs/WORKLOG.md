@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: bound GitHub requests and offer retry on a stalled connect
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `GitHubRepo.request` now wraps every `fetch` in an `AbortController` (20 s reads, 60 s for commit
+  blobs/trees/commits) and throws a `timeout` error on abort; `whoami` is bounded too. `afterAuth` tells a timeout
+  or dropped connection apart from a bad token/repo: it keeps the credentials and shows a Retry link instead of
+  sending the person back to the start. New errText `timeout` message and `Retry` key in all 8 dicts.
+- **Why:** the audit found the app's GitHub client (unlike the service worker) had no timeout, so a stalled
+  connection could leave "Connecting…" or a disabled control with no recovery.
+- **Rejected:** a single global 5 s cap (would abort legitimate large commits/rotations); using the service worker
+  to proxy API calls (the SW deliberately never touches GitHub).
+- **Files:** public/js/github.js, public/js/app.js, public/js/i18n-*.js (7), tests/github.test.mjs,
+  tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/github.test.mjs tests/app-robustness.test.mjs tests/i18n.test.mjs` (timeout
+  aborts and reports `timeout`; a TypeError stays offline; a prompt answer clears the timer).
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: the folder-delete confirmation counts every kind of item
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** `deleteFolder` now counts notes, drawings, images, PDFs and subfolders under the folder and names each

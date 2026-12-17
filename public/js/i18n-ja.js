@@ -682,4 +682,6 @@ export const JA = {
   "1 subfolder": "1 件のサブフォルダー",
   "{n} subfolders": "{n} 件のサブフォルダー",
   "Delete “{name}” and everything in it ({items})? You can recover it from the repository history.": "「{name}」とその中のすべて（{items}）を削除しますか？リポジトリの履歴から復元できます。",
+  "GitHub did not answer in time. Check your connection and try again.": "GitHub が時間内に応答しませんでした。接続を確認して、もう一度お試しください。",
+  "Retry": "再試行",
 };
