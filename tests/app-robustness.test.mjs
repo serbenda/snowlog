@@ -270,3 +270,14 @@ test('P29: Quick capture is reachable from the More-options menu (its only mobil
   const nm = app.slice(app.indexOf('function noteMenu('), app.indexOf('// --- Actions and shortcuts'));
   assert.match(nm, /\['inbox', tr\('Quick capture'\), \(\) => captureModal\(\)\]/);
 });
+
+test('P29: modals scroll with sticky actions, safe-area insets are shared, tablet panes narrow, drawing hides the status bar', () => {
+  const css = readFileSync(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.modal \{[\s\S]*?max-height: calc\(100dvh - 24px\);[\s\S]*?overflow-y: auto;/);
+  assert.match(css, /\.modal-actions \{ position: sticky; bottom: -18px;/);
+  assert.match(css, /--safe-top: env\(safe-area-inset-top, 0px\);/);
+  assert.match(css, /\.modal-root \{[\s\S]*?max\(12vh, var\(--safe-top\)\)/);
+  assert.match(css, /\.notices \{ position: fixed; top: calc\(12px \+ var\(--safe-top\)\)/);
+  assert.match(css, /@media \(min-width: 761px\) and \(max-width: 1024px\) \{\s*:root \{ --left-w: 210px; --right-w: 200px; \}/);
+  assert.match(css, /\.workspace:has\(\.drawing:not\(\[hidden\]\)\) \.status-bar \{ display: none; \}/);
+});

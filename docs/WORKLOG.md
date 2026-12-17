@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: responsive modals, safe-area insets, tablet panes and the drawing status bar
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** generic modals now cap at `100dvh`, scroll their body and keep a sticky action row, and the backdrop
+  carries safe-area padding; shared `--safe-*` inset vars are applied to the notices, the status bar, the modal
+  backdrop and the mobile sidebars/header. A tablet range (761–1024px) narrows the side panes so a 768px portrait
+  layout isn't the cramped 4-column desktop one (both panes stay toggleable). While a drawing is open the global
+  status bar is hidden (`:has`) so it no longer overlaps the engine's bottom-right undo/redo.
+- **Why:** the audit found long dialogs could push their buttons off-screen on short/landscape viewports, broad
+  `viewport-fit=cover` without safe-area handling, a ~224px workspace at 768px portrait, and the status bar
+  colliding with the engine controls while drawing.
+- **Rejected:** raising the global mobile breakpoint (couples the CSS breakpoint to the JS `isMobile`, risky);
+  hiding a tablet pane outright (would make the outline/backlinks unreachable there).
+- **Files:** public/css/app.css, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check at 375/768/1280 at phase close.
+- **Pending:** the rest of P29 part A; the presentation-bar 375px overflow and the mobile drawing palette are part B
+  (engine CSS).
+
 ## 2026-12-17 — P29: reach Quick capture from the mobile menu
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** added "Quick capture" to the More-options (⋯) menu, so it is reachable on mobile where the ribbon
