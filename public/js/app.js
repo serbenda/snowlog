@@ -225,6 +225,24 @@ function notice(text, kind = '') {
   setTimeout(() => el.remove(), kind === 'error' ? 7000 : 3500);
 }
 
+// A notice that stays until the person dismisses it (for a state they must act on, e.g. a kept conflict copy), with
+// a × to dismiss. `parts` are text and/or nodes (a link to the kept copy).
+function persistentNotice(kind, ...parts) {
+  const el = h('div', { class: `notice ${kind}`, role: 'status' });
+  el.append(...parts.filter((p) => p != null && p !== false));
+  el.append(h('button', { class: 'notice-close', type: 'button', 'aria-label': tr('Dismiss'), onclick: () => el.remove() }, '×'));
+  $('notices').append(el);
+  return el;
+}
+
+// A button that opens a kept drawing copy from its path (the conflict copies are real .sketch files in the tree).
+function openKeptCopy(path) {
+  const f = S.vault?.findFile?.(path);
+  if (f) openDrawing(f.id);
+  else notice(errText(new Error('missing_note')), 'error');
+}
+const keptCopyLink = (path) => h('button', { class: 'link-btn', type: 'button', onclick: () => openKeptCopy(path) }, tr('Open the kept copy'));
+
 // ---------------------------------------------------------------------------
 // Sign-in screens
 function lockScreen(...children) {
@@ -4424,8 +4442,6 @@ async function openDrawing(id) {
   // A drawing already past the format's limits (a backup restored, another app) was cut on opening: it opens
   // read-only, so no save makes the cut permanent.
   const readOnly = !!loaded.lost;
-  if (loaded.lost === 'picture_type') notice(tr('This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.'), 'error');
-  else if (readOnly) notice(tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.'), 'error');
   D.editor = createSketch(box, {
     scene: loaded.scene,
     readOnly,
@@ -4436,6 +4452,16 @@ async function openDrawing(id) {
   });
   sketchTheme(D.editor.root);
   D.editor.focus();
+  // A persistent banner over the drawing pane (not a 3.5 s toast): the read-only state lasts as long as the drawing
+  // is open, so the editor never just looks inert with no reason given. Appended after the engine builds its UI.
+  if (readOnly) {
+    const reason = loaded.lost === 'picture_type'
+      ? tr('This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.')
+      : tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.');
+    box.append(h('div', { class: 'drawing-banner', role: 'status' },
+      h('span', { class: 'drawing-banner-tag' }, tr('Read-only')),
+      h('span', { class: 'drawing-banner-why' }, reason)));
+  }
 }
 
 function scheduleDrawingSave() {
@@ -4515,19 +4541,21 @@ function saveDrawing() {
         }
       }
       const named = (c) => ({ name: baseName(c.path) });
+      // A kept conflict copy is a durable, clickable entry (persistent notice with a link), not a 3.5 s toast that
+      // vanishes before the person can reach the copy.
       if (apart && res?.conflict) {
         renderTree();
-        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other versions are in “{name}” and “{other}”.', { ...named(res.conflict), other: baseName(apart.path) }));
+        persistentNotice('', trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other versions are in “{name}” and “{other}”.', { ...named(res.conflict), other: baseName(apart.path) }), ' ', keptCopyLink(res.conflict.path));
       } else if (apart || res?.conflict?.limit) {
         renderTree();
-        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', named(apart || res.conflict)));
+        persistentNotice('', trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', named(apart || res.conflict)), ' ', keptCopyLink((apart || res.conflict).path));
       } else if (res?.conflict) {
         renderTree();
-        notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', named(res.conflict)));
+        persistentNotice('', trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', named(res.conflict)), ' ', keptCopyLink(res.conflict.path));
       } else if (res?.merged && !later) {
         notice(tr('The changes made to this drawing elsewhere were combined.'));
       }
-      if (later) notice(tr('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one will be kept as a copy when it is saved next.'));
+      if (later) persistentNotice('', tr('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one will be kept as a copy when it is saved next.'));
     })
     .catch((e) => {
       if (D.id === id) {

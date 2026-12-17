@@ -684,4 +684,7 @@ export const JA = {
   "Delete “{name}” and everything in it ({items})? You can recover it from the repository history.": "「{name}」とその中のすべて（{items}）を削除しますか？リポジトリの履歴から復元できます。",
   "GitHub did not answer in time. Check your connection and try again.": "GitHub が時間内に応答しませんでした。接続を確認して、もう一度お試しください。",
   "Retry": "再試行",
+  "Read-only": "読み取り専用",
+  "Dismiss": "閉じる",
+  "Open the kept copy": "保存されたコピーを開く",
 };

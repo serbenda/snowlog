@@ -684,4 +684,7 @@ export const PT = {
   "Delete “{name}” and everything in it ({items})? You can recover it from the repository history.": "Eliminar “{name}” e tudo o que contém ({items})? Pode recuperá-lo a partir do histórico do repositório.",
   "GitHub did not answer in time. Check your connection and try again.": "O GitHub não respondeu a tempo. Verifique a ligação e tente de novo.",
   "Retry": "Tentar de novo",
+  "Read-only": "Apenas leitura",
+  "Dismiss": "Dispensar",
+  "Open the kept copy": "Abrir a cópia guardada",
 };

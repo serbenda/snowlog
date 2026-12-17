@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: durable read-only and conflict surfacing for drawings
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** a read-only drawing now shows a persistent banner in the pane ("Read-only" + the reason) for as long as
+  it is open, instead of a 3.5 s toast. A kept conflict copy is reported with a persistent, dismissible notice
+  (`persistentNotice`) carrying an "Open the kept copy" link (`keptCopyLink`/`openKeptCopy`) that jumps to the copy
+  in the tree. New keys Read-only / Dismiss / "Open the kept copy" in all 8 dicts. The engine's own read-only
+  mechanism is unchanged (that is part B); this is Snowlog's surfacing of it.
+- **Why:** the audit found the read-only warning and the conflict-copy location shown only as transient toasts, so
+  the editor then just looked inert and the copy was hard to find.
+- **Rejected:** rewording the conflict sentences to embed the link (would mean new split strings in 8 languages);
+  a banner inside the engine root (that is engine-owned, part B) — Snowlog's own overlay keeps it site-only.
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/drawing.test.mjs tests/i18n.test.mjs`; live CDP check
+  of the banner and the conflict link at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: bound GitHub requests and offer retry on a stalled connect
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** `GitHubRepo.request` now wraps every `fetch` in an `AbortController` (20 s reads, 60 s for commit

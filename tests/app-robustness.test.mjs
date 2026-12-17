@@ -81,8 +81,9 @@ test('opening a drawing: a failed read opens no editor, and one already past the
   assert.match(open, /loaded = loadDrawing\(await S\.vault\.readFile\(id\)\);/);
   assert.match(open, /const readOnly = !!loaded\.lost;/);
   assert.match(open, /createSketch\(box, \{\s*scene: loaded\.scene,\s*readOnly,/);
-  // A picture lost by its type or damage says so, not the limits.
-  assert.match(open, /if \(loaded\.lost === 'picture_type'\) notice\(tr\('This drawing has a picture that is not a PNG, JPEG, GIF or WebP/);
+  // A picture lost by its type or damage says so, not the limits — now via the persistent read-only banner (P29).
+  assert.match(open, /const reason = loaded\.lost === 'picture_type'\s*\?\s*tr\('This drawing has a picture that is not a PNG, JPEG, GIF or WebP/);
+  assert.match(open, /box\.append\(h\('div', \{ class: 'drawing-banner', role: 'status' \}/);
   assert.match(app, /bad_picture: 'It has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged: it would be lost\.'/);
   // Closing a drawing that has no editor (it could not be read) still lets go of its pane and its row.
   const close = app.slice(app.indexOf('async function closeDrawing()'), app.indexOf('async function offerPendingDrawing()'));
@@ -226,4 +227,17 @@ test('P29: a stalled connect offers Retry and keeps the credentials, and github.
   assert.match(gh, /if \(controller\.signal\.aborted\) throw Object\.assign\(new Error\('timeout'\), \{ name: 'TimeoutError' \}\);/);
   assert.match(gh, /\} finally \{\s*clearTimeout\(timer\);/);
   assert.match(app, /timeout: 'GitHub did not answer in time\./);
+});
+
+test('P29: read-only and conflict drawing states are durable, not 3.5 s toasts', () => {
+  // Read-only: a persistent banner in the drawing pane.
+  const open = app.slice(app.indexOf('async function openDrawing('), app.indexOf('function scheduleDrawingSave()'));
+  assert.match(open, /if \(readOnly\) \{[\s\S]*?box\.append\(h\('div', \{ class: 'drawing-banner', role: 'status' \}/);
+  // Kept conflict copies: a persistent, dismissible notice with a link that opens the copy.
+  const save = app.slice(app.indexOf('function saveDrawing()'), app.indexOf('// Combines two versions of a drawing'));
+  assert.match(save, /persistentNotice\('', trf\('With the changes made elsewhere[\s\S]*?keptCopyLink\(res\.conflict\.path\)\)/);
+  assert.match(save, /persistentNotice\('', trf\('This drawing was also changed elsewhere[\s\S]*?keptCopyLink\(res\.conflict\.path\)\)/);
+  const helpers = app.slice(app.indexOf('function persistentNotice('), app.indexOf('// Sign-in screens'));
+  assert.match(helpers, /function persistentNotice\(kind, \.\.\.parts\)[\s\S]*?class: 'notice-close'/);
+  assert.match(helpers, /function openKeptCopy\(path\)[\s\S]*?S\.vault\?\.findFile\?\.\(path\)/);
 });

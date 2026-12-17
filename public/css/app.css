@@ -378,6 +378,15 @@ button { cursor: pointer; }
 .view-content:has(> .drawing:not([hidden])) { overflow: hidden; }
 .drawing { position: absolute; inset: 0; }
 .drawing-error { color: var(--danger); margin: 24px; }
+/* A persistent read-only banner over the drawing pane (does not block the pointer). */
+.drawing-banner {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; gap: 8px; align-items: baseline; max-width: min(540px, calc(100% - 24px));
+  padding: 6px 12px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--danger);
+  color: var(--text-normal); font-size: 13px; box-shadow: var(--shadow); pointer-events: none;
+}
+.drawing-banner-tag { flex: none; font-weight: 600; color: var(--danger); }
+.drawing-banner-why { min-width: 0; }
 /* The drawing editor with Snowlog's colors */
 .drawing .sk-editor {
   --sk-ui: var(--bg-elevated);
@@ -724,6 +733,8 @@ button { cursor: pointer; }
   font-size: 14px;
 }
 .notice.error { border-color: var(--danger); }
+.notice-close { border: 0; background: none; color: var(--text-muted); cursor: pointer; padding: 0 2px; margin-left: 8px; font-size: 16px; line-height: 1; }
+.notice-close:hover { color: var(--text-normal); }
 
 /* ---------- Sign-in screens ---------- */
 .lock {
