@@ -1,4 +1,4 @@
-// Copied from serbenda/bsketch (js/editor.js, commit 76bb516) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/editor.js, commit 23bee57) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // Drawing editor: toolbar, canvas and style panel. It mounts in any container (the sketch site or
@@ -9,6 +9,8 @@
 //
 // `library` (optional) is where the library of reusable pieces lives: { load(): Promise<text|null>,
 // save(text): Promise }. Without it the editor has no library. `onNotice(text)` shows a short message.
+// `t` (optional) localises the UI: a function (english) => translated, or a string map { english: translated };
+// omitted, the UI stays in English (see the i18n seam in docs/ARCHITECTURE.md).
 
 import * as E from './sketch-scene.js';
 import { paintScene, measureWithCanvas, fontReady, onImageReady, forgetPictures, toSvgElement, hasFlow } from './sketch-render.js';
@@ -171,6 +173,8 @@ export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {
     get canRedo() { return redo.length > 0; },
     get steps() { return undo.length + redo.length; },
     get chars() { return chars; },
+    // The pictures the history is holding (one entry per distinct data: URL): what an undo or redo could bring back.
+    files: () => [...held.keys()],
   };
 }
 
@@ -178,8 +182,13 @@ export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {
 // way in). Built from pairs, so an id like "__proto__" stays an ordinary key.
 const usedFiles = (elements, files) => (files ? Object.fromEntries(elements.filter((e) => e.type === 'image' && Object.hasOwn(files, e.fileId)).map((e) => [e.fileId, files[e.fileId]])) : {});
 
-// t: translates the interface's English text (the site passes its own; by default English as written).
-export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly = false, t: tr = (s) => s, library = null, onNotice = () => {} } = {}) {
+// t: translates the interface's English text. An embedder (the sketch site, Snowlog) may pass either a function
+// `(english) => translated` or a plain string map `{ english: translated, … }`; a map falls back to the English
+// text for any string it doesn't list. Omitted, the UI stays in English as written (no behaviour change).
+export function createEditor(container, { scene: initial, onChange = () => {}, onGridChange = () => {}, readOnly = false, t = null, library = null, onNotice = () => {} } = {}) {
+  const tr = typeof t === 'function'
+    ? t
+    : (t && typeof t === 'object' ? (s) => (Object.hasOwn(t, s) ? t[s] : s) : (s) => s);
   measureWithCanvas(document);
   let scene = initial ? structuredClone(initial) : E.emptyScene();
   scene.elements = E.syncBindings(scene.elements);
@@ -287,6 +296,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       btn('trash', 'Delete (Del)', () => removeSelected())));
   const unlockBtn = btn('unlock', 'Unlock all', () => unlockAll());
   const zoomLabel = ui('button', { class: 'sk-zoomlabel', type: 'button', title: 'Reset to 100%', 'aria-label': 'Reset to 100%', onclick: () => zoomAt(1 / view.zoom) }, '100%');
+  const undoBtn = btn('undo', 'Undo (Ctrl+Z)', () => doUndo());
+  const redoBtn = btn('redo', 'Redo (Ctrl+Y)', () => doRedo());
   const bottom = ui('div', { class: 'sk-bottom' },
     ui('div', { class: 'sk-group' },
       btn('minus', 'Zoom out', () => zoomAt(1 / 1.2)),
@@ -295,9 +306,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       btn('fit', 'Fit the whole drawing', () => zoomToFit()),
       btn('present', 'Present (Shift+P)', () => startPresenting())),
     ui('div', { class: 'sk-group' },
-      btn('undo', 'Undo (Ctrl+Z)', () => doUndo()),
-      btn('redo', 'Redo (Ctrl+Y)', () => doRedo()),
+      undoBtn,
+      redoBtn,
       unlockBtn));
+  // Undo/redo are disabled at the ends of history, so they don't look available when they do nothing.
+  function syncHistoryButtons() {
+    for (const [b, on] of [[undoBtn, steps.canUndo], [redoBtn, steps.canRedo]]) {
+      b.disabled = !on;
+      b.setAttribute('aria-disabled', String(!on));
+    }
+  }
   // The library: pieces kept to use again (only when the page gives the editor a place to keep them).
   const libList = ui('ul', { class: 'sk-liblist', 'aria-label': 'Library items' });
   const libEmpty = ui('p', { class: 'sk-libempty' }, 'Select something and press "Add" to keep it here.');
@@ -341,9 +359,11 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     btn('notes', 'Speaker notes (N)', () => toggleNotes()),
     laserBtn, penBtn, clearInkBtn,
     btn('close', 'End the presentation (Esc)', () => stopPresenting()));
+  // On a phone the toolbar scrolls, so the selected tool's name is shown here (hidden on wider screens by CSS).
+  const toolName = ui('div', { class: 'sk-toolname', 'aria-hidden': 'true' });
   const stage = ui('div', { class: 'sk-stage' }, canvas, textBox);
   if (readOnly) root.append(stage);
-  else root.append(stage, toolbar, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
+  else root.append(stage, toolbar, toolName, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
   container.append(root);
   const ctx = canvas.getContext('2d');
 
@@ -643,11 +663,36 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   // --- Tools and style ---
+  // Roving tabindex: the toolbar is one tab stop (ARIA toolbar pattern); Left/Right/Home/End move between the
+  // buttons, so a keyboard user reaches them with one Tab instead of thirteen.
+  const toolbarButtons = () => [...toolbar.querySelectorAll('button')];
+  function setTabstop(target) {
+    for (const b of toolbarButtons()) b.tabIndex = b === target ? 0 : -1;
+  }
+  toolbar.addEventListener('keydown', (ev) => {
+    const btns = toolbarButtons();
+    const i = btns.indexOf(document.activeElement);
+    if (i < 0) return;
+    let j = null;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') j = (i + 1) % btns.length;
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') j = (i - 1 + btns.length) % btns.length;
+    else if (ev.key === 'Home') j = 0;
+    else if (ev.key === 'End') j = btns.length - 1;
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation(); // don't let the editor's own arrow-key handling run too
+    setTabstop(btns[j]);
+    btns[j].focus();
+  });
+
   function setTool(t) {
     finishText();
     tool = t;
     if (t !== 'select') selected.clear();
     for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === t));
+    // The selected tool becomes the toolbar's single tab stop.
+    if (toolButtons.has(t)) setTabstop(toolButtons.get(t));
+    toolName.textContent = tr((TOOLS.find(([id]) => id === t) || [, ''])[1]);
     canvas.style.cursor = t === 'hand' ? 'grab' : t === 'select' ? 'default' : 'crosshair';
     redraw();
     syncPanel();
@@ -751,6 +796,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     distV.hidden = n < 3;
     groupBtn.hidden = n < 2;
     ungroupBtn.hidden = !s.some((e) => e.group);
+    syncHistoryButtons();
   }
 
   // Frames go behind everything (what is drawn inside them stays on top).
@@ -1026,6 +1072,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     await saveLibrary();
   }
   async function removeFromLibrary(id) {
+    // Confirm first: one click on the small ✕ used to remove a saved piece for good, unlike deleting a drawing,
+    // which asks. (globalThis.confirm is missing in some embedders/tests: then remove as before.)
+    const ask = globalThis.confirm;
+    if (typeof ask === 'function' && !ask(tr('Remove this item from the library? It can\'t be undone.'))) return;
     libItems = libItems.filter((it) => it.id !== id);
     renderLibrary();
     await saveLibrary();
@@ -1159,6 +1209,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     slideCount.textContent = `${presenting.at + 1} / ${n}`;
     const slide = presenting.slides[presenting.at];
     notesView.textContent = slide?.notes || tr('No notes for this slide.');
+    capped = false;
+    syncPenCap(); // the new slide may be full or have room
     // Wait for the full-screen resize before fitting.
     requestAnimationFrame(() => {
       if (!presenting) return;
@@ -1191,6 +1243,8 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     } catch { /* full screen refused: present in the window */ }
     ink.clear();
     inkCount.clear();
+    clearedInk.clear();
+    capped = false;
     setPresentTool('laser');
     status.textContent = tr('Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.');
     showSlide();
@@ -1203,7 +1257,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     laser = [];
     ink.clear();
     inkCount.clear();
+    clearedInk.clear();
+    capped = false;
     inkStroke = null;
+    syncPenCap(); // not presenting any more: the pen button is usable again next time
     clearInterval(timerTick);
     notesView.hidden = true;
     root.classList.remove('sk-presenting');
@@ -1296,9 +1353,11 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const MAX_INK_POINTS = 20000; // per slide
   const ink = new Map(); // slide index → [{ id, width, points: [{ x, y }] }]
   const inkCount = new Map(); // slide index → how many points it has, kept as they come
+  const clearedInk = new Map(); // slide index → the strokes a Clear took away, so one more C brings them back
   let inkTool = 'laser';
   let inkStroke = null;
   let penSeen = false; // once a stylus draws, touches are the hand resting on the screen
+  let capped = false; // the last inkDown was refused because the slide is at the point cap
   function setPresentTool(t) {
     inkTool = t;
     laserBtn.setAttribute('aria-pressed', String(t === 'laser'));
@@ -1308,9 +1367,23 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (!presenting) return;
     canvas.style.cursor = t === 'pen' ? 'crosshair' : 'none';
     status.textContent = t === 'pen' ? tr('Pen: draw on the slide. C clears it.') : tr('Laser pointer.');
+    syncPenCap();
     redraw();
   }
   const inkPoints = () => inkCount.get(presenting.at) || 0;
+  const atCap = () => !!presenting && inkPoints() >= MAX_INK_POINTS;
+  // At the cap the pen can't add more: it is disabled and says so, until the slide is cleared.
+  function syncPenCap() {
+    const full = atCap();
+    penBtn.disabled = full;
+    penBtn.setAttribute('aria-disabled', String(full));
+  }
+  function announceCap() {
+    if (capped) return;
+    capped = true;
+    status.textContent = tr('This slide is full. Clear it (C) to keep drawing.');
+    syncPenCap();
+  }
   function addInkPoint(e) {
     inkStroke.points.push(toWorld(e.clientX, e.clientY));
     inkCount.set(presenting.at, inkPoints() + 1);
@@ -1319,7 +1392,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (ev.button > 0) return;
     if (ev.pointerType === 'pen') penSeen = true;
     else if (ev.pointerType === 'touch' && penSeen) return;
-    if (inkPoints() >= MAX_INK_POINTS) return;
+    if (inkPoints() >= MAX_INK_POINTS) { announceCap(); return; }
+    // A new stroke supersedes anything a Clear stashed on this slide: it can no longer be brought back.
+    clearedInk.delete(presenting.at);
     canvas.setPointerCapture?.(ev.pointerId);
     inkStroke = { id: ev.pointerId, width: 3 / view.zoom, points: [] };
     addInkPoint(ev);
@@ -1332,7 +1407,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     // A stylus sends many more points than there are frames: all of them, for a smooth line.
     const events = ev.getCoalescedEvents?.() || [];
     for (const e of events.length ? events : [ev]) {
-      if (inkPoints() >= MAX_INK_POINTS) { inkStroke = null; break; }
+      if (inkPoints() >= MAX_INK_POINTS) { inkStroke = null; announceCap(); break; }
       addInkPoint(e);
     }
     redraw();
@@ -1340,11 +1415,27 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function inkUp(ev) {
     if (inkStroke?.id === ev.pointerId) inkStroke = null;
   }
+  // Clear is recoverable: the first C takes the slide's ink away (and stashes it); the next C, while the slide is
+  // still empty, brings it back. Drawing again drops the stash.
   function clearInk() {
     if (!presenting) return;
-    ink.delete(presenting.at);
-    inkCount.delete(presenting.at);
-    inkStroke = null;
+    const at = presenting.at;
+    const strokes = ink.get(at);
+    if (strokes && strokes.length) {
+      clearedInk.set(at, { strokes, count: inkCount.get(at) || 0 });
+      ink.delete(at);
+      inkCount.delete(at);
+      inkStroke = null;
+      capped = false;
+      status.textContent = tr('Drawing cleared. Press C again to bring it back.');
+    } else if (clearedInk.has(at)) {
+      const stash = clearedInk.get(at);
+      clearedInk.delete(at);
+      ink.set(at, stash.strokes);
+      inkCount.set(at, stash.count);
+      status.textContent = tr('Drawing brought back.');
+    }
+    syncPenCap();
     redraw();
   }
   function paintInk() {
@@ -2211,8 +2302,14 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function getScene() {
     return structuredClone(scene);
   }
+  // Every picture this editor still holds: the current scene's and the undo/redo history's. Releasing exactly this
+  // set (not just the current scene) means a decode started for a since-deleted picture, or one from a drawing we
+  // have moved away from, is forgotten too — so its reservation is released when its decode settles instead of being
+  // kept for the document's lifetime.
+  const ownedPictures = () => [...Object.values(scene.files || {}), ...steps.files()];
   function setScene(next, { fit = true } = {}) {
     finishText();
+    forgetPictures(ownedPictures()); // the outgoing scene and history: release their pictures (history is cleared)
     scene = structuredClone(next);
     update(scene.elements);
     selected.clear();
@@ -2270,7 +2367,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       alive = false;
       ro.disconnect();
       offImages();
-      forgetPictures(scene.files);
+      forgetPictures(ownedPictures()); // the current scene's pictures AND any the history still holds
       document.removeEventListener('fullscreenchange', onFullscreen);
       clearTimeout(flowTimer);
       clearTimeout(laserTimer);
