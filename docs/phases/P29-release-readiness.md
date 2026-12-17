@@ -77,24 +77,24 @@ Performance
 - Dynamic-import of the active locale and optional feature code (drawing/graph/backup).
 
 ## Acceptance criteria (part A)
-- [ ] A modal traps Tab, makes `#app` inert, and restores focus on close (unit + e2e).
-- [ ] Closed mobile sidebars have no focusable controls in the tab order (unit/e2e).
-- [ ] Dark danger button text is ≥ 4.5:1; form borders ≥ 3:1.
-- [ ] The tree collapses with Left/Right, carries a single tabstop (roving); tabs/menus answer Home/End and arrows.
-- [ ] The graph can be operated by keyboard, exposes a semantic list, settles (no idle RAF) and respects reduced
+- [x] A modal traps Tab, makes `#app` inert, and restores focus on close (unit + e2e).
+- [x] Closed mobile sidebars have no focusable controls in the tab order (unit/e2e).
+- [x] Dark danger button text is ≥ 4.5:1; form borders ≥ 3:1.
+- [x] The tree collapses with Left/Right, carries a single tabstop (roving); tabs/menus answer Home/End and arrows.
+- [x] The graph can be operated by keyboard, exposes a semantic list, settles (no idle RAF) and respects reduced
       motion.
-- [ ] The property block's labels are localized; a new markdown.js test covers it.
-- [ ] Every Delete label and the delete toasts are translated in all 8 dictionaries.
-- [ ] The folder-delete dialog names each kind of deleted item.
-- [ ] A stalled GitHub request times out and offers retry/cancel instead of a permanent busy state.
-- [ ] A read-only or conflicted drawing shows a persistent indicator, not only a 3.5 s toast.
-- [ ] Key rotation / member removal show numeric progress inside the modal.
-- [ ] The recovery-code screen offers Copy and Download.
-- [ ] Quick capture is in the mobile More-options menu.
-- [ ] Long modals scroll internally with sticky actions and safe-area padding; 768px portrait is not the 4-column
+- [x] The property block's labels are localized; a new markdown.js test covers it.
+- [x] Every Delete label and the delete toasts are translated in all 8 dictionaries.
+- [x] The folder-delete dialog names each kind of deleted item.
+- [x] A stalled GitHub request times out and offers retry/cancel instead of a permanent busy state.
+- [x] A read-only or conflicted drawing shows a persistent indicator, not only a 3.5 s toast.
+- [x] Key rotation / member removal show numeric progress inside the modal.
+- [x] The recovery-code screen offers Copy and Download.
+- [x] Quick capture is in the mobile More-options menu.
+- [x] Long modals scroll internally with sticky actions and safe-area padding; 768px portrait is not the 4-column
       desktop layout; the status bar does not overlap drawing controls.
-- [ ] The SW serves the versioned shell cache-first; the drawing save parses and serializes once per generation.
-- [ ] `npm test`, `npm run test:e2e`, Semgrep `p/default`, `test-guard.sh`, `test-check-records.sh`,
+- [x] The SW serves the versioned shell cache-first; the drawing save parses and serializes once per generation.
+- [x] `npm test`, `npm run test:e2e`, Semgrep `p/default`, `test-guard.sh`, `test-check-records.sh`,
       `test-githooks.sh`, both portable builds and a live CDP interface check at 375/768/1280 light+dark all pass.
 
 ## Security impact
@@ -120,11 +120,35 @@ strings (not note content), kept out of any URL. Changes to `markdown.js` ship w
 ---
 
 ## Result
-- **What was done:** (part A in progress — filled in as commits land; see WORKLOG)
-- **What is pending / part B:** engine re-copy after bsketch PR #60, then the engine-dependent accessibility and
-  responsive work: editor i18n (the drawing UI follows the session language), presentation-bar 375px overflow,
-  mobile drawing palette, a drawing a11y outline, image/undo cache budgets, and the engine's sub-24px target.
-  The phase stays **open** until part B lands.
-- **How it was tested:** (filled in at part A close)
-- **Interface check:** (CDP at 375/768/1280, light+dark — recorded in WORKLOG)
+- **What was done (part A, site-only; 16 commits):**
+  - Accessibility: modal focus trap + `inert`/`aria-hidden` on the background; closed mobile sidebars made `inert`
+    with `aria-expanded`/focus managed; dark danger-button and form-border contrast raised and the menu focus ring
+    restored; roving-tabindex keyboard models for the tree (incl. Left/Right collapse), tabs and menus; a
+    keyboard list + reduced-motion + idle-RAF-stop note graph; the Markdown property block localized; the raw
+    Delete labels and delete toasts translated; the footer live region scoped to sync status; lock screens focus
+    their heading.
+  - Usability: folder-delete confirmation counts notes/drawings/images/PDFs/subfolders separately; GitHub requests
+    bounded with a timeout and a Retry on a stalled connect; durable read-only banner + clickable kept-copy conflict
+    notices for drawings; key-rotation/member-removal progress shown inside the modal; Copy/Download for the
+    recovery code; Quick capture in the mobile More-options menu.
+  - Responsive: scrollable modals with sticky actions and safe-area padding; shared `--safe-*` insets on notices,
+    status bar, backdrop and mobile chrome; a tablet (761–1024px) range that narrows the panes; the global status
+    bar hidden while drawing.
+  - Performance: service worker serves the versioned shell cache-first (navigations network-first; SW v29→v30);
+    a drawing is serialized once per save generation (fail-fast via `drawingLimit`, no double serialize).
+- **What is pending / part B (phase stays open):** engine re-copy after bsketch PR #60, then the engine-dependent
+  work: editor i18n (the drawing UI follows the session language), presentation-bar 375px overflow, mobile drawing
+  palette, a drawing a11y outline, image/undo cache budgets, and the engine's sub-24px library-delete target. Also
+  deferred (needs the engine): `loadDrawing`'s double JSON parse — removable once bsketch exports an
+  object-accepting `sceneFrom`.
+- **How it was tested:** `npm test` 339/339; `npm run test:e2e` 29/29 (Chrome), including a new P29 flow (modal
+  inert + graph keyboard list); Semgrep `p/default` 0 findings on the changed files; `scripts/test-guard.sh`,
+  `test-check-records.sh`, `test-githooks.sh` all pass; both portable builds (47 modules each). shellcheck is not
+  installed locally (CI runs it).
+- **Interface check** (CDP on the e2e harness + fake GitHub, 2026-12-17; 375×812 / 768×1024 / 1280×800, light and
+  dark): no horizontal overflow at any size/theme; dark danger button 5.44:1 and light 6.57:1 (≥4.5); form-control
+  borders 3.71:1 dark / 3.84:1 light (≥3); a modal sets `inert`+`aria-hidden` on `#app` and releases both on close;
+  the graph canvas is `aria-hidden` with a keyboard node list (first node the tab stop); on mobile the closed left
+  sidebar is `inert` and becomes reachable when opened; Quick capture is in the ⋯ menu; the recovery screen shows
+  Copy and Download. Only benign fake-GitHub 409 network logs, no JS errors.
 - **PR:** —

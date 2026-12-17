@@ -162,6 +162,9 @@ async function openPage(browser, { intercept, initScript, offline = false } = {}
       await new Promise((r) => setTimeout(r, 300));
       await page.waitFor('document.readyState === "complete"');
     },
+    async setViewport(width, height, mobile = false) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    },
     async eval(expr) {
       const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true });
       if (r.exceptionDetails) throw new Error(`${expr}\n→ ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);

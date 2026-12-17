@@ -16,6 +16,25 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29 part A: verification, e2e and the interface check
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** added a `setViewport` helper to the e2e CDP harness and a P29 e2e flow (a modal makes `#app`
+  inert/`aria-hidden` and releases it on close; the graph exposes a keyboard node list with the canvas
+  `aria-hidden`). Ran the full verify set and a live CDP interface check at 375/768/1280 in light and dark; wrote
+  the results into the phase Result and ticked its acceptance criteria. The phase stays **open** for part B.
+- **Why:** part A must be proven before the PR, and the owner asked for release-readiness; the CDP check confirms
+  the contrast, inert, keyboard and responsive fixes on the real app.
+- **Rejected:** closing the phase now (part B — engine re-copy + editor i18n — is still pending bsketch PR #60).
+- **Files:** tests/e2e/cdp.mjs, tests/e2e/flows.e2e.mjs, docs/phases/P29-release-readiness.md, docs/STATE.md,
+  docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `npm test` 339/339; `npm run test:e2e` 29/29 (Chrome); Semgrep `p/default` 0; `test-guard.sh`,
+  `test-check-records.sh`, `test-githooks.sh` pass; both portable builds (47 modules). CDP: no overflow at any
+  size/theme; dark danger 5.44:1 / light 6.57:1; borders 3.71–3.84:1; modal inert on open and released on close;
+  graph canvas `aria-hidden` with a keyboard list; mobile closed sidebar `inert`; Quick capture in the ⋯ menu;
+  recovery Copy/Download shown. shellcheck not installed locally (CI runs it).
+- **Pending:** part B (engine re-copy + editor i18n + engine-inherited fixes) after bsketch PR #60; then close P29.
+
 ## 2026-12-17 — P29: serialize a drawing once per save generation
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** `saveDrawing` no longer serializes the scene twice (once synchronously for the queued bytes, once again

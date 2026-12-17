@@ -944,3 +944,30 @@ test('a drawing that cannot be read shows an error and no editor; opening a note
   assert.deepEqual(realErrors(b).filter((e) => !/file_replaced|could not be opened/.test(e)), []);
   await b.close();
 });
+
+test('P29: a modal makes the background inert, and the note graph offers a keyboard list', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+
+  // A modal makes #app inert and hidden from assistive tech, and restores it on close.
+  await page.click('[data-action="settings"]');
+  await page.waitFor('!!document.querySelector(".modal.settings")');
+  assert.ok(await page.eval('document.getElementById("app").hasAttribute("inert")'), 'the app is inert while a modal is open');
+  assert.equal(await page.eval('document.getElementById("app").getAttribute("aria-hidden")'), 'true');
+  await page.press('Escape');
+  await page.waitFor('!document.querySelector(".modal.settings")');
+  assert.ok(!(await page.eval('document.getElementById("app").hasAttribute("inert")')), 'inert is released when the modal closes');
+  assert.ok(!(await page.eval('document.getElementById("app").hasAttribute("aria-hidden")')));
+
+  // The graph exposes a keyboard list of notes (buttons), and the canvas is hidden from assistive tech.
+  await page.press('G', { ctrl: true });
+  await page.waitFor('!!document.querySelector(".graph-list .graph-node")');
+  assert.equal(await page.eval('document.querySelector(".graph-canvas").getAttribute("aria-hidden")'), 'true');
+  assert.ok(await page.eval('document.querySelectorAll(".graph-list .graph-node").length >= 1'), 'at least one node button');
+  assert.equal(await page.eval('document.querySelector(".graph-list .graph-node").tabIndex'), 0, 'the first node is the tab stop');
+  await page.press('Escape');
+
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
