@@ -128,3 +128,15 @@ test('P29: a modal traps Tab, makes the background inert, and releases both when
   assert.match(m, /if \(ev\.key === 'Escape'\) \{\s*ev\.stopPropagation\(\);\s*close\(null\);/);
   assert.match(m, /if \(prevFocus && prevFocus\.focus\) prevFocus\.focus\(\);/);
 });
+
+test('P29: a closed sidebar is made inert (leaves the tab order and the a11y tree) and its toggle says so', () => {
+  const s = app.slice(app.indexOf('function syncPanels()'), app.indexOf('function togglePanel('));
+  assert.match(s, /el\.toggleAttribute\('inert', !open\)/);
+  assert.match(s, /el\.setAttribute\('aria-hidden', 'true'\)/);
+  assert.match(s, /toggle-left"\]'\)\) btn\.setAttribute\('aria-expanded', String\(leftOpen\)\)/);
+  assert.match(s, /toggle-right"\]'\)\) btn\.setAttribute\('aria-expanded', String\(rightOpen\)\)/);
+  // togglePanel and closeMobilePanels keep the inert state in step, and opening a drawer takes focus.
+  const toggle = app.slice(app.indexOf('function togglePanel('), app.indexOf('function noteMenu('));
+  assert.match(toggle, /syncPanels\(\);/);
+  assert.match(toggle, /if \(open\) \(\$\(side\)\)\.querySelector\(FOCUSABLE\)\?\.focus\(\)/);
+});

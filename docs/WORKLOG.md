@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: keep closed sidebars out of the tab order
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `syncPanels()` marks a closed sidebar `inert` + `aria-hidden` (mobile off-canvas or desktop collapsed)
+  and sets `aria-expanded` on its toggle; it runs on open/close, at start and when the mobile breakpoint is
+  crossed. Opening a drawer on the phone moves focus into it. The toggle buttons gained `aria-controls` and
+  `aria-expanded` in index.html.
+- **Why:** the mobile drawers used `visibility: visible !important` with an off-screen transform, so their controls
+  stayed keyboard- and screen-reader-reachable while closed.
+- **Rejected:** hiding the drawer with `display:none`/`visibility:hidden` (breaks the slide-in transition); CSS
+  alone (can't set `aria-expanded` or move focus).
+- **Files:** public/js/app.js, public/index.html, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: trap focus in modals and make the background inert
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** `modal()` now sets `inert` + `aria-hidden` on `#app`/`#lock` while any modal is open, cycles Tab at the

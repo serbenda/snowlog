@@ -4990,6 +4990,24 @@ function setupPanes() {
 function closeMobilePanels() {
   $('app').classList.remove('mobile-left', 'mobile-right');
   $('backdrop').hidden = true;
+  syncPanels();
+}
+
+// A closed sidebar (off-screen on mobile, collapsed on desktop) must leave the tab order and the a11y tree, and its
+// toggle must say whether it is open. `inert` removes it from both when supported; `aria-hidden` covers the a11y
+// tree everywhere.
+function syncPanels() {
+  const app = $('app');
+  const mobile = isMobile();
+  const leftOpen = mobile ? app.classList.contains('mobile-left') : !app.classList.contains('left-closed');
+  const rightOpen = mobile ? app.classList.contains('mobile-right') : !app.classList.contains('right-closed');
+  for (const [el, open] of [[$('left'), leftOpen], [$('right'), rightOpen]]) {
+    el.toggleAttribute('inert', !open);
+    if (open) el.removeAttribute('aria-hidden');
+    else el.setAttribute('aria-hidden', 'true');
+  }
+  for (const btn of document.querySelectorAll('[data-action="toggle-left"]')) btn.setAttribute('aria-expanded', String(leftOpen));
+  for (const btn of document.querySelectorAll('[data-action="toggle-right"]')) btn.setAttribute('aria-expanded', String(rightOpen));
 }
 
 function togglePanel(side) {
@@ -5000,12 +5018,16 @@ function togglePanel(side) {
     app.classList.remove('mobile-left', 'mobile-right');
     app.classList.toggle(cls, open);
     $('backdrop').hidden = !open;
+    syncPanels();
+    // On the phone, move focus into the drawer that just opened, and back to the toggle when it closes.
+    if (open) ($(side)).querySelector(FOCUSABLE)?.focus();
     return;
   }
   app.classList.toggle(`${side}-closed`);
   try {
     localStorage.setItem(`snowlog.${side}Closed`, app.classList.contains(`${side}-closed`) ? '1' : '');
   } catch { /* no storage */ }
+  syncPanels();
 }
 
 function noteMenu(x, y) {
@@ -5081,6 +5103,9 @@ function setupUi() {
   if (localStorage.getItem('snowlog.leftClosed')) app.classList.add('left-closed');
   if (localStorage.getItem('snowlog.rightClosed')) app.classList.add('right-closed');
   $('backdrop').addEventListener('click', closeMobilePanels);
+  syncPanels();
+  // Crossing the mobile/desktop breakpoint changes which panels are open, so the inert state must follow.
+  matchMedia('(max-width: 760px)').addEventListener('change', syncPanels);
 
   const tabIcons = { files: 'files', search: 'search', tags: 'tag', bookmarks: 'bookmark' };
   setupHoverPreview();
