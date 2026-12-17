@@ -672,4 +672,6 @@ export const FR = {
   "empty": "vide",
   "yes": "oui",
   "no": "non",
+  "Note deleted": "Note supprimée",
+  "Folder deleted": "Dossier supprimé",
 };

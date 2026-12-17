@@ -672,4 +672,6 @@ export const IT = {
   "empty": "vuoto",
   "yes": "sì",
   "no": "no",
+  "Note deleted": "Nota eliminata",
+  "Folder deleted": "Cartella eliminata",
 };

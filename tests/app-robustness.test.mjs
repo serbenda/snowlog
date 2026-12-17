@@ -172,3 +172,17 @@ test('P29: tree, tabs and menus carry full keyboard models (roving tabindex, arr
   assert.match(ui, /\$\('menu'\)\.addEventListener\('keydown'/);
   assert.match(ui, /ev\.key === 'ArrowDown'\) to = i < 0 \? 0 : \(i \+ 1\) % items\.length/);
 });
+
+test('P29: the footer live region is scoped to sync status, and lock screens focus their heading', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<footer class="status-bar">/);          // not the whole footer
+  assert.match(html, /<span id="st-sync" aria-live="polite"><\/span>/);
+  assert.ok(!/status-bar" aria-live/.test(html));
+  // lockScreen focuses the first input, else the heading (recovery-code / waiting screens have none).
+  const ls = app.slice(app.indexOf('function lockScreen('), app.indexOf('function busy('));
+  assert.match(ls, /const head = card\.querySelector\('h1'\);\s*if \(head\) \{ head\.setAttribute\('tabindex', '-1'\); head\.focus\(\); \}/);
+  // The raw Delete labels and the delete toasts now go through the translator.
+  assert.doesNotMatch(app, /\['trash', 'Delete'/);
+  assert.match(app, /\.deleteNote\(id\)\.then\(\(\) => true\), tr\('Note deleted'\)\)/);
+  assert.match(app, /\.deleteFolder\(path\)\.then\(\(\) => true\), tr\('Folder deleted'\)\)/);
+});

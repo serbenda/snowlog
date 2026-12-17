@@ -672,4 +672,6 @@ export const DE = {
   "empty": "leer",
   "yes": "ja",
   "no": "nein",
+  "Note deleted": "Notiz gelöscht",
+  "Folder deleted": "Ordner gelöscht",
 };

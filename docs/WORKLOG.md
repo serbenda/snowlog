@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: translate delete labels/toasts, scope the footer live region, focus lock screens
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the raw "Delete" menu labels (attachment/note/folder/column) and the "Note deleted"/"Folder deleted"
+  toasts now go through `tr()`; new keys "Note deleted"/"Folder deleted" added to all 8 dictionaries (the rest were
+  already keys). The status footer no longer wraps everything in `aria-live`; only `#st-sync` is live, so word/char
+  counts are not announced while typing. `lockScreen()` focuses the heading when a screen has no input (recovery
+  code, waiting), so screen-reader focus lands on the new screen.
+- **Why:** the audit found those strings English in every language, the running counters announced on every
+  keystroke mixed with real save/sync feedback, and transitions to input-less lock screens dropped focus.
+- **Rejected:** an `aria-live` wrapper with `aria-atomic` tricks (simpler to scope the live region to the one span
+  that carries save/sync feedback).
+- **Files:** public/js/app.js, public/index.html, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs`; live CDP SR check at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: localize the Markdown property block
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** `renderProperties` now takes a `labels` option (threaded through `render`/`renderBlocks`), so the

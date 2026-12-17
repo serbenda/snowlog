@@ -672,4 +672,6 @@ export const JA = {
   "empty": "空",
   "yes": "はい",
   "no": "いいえ",
+  "Note deleted": "ノートを削除しました",
+  "Folder deleted": "フォルダーを削除しました",
 };

@@ -672,4 +672,6 @@ export const PT = {
   "empty": "vazio",
   "yes": "sim",
   "no": "não",
+  "Note deleted": "Nota eliminada",
+  "Folder deleted": "Pasta eliminada",
 };

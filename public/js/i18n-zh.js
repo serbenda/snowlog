@@ -672,4 +672,6 @@ export const ZH = {
   "empty": "空",
   "yes": "是",
   "no": "否",
+  "Note deleted": "笔记已删除",
+  "Folder deleted": "文件夹已删除",
 };

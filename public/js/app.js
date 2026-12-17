@@ -234,8 +234,14 @@ function lockScreen(...children) {
     h('div', { class: 'lock-logo' }, h('img', { src: 'icon.svg', alt: '' }), h('span', {}, tr('Snowlog'))),
     ...children.filter((c) => c != null && c !== false),
   );
+  // Focus the new screen so a screen reader lands on it: the first text field, or the heading when there is none
+  // (the recovery-code and waiting screens have no input).
   const first = card.querySelector('input:not([type=checkbox])');
   if (first) first.focus();
+  else {
+    const head = card.querySelector('h1');
+    if (head) { head.setAttribute('tabindex', '-1'); head.focus(); }
+  }
 }
 
 function busy(button, text) {
@@ -1777,7 +1783,7 @@ function rowMenu(row, x, y) {
       ['read', tr('Open'), () => (isSketch(id) ? openDrawing(id) : openAttachment(id))],
       ['import', tr('Insert into the note'), () => insertEmbed(S.vault.index.files[id].path)],
       null,
-      ['trash', 'Delete', () => deleteAttachment(id), 'danger'],
+      ['trash', tr('Delete'), () => deleteAttachment(id), 'danger'],
     ]);
     return;
   }
@@ -1788,7 +1794,7 @@ function rowMenu(row, x, y) {
       ['move', tr('Move to…'), () => moveNotePrompt(id)],
       ['bookmark', isBookmarked(id) ? tr('Remove from bookmarks') : tr('Add to bookmarks'), () => toggleBookmark(id)],
       null,
-      ['trash', 'Delete', () => deleteNote(id), 'danger'],
+      ['trash', tr('Delete'), () => deleteNote(id), 'danger'],
     ]);
   } else {
     const path = row.dataset.folder;
@@ -1797,7 +1803,7 @@ function rowMenu(row, x, y) {
       ['folderPlus', tr('New folder'), () => newFolder(path)],
       ['rename', tr('Rename'), () => renameFolderPrompt(path)],
       null,
-      ['trash', 'Delete', () => deleteFolder(path), 'danger'],
+      ['trash', tr('Delete'), () => deleteFolder(path), 'danger'],
     ]);
   }
 }
@@ -2086,7 +2092,7 @@ async function deleteNote(id) {
     clearTimeout(S.saveTimer);
     S.dirty = false;
   }
-  const done = await run(() => S.vault.deleteNote(id).then(() => true), 'Note deleted');
+  const done = await run(() => S.vault.deleteNote(id).then(() => true), tr('Note deleted'));
   if (!done) return;
   if (id === S.current) showEmpty();
   else renderTree();
@@ -2119,7 +2125,7 @@ async function deleteFolder(path) {
     clearTimeout(S.saveTimer);
     S.dirty = false;
   }
-  const done = await run(() => S.vault.deleteFolder(path).then(() => true), 'Folder deleted');
+  const done = await run(() => S.vault.deleteFolder(path).then(() => true), tr('Folder deleted'));
   if (!done) return;
   if (inside) showEmpty();
   else renderTree();
@@ -3270,7 +3276,7 @@ function renderBoard(view, text) {
             li > 0 && ['chevronLeft', tr('Move left'), () => setBoard(K.moveLane(board, li, li - 1))],
             li < board.lanes.length - 1 && ['chevron', tr('Move right'), () => setBoard(K.moveLane(board, li, li + 1))],
             null,
-            ['trash', 'Delete column', async () => {
+            ['trash', tr('Delete column'), async () => {
               if (lane.cards.length && !(await confirmModal(tr('Delete column'), trn(lane.cards.length, 'Its card will be deleted too.', 'Its {n} cards will be deleted too.'), tr('Delete')))) return;
               setBoard(K.deleteLane(board, li));
             }, 'danger'],
@@ -5100,7 +5106,7 @@ function noteMenu(x, y) {
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
   else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['users', tr('Shared vault…'), () => sharedModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);
-  if (S.current) items.push(null, ['trash', 'Delete note', () => deleteNote(S.current), 'danger']);
+  if (S.current) items.push(null, ['trash', tr('Delete note'), () => deleteNote(S.current), 'danger']);
   items.push(null,
     ['lock', S.local ? tr('Close folder') : tr('Lock'), () => lock()],
     ['logout', S.local ? tr('Forget this folder') : tr('Sign out'), () => logout()]);
