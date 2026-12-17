@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: serve the versioned shell cache-first
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the service worker now serves the versioned shell (CSS/JS/fonts/icons) cache-first — a cached asset is
+  returned with no network round trip — while navigations stay network-first (5 s AbortController, cached
+  index.html fallback) so a new deployment's page still wins. The cache generation is bumped v29 → v30 (behaviour
+  change plus the many shell files changed this phase), so clients install the fresh worker and re-cache.
+- **Why:** the audit found an offline-first app waiting up to 5 s on the network before using the cached shell on a
+  flaky connection; the versioned, immutable-per-generation cache should be used at once.
+- **Rejected:** stale-while-revalidate for the shell (needless background fetches when the cache is immutable per
+  VERSION); not bumping VERSION (cache-first would otherwise pin old clients to this phase's pre-change files).
+- **Files:** public/sw.js, tests/sw.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/sw.test.mjs`; live CDP reload-offline check at phase close.
+- **Pending:** the drawing parse/serialize perf change; then the full verify run.
+
 ## 2026-12-17 — P29: responsive modals, safe-area insets, tablet panes and the drawing status bar
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** generic modals now cap at `100dvh`, scroll their body and keep a sticky action row, and the backdrop

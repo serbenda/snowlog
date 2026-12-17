@@ -4,7 +4,7 @@
 // It never stores anything from GitHub or the sign-in: offline notes come from the app's encrypted
 // cache (IndexedDB), not from here.
 
-const VERSION = 'snowlog-v29';
+const VERSION = 'snowlog-v30';
 const SHELL = [
   './',
   'index.html',
@@ -92,21 +92,45 @@ self.addEventListener('fetch', (ev) => {
   }
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (/\/snowlog-portable(-github)?\.html$/.test(url.pathname)) return;
+
+  // Navigations are network-first (with a 5 s bound): a new deployment's index.html wins when online, and the
+  // cached shell is the offline fallback. Only the app's own page is kept as that shell.
+  if (req.mode === 'navigate') {
+    ev.respondWith((async () => {
+      const cache = await caches.open(VERSION);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(req, { signal: controller.signal });
+        const scope = new URL(self.registration.scope).pathname;
+        const isApp = url.pathname === scope || url.pathname === `${scope}index.html`;
+        if (res.ok && res.type === 'basic' && isApp) cache.put('index.html', res.clone());
+        return res;
+      } catch (e) {
+        const hit = await cache.match('index.html', { ignoreSearch: true });
+        if (hit) return hit;
+        throw e;
+      } finally {
+        clearTimeout(timer);
+      }
+    })());
+    return;
+  }
+
+  // The versioned shell (CSS/JS/fonts/icons) is cache-first: the cache is keyed by VERSION and immutable for that
+  // version, so a cached asset is served with no network round trip (fast startup offline or on flaky networks). A
+  // new deployment bumps VERSION, so the next load installs a fresh service worker and re-caches. A miss is fetched
+  // (with a 5 s bound) and cached.
   ev.respondWith((async () => {
     const cache = await caches.open(VERSION);
+    const hit = await cache.match(req, { ignoreSearch: true });
+    if (hit) return hit;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
       const res = await fetch(req, { signal: controller.signal });
-      // Only the app's own page is kept as the offline shell: another page on the same host never replaces it.
-      const scope = new URL(self.registration.scope).pathname;
-      const isApp = url.pathname === scope || url.pathname === `${scope}index.html`;
-      if (res.ok && res.type === 'basic' && (req.mode !== 'navigate' || isApp)) cache.put(req.mode === 'navigate' ? 'index.html' : req, res.clone());
+      if (res.ok && res.type === 'basic') cache.put(req, res.clone());
       return res;
-    } catch (e) {
-      const hit = await cache.match(req.mode === 'navigate' ? 'index.html' : req, { ignoreSearch: true });
-      if (hit) return hit;
-      throw e;
     } finally {
       clearTimeout(timer);
     }

@@ -25,3 +25,14 @@ test('the network timeout aborts the request and always clears its timer', () =>
   assert.match(sw, /finally \{\s*clearTimeout\(timer\);/);
   assert.ok(!sw.includes('Promise.race(['));
 });
+
+// P29: the versioned shell is served cache-first (fast offline/flaky-network startup); navigations stay
+// network-first so a new deployment wins; the cache generation is bumped when the behaviour/shell changes.
+test('the versioned shell is cache-first and navigations are network-first', () => {
+  // A navigation tries the network first, then the cached index.html.
+  assert.match(sw, /if \(req\.mode === 'navigate'\) \{[\s\S]*?const res = await fetch\(req, \{ signal: controller\.signal \}\);[\s\S]*?cache\.match\('index\.html'/);
+  // The shell: a cache hit is returned before any fetch (cache-first).
+  assert.match(sw, /const hit = await cache\.match\(req, \{ ignoreSearch: true \}\);\s*if \(hit\) return hit;/);
+  // The cache generation moved on from v29 (new behaviour and changed shell files).
+  assert.match(sw, /const VERSION = 'snowlog-v30';/);
+});
