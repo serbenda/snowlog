@@ -201,3 +201,16 @@ test('P29: the note graph has a keyboard list, stops the idle RAF loop and honou
   assert.match(g, /if \(reduce\) \{ settleStatic\(\); draw\(\); return; \}/);
   assert.match(g, /const settleStatic = \(\) => \{\s*for \(let n = 0; n < 600 && energy > 0\.02; n\+\+\)/);
 });
+
+test('P29: folder delete counts notes, drawings, images, PDFs and subfolders separately', () => {
+  const del = app.slice(app.indexOf('async function deleteFolder('), app.indexOf('// --- Open and edit'));
+  assert.match(del, /const drawings = filesUnder\.filter\(\(f\) => f\.type === SKETCH_TYPE\)\.length;/);
+  assert.match(del, /const images = filesUnder\.filter\(\(f\) => typeof f\.type === 'string' && f\.type\.startsWith\('image\/'\)\)\.length;/);
+  assert.match(del, /const pdfs = filesUnder\.filter\(\(f\) => f\.type === 'application\/pdf'\)\.length;/);
+  assert.match(del, /const subfolders = \(S\.vault\.index\.folders \|\| \[\]\)\.filter\(\(x\) => x\.startsWith\(under\)\)\.length;/);
+  assert.match(del, /trn\(drawings, '1 drawing', '\{n\} drawings'\)/);
+  assert.match(del, /new Intl\.ListFormat\(LANG, \{ style: 'long', type: 'conjunction' \}\)\.format\(parts\)/);
+  assert.match(del, /Delete “\{name\}” and everything in it \(\{items\}\)\?/);
+  // "empty folder" now means no notes, files or subfolders.
+  assert.match(del, /parts\.length[\s\S]*?Delete the empty folder/);
+});

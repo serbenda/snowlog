@@ -2115,9 +2115,28 @@ async function renameFolderPrompt(path) {
 }
 
 async function deleteFolder(path) {
-  const count = S.vault.notesUnder(path).length;
-  const ok = await confirmModal(tr('Delete folder'), count
-    ? trn(count, 'Delete “{name}” and its note? You can recover them from the repository history.', 'Delete “{name}” and its {n} notes? You can recover them from the repository history.', { name: baseName(path) })
+  // Count every kind of thing the delete removes, not only notes: a folder with drawings, images, PDFs or
+  // subfolders is not "empty", and the confirmation names each category so nothing is lost by surprise.
+  const under = `${path}/`;
+  const notes = S.vault.notesUnder(path).length;
+  const filesUnder = S.vault.files().filter((f) => f.path.startsWith(under));
+  const drawings = filesUnder.filter((f) => f.type === SKETCH_TYPE).length;
+  const images = filesUnder.filter((f) => typeof f.type === 'string' && f.type.startsWith('image/')).length;
+  const pdfs = filesUnder.filter((f) => f.type === 'application/pdf').length;
+  const subfolders = (S.vault.index.folders || []).filter((x) => x.startsWith(under)).length;
+  const parts = [
+    notes && trn(notes, '1 note', '{n} notes'),
+    drawings && trn(drawings, '1 drawing', '{n} drawings'),
+    images && trn(images, '1 image', '{n} images'),
+    pdfs && trn(pdfs, '1 PDF', '{n} PDFs'),
+    subfolders && trn(subfolders, '1 subfolder', '{n} subfolders'),
+  ].filter(Boolean);
+  const items = (() => {
+    try { return new Intl.ListFormat(LANG, { style: 'long', type: 'conjunction' }).format(parts); }
+    catch { return parts.join(', '); }
+  })();
+  const ok = await confirmModal(tr('Delete folder'), parts.length
+    ? trf('Delete “{name}” and everything in it ({items})? You can recover it from the repository history.', { name: baseName(path), items })
     : trf('Delete the empty folder “{name}”?', { name: baseName(path) }), tr('Delete'));
   if (!ok) return;
   const inside = S.current && S.vault.index.notes[S.current]?.path.startsWith(`${path}/`);

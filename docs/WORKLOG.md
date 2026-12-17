@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: the folder-delete confirmation counts every kind of item
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `deleteFolder` now counts notes, drawings, images, PDFs and subfolders under the folder and names each
+  non-empty category in the confirmation (joined with `Intl.ListFormat` in the session language); a folder is
+  "empty" only when all of those are zero. New count keys and the new message added to all 8 dicts; the two old
+  notes-only messages removed.
+- **Why:** the audit found the dialog counted only notes, so a folder holding drawings, images or PDFs could be
+  called "empty" and deleted without warning what was lost.
+- **Rejected:** a single lump "N items" count (hides what kinds are deleted); adding a `vault` method (the counts
+  come from the index already in memory, no vault change needed).
+- **Files:** public/js/app.js, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs`; live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: a keyboard and reduced-motion note graph
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** the graph dialog now shows a list beside the canvas — one button per note with its link count, with
