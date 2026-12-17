@@ -9,9 +9,14 @@ import { LANGS, pickLang, translator, fill, dictionaries } from '../public/js/i1
 
 const app = readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+// The copied drawing engine builds its UI from English literals that Snowlog translates through the createSketch
+// `t` seam (app.js), so its strings are shown by the interface too and belong in the dictionaries.
+const engine = readFileSync(new URL('../public/js/sketch-editor.js', import.meta.url), 'utf8');
 const holes = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-// How a string appears in the source: as a JS string literal ('…' with \' escaped) or as HTML text.
-const inSource = (s) => app.includes(`'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`) || app.includes(JSON.stringify(s))
+// How a string appears in a JS source: as a string literal ('…' with \' escaped) or as a JSON-quoted literal.
+const inJs = (src, s) => src.includes(`'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`) || src.includes(JSON.stringify(s));
+// How a string appears in the source: a literal in app.js or the engine, or HTML text in index.html.
+const inSource = (s) => inJs(app, s) || inJs(engine, s)
   || html.includes(s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')) || html.includes(s);
 
 test('the language: the chosen one, else the browser\'s, else English', () => {

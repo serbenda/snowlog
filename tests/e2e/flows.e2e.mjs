@@ -945,6 +945,49 @@ test('a drawing that cannot be read shows an error and no editor; opening a note
   await b.close();
 });
 
+test('P29: opening a drawing in a non-English locale shows a translated editor (the engine i18n seam)', { skip, timeout: 240000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const a = await browser.newPage({ intercept: fake.fetch });
+  await newVault(a);
+  // Make a drawing in the default (English) session so the command palette matches.
+  await a.press('N', { ctrl: true });
+  await a.waitFor('document.activeElement?.id === "title"');
+  await a.eval('document.getElementById("title").value = ""');
+  await a.type('Plano\n');
+  await a.waitFor('document.activeElement?.id === "editor"');
+  await a.press('P', { ctrl: true });
+  await a.type('new drawing into');
+  await a.press('Enter');
+  await a.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")');
+  await a.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  await a.close();
+
+  // Another device signs in (the proven English path), then switches to Spanish and comes back in.
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await unlock(page);
+  await page.eval(`localStorage.setItem('snowlog.lang', 'es')`);
+  await page.goto(base); // reload so the app starts in Spanish; the token is already stored on this device
+  await page.waitFor('!!document.querySelector("#pp")');
+  assert.equal(await page.eval('document.documentElement.lang'), 'es');
+  await page.fill('#pp', PASS);
+  await page.eval('document.querySelector(".lock-card form").requestSubmit()');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 60000);
+  await page.click('.tree-row.is-folder:not(.open)'); // the drawings folder, closed on a fresh sign-in
+  await page.click('.tree-row.is-file');
+  await page.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")', 30000);
+  // The engine built its UI through Snowlog's translator (the `t` seam), so its labels are in Spanish, not English.
+  assert.equal(await page.eval('document.querySelector("#drawing .sk-toolbar").getAttribute("aria-label")'), 'Herramientas');
+  assert.equal(await page.eval('document.querySelector("#drawing .sk-canvas").getAttribute("aria-label")'), 'Lienzo de dibujo');
+  assert.ok(await page.eval('document.querySelector("#drawing .sk-toolbar .sk-btn").title.startsWith("Seleccionar")'), 'the select tool is translated');
+  // The stroke-width "Bold" is the drawing-context override (thick line), not the Markdown "Negrita".
+  assert.ok(await page.eval(`[...document.querySelectorAll("#drawing .sk-segbtn")].some((b) => b.textContent === 'Grueso')`), 'the stroke-width label uses the drawing-context translation');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('P29: a modal makes the background inert, and the note graph offers a keyboard list', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

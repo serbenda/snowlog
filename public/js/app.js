@@ -51,6 +51,20 @@ document.documentElement.lang = LANG;
 // Localized labels for the Markdown property block (markdown.js escapes them and defaults to English on its own).
 const mdLabels = { properties: tr('Properties'), empty: tr('empty'), yes: tr('yes'), no: tr('no') };
 
+// The drawing engine (copied from bsketch) writes its UI in English and takes an optional `t` (its i18n seam, see
+// ARCHITECTURE and bsketch's embedder contract): a function (english) => translated. Its strings live in the
+// dictionaries, so tr() translates them. One English word clashes with Snowlog's own UI: the engine's stroke-width
+// option "Bold" means a thick line, not the Markdown "Bold" (bold text) that Snowlog already translates, so it is
+// overridden for the drawing context (English keeps "Bold"). The engine inserts the result as text, never as HTML.
+const SKETCH_T_OVERRIDE = {
+  es: { Bold: 'Grueso' }, fr: { Bold: 'Épais' }, pt: { Bold: 'Grosso' }, de: { Bold: 'Dick' },
+  it: { Bold: 'Spesso' }, zh: { Bold: '粗' }, ja: { Bold: '太い' },
+};
+const sketchT = (s) => {
+  const o = SKETCH_T_OVERRIDE[LANG];
+  return o && Object.hasOwn(o, s) ? o[s] : tr(s);
+};
+
 // ---------------------------------------------------------------------------
 // Icons (our own line strokes)
 const ICONS = {
@@ -4448,6 +4462,7 @@ async function openDrawing(id) {
   D.editor = createSketch(box, {
     scene: loaded.scene,
     readOnly,
+    t: sketchT, // translate the editor's UI into the session language (bsketch i18n seam)
     onChange: () => scheduleDrawingSave(),
     // The library of pieces to reuse lives in the vault (encrypted in a GitHub vault, a plain file in a folder).
     library: { load: () => S.vault.readLibrary(), save: (text) => S.vault.saveLibrary(text) },
