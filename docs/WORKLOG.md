@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: a keyboard and reduced-motion note graph
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the graph dialog now shows a list beside the canvas — one button per note with its link count, with
+  arrow-key roving — as the keyboard and screen-reader equivalent; the canvas is `aria-hidden`. The force-layout
+  RAF loop reschedules only while there is energy or a node is being dragged, so a settled graph no longer redraws
+  at frame rate (interactions call `kick()` to resume; hover/pan/zoom redraw once on demand). Under
+  `prefers-reduced-motion` the layout is settled synchronously and drawn still, with no animation. New keys
+  "Notes in the graph" and "{name}, {links}" in all 8 dicts; the now-unused "Note graph" label removed.
+- **Why:** the audit found the graph pointer-only (no keyboard reach, nothing semantic for AT), animating against
+  reduced motion, and scheduling frames forever after settling.
+- **Rejected:** a full adjacency table (too large for big vaults; the audit allows keyboard + reduced-motion +
+  stop-idle-RAF now with the rest deferred — each node's full neighbour list is deferred).
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs tests/graph.test.mjs`; live CDP
+  keyboard + reduced-motion check at phase close.
+- **Pending:** a full per-node adjacency model (deferred); the rest of P29 part A.
+
 ## 2026-12-17 — P29: translate delete labels/toasts, scope the footer live region, focus lock screens
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** the raw "Delete" menu labels (attachment/note/folder/column) and the "Note deleted"/"Folder deleted"

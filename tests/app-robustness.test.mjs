@@ -186,3 +186,18 @@ test('P29: the footer live region is scoped to sync status, and lock screens foc
   assert.match(app, /\.deleteNote\(id\)\.then\(\(\) => true\), tr\('Note deleted'\)\)/);
   assert.match(app, /\.deleteFolder\(path\)\.then\(\(\) => true\), tr\('Folder deleted'\)\)/);
 });
+
+test('P29: the note graph has a keyboard list, stops the idle RAF loop and honours reduced motion', () => {
+  const g = app.slice(app.indexOf('async function graphView('), app.indexOf('// --- Bookmarks'));
+  // The canvas is decorative; a list of node buttons is the keyboard/SR equivalent.
+  assert.match(g, /class: 'graph-canvas', 'aria-hidden': 'true'/);
+  assert.match(g, /const renderList = \(\) =>[\s\S]*?class: 'graph-node'[\s\S]*?onclick: \(\) => openNode\(n\.id\)/);
+  assert.match(g, /list\.addEventListener\('keydown'/);
+  // The RAF loop reschedules only while there is energy or a drag, so a settled graph does not redraw at frame rate.
+  assert.match(g, /if \(energy > 0\.02 \|\| dragNode >= 0\) raf = requestAnimationFrame\(tick\);\s*else running = false;/);
+  assert.doesNotMatch(g, /draw\(\);\s*raf = requestAnimationFrame\(loop\);/);
+  // Reduced motion: lay out to rest once and draw still, no animation loop.
+  assert.match(g, /const reduce = matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches;/);
+  assert.match(g, /if \(reduce\) \{ settleStatic\(\); draw\(\); return; \}/);
+  assert.match(g, /const settleStatic = \(\) => \{\s*for \(let n = 0; n < 600 && energy > 0\.02; n\+\+\)/);
+});

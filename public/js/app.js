@@ -3317,7 +3317,9 @@ async function graphView(focusId = null) {
   if (!S.vault) return;
   await saveNow();
   modal((close) => {
-    const canvas = h('canvas', { class: 'graph-canvas', 'aria-label': tr('Note graph') });
+    // The canvas is a pointer-only picture; the list beside it is the keyboard and screen-reader equivalent.
+    const canvas = h('canvas', { class: 'graph-canvas', 'aria-hidden': 'true' });
+    const list = h('nav', { class: 'graph-list', 'aria-label': tr('Notes in the graph') });
     const info = h('span', { class: 'graph-info' }, tr('Preparing…'));
     const localBox = h('input', { type: 'checkbox', id: 'graph-local', checked: !!focusId });
     const depthSel = h('select', { class: 'input graph-depth', 'aria-label': tr('Hops') }, ...[1, 2, 3].map((d) => h('option', { value: String(d) }, trn(d, '1 hop', '{n} hops'))));
@@ -3330,7 +3332,9 @@ async function graphView(focusId = null) {
         h('label', { class: 'check', for: 'graph-orphans' }, orphans, tr('Notes without links')),
         info,
         h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close'))),
-      canvas);
+      h('div', { class: 'graph-body' }, canvas, list));
+    // The system's "reduce motion" setting: lay the graph out to rest once and draw it still, no animation loop.
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     let g = { nodes: [], links: [] };
     let full = null;
     let raf = 0;
@@ -3426,16 +3430,54 @@ async function graphView(focusId = null) {
       view.x = -((Math.max(...xs) + Math.min(...xs)) / 2) * view.k;
       view.y = -((Math.max(...ys) + Math.min(...ys)) / 2) * view.k;
     };
-    const loop = () => {
-      if (!alive) return;
+    // The animation runs only while there is energy to dissipate (or a node is being dragged); it stops itself once
+    // the layout settles, so there is no frame-rate redraw of a still graph. Interactions call kick() to resume it.
+    let running = false;
+    const tick = () => {
+      if (!alive) { running = false; return; }
       if (energy > 0.02 || dragNode >= 0) energy = graphStep(g, { fixed: dragNode });
       if (!touched && (!fitted || energy > 0.02)) {
         fit();
         fitted = energy <= 0.02;
       }
       draw();
-      raf = requestAnimationFrame(loop);
+      if (energy > 0.02 || dragNode >= 0) raf = requestAnimationFrame(tick);
+      else running = false;
     };
+    // Settle the layout without animating (for the reduced-motion path and the initial reduced draw).
+    const settleStatic = () => {
+      for (let n = 0; n < 600 && energy > 0.02; n++) energy = graphStep(g, { fixed: dragNode });
+      if (!touched) { fit(); fitted = true; }
+    };
+    const kick = () => {
+      if (!alive) return;
+      if (reduce) { settleStatic(); draw(); return; }
+      if (!running) { running = true; raf = requestAnimationFrame(tick); }
+    };
+    // Open the note a node stands for.
+    const openNode = (id) => { close(null); openNote(id); };
+    // The keyboard/screen-reader list: every node is a button (name + link count); the arrows rove within it.
+    const renderList = () => {
+      list.replaceChildren(...g.nodes.map((n, i) => h('button', {
+        class: 'graph-node', type: 'button', tabindex: String(i === 0 ? 0 : -1),
+        'aria-label': trf('{name}, {links}', { name: n.name, links: trn(n.deg, '1 link', '{n} links') }),
+        onclick: () => openNode(n.id),
+      }, h('span', { class: 'graph-node-name' }, n.name), h('span', { class: 'deg' }, String(n.deg)))));
+    };
+    list.addEventListener('keydown', (ev) => {
+      const btns = [...list.querySelectorAll('.graph-node')];
+      const i = btns.indexOf(document.activeElement);
+      let to = -1;
+      if (ev.key === 'ArrowDown') to = i < 0 ? 0 : Math.min(i + 1, btns.length - 1);
+      else if (ev.key === 'ArrowUp') to = Math.max(i - 1, 0);
+      else if (ev.key === 'Home') to = 0;
+      else if (ev.key === 'End') to = btns.length - 1;
+      if (to === -1 || !btns.length) return;
+      ev.preventDefault();
+      for (const b of btns) b.tabIndex = -1;
+      btns[to].tabIndex = 0;
+      btns[to].focus();
+    });
     const rebuild = () => {
       let next = full;
       if (S.current && localBox.checked) next = localGraph(full, S.current, Number(depthSel.value));
@@ -3450,6 +3492,8 @@ async function graphView(focusId = null) {
       touched = false;
       view = { x: 0, y: 0, k: g.nodes.length > 200 ? 0.5 : 1 };
       info.textContent = `${trn(g.nodes.length, '1 note', '{n} notes')} · ${trn(g.links.length, '1 link', '{n} links')}`;
+      renderList();
+      kick();
     };
     for (const el of [localBox, depthSel, orphans]) el.addEventListener('change', rebuild);
     canvas.addEventListener('pointerdown', (ev) => {
@@ -3458,6 +3502,7 @@ async function graphView(focusId = null) {
       moved = false;
       dragNode = nodeAt(ev.clientX, ev.clientY);
       pan = dragNode < 0 ? { x: ev.clientX - view.x, y: ev.clientY - view.y } : null;
+      if (dragNode >= 0) kick();
     });
     canvas.addEventListener('pointermove', (ev) => {
       if (dragNode >= 0) {
@@ -3465,13 +3510,17 @@ async function graphView(focusId = null) {
         Object.assign(g.nodes[dragNode], { x: p.x, y: p.y });
         moved = true;
         energy = Infinity;
+        if (reduce) draw(); else kick();
       } else if (pan) {
         view.x = ev.clientX - pan.x;
         view.y = ev.clientY - pan.y;
         moved = true;
+        draw();
       } else {
+        const was = hover;
         hover = nodeAt(ev.clientX, ev.clientY);
         canvas.style.cursor = hover >= 0 ? 'pointer' : 'grab';
+        if (hover !== was) draw(); // the loop may have stopped; redraw the highlight on demand
       }
     });
     canvas.addEventListener('pointerup', (ev) => {
@@ -3479,11 +3528,7 @@ async function graphView(focusId = null) {
       const wasDrag = moved;
       dragNode = -1;
       pan = null;
-      if (!wasDrag && hit >= 0) {
-        const id = g.nodes[hit].id;
-        close(null);
-        openNote(id);
-      }
+      if (!wasDrag && hit >= 0) openNode(g.nodes[hit].id);
     });
     canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
@@ -3495,8 +3540,9 @@ async function graphView(focusId = null) {
       view.x = cx - ((cx - view.x) * k) / view.k;
       view.y = cy - ((cy - view.y) * k) / view.k;
       view.k = k;
+      draw();
     }, { passive: false });
-    const ro = new ResizeObserver(() => size());
+    const ro = new ResizeObserver(() => { size(); draw(); });
     ro.observe(canvas);
     // Everything stops when the dialog closes (or on lock, which empties the dialogs).
     const stop = new MutationObserver(() => {
@@ -3513,9 +3559,8 @@ async function graphView(focusId = null) {
       syncIndex();
       if (!alive) return;
       full = buildGraph(indexedNotes());
-      rebuild();
       size();
-      loop();
+      rebuild();
     })();
     return box;
   });

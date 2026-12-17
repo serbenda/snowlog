@@ -213,7 +213,6 @@ export const ZH = {
   "No tags yet. Write #something in a note.": "还没有标签。在笔记中写下 #某个词 即可。",
   "Not saved": "未保存",
   "Note content": "笔记内容",
-  "Note graph": "笔记关系图",
   "Note title": "笔记标题",
   "Note “{name}” created.": "笔记“{name}”已创建。",
   "Notes": "笔记",
@@ -674,4 +673,6 @@ export const ZH = {
   "no": "否",
   "Note deleted": "笔记已删除",
   "Folder deleted": "文件夹已删除",
+  "Notes in the graph": "图中的笔记",
+  "{name}, {links}": "{name}、{links}",
 };

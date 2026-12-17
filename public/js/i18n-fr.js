@@ -213,7 +213,6 @@ export const FR = {
   "No tags yet. Write #something in a note.": "Pas encore d'étiquettes. Écrivez #quelquechose dans une note.",
   "Not saved": "Non enregistré",
   "Note content": "Contenu de la note",
-  "Note graph": "Graphe des notes",
   "Note title": "Titre de la note",
   "Note “{name}” created.": "Note « {name} » créée.",
   "Notes": "Notes",
@@ -674,4 +673,6 @@ export const FR = {
   "no": "non",
   "Note deleted": "Note supprimée",
   "Folder deleted": "Dossier supprimé",
+  "Notes in the graph": "Notes du graphe",
+  "{name}, {links}": "{name}, {links}",
 };

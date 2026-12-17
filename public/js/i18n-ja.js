@@ -213,7 +213,6 @@ export const JA = {
   "No tags yet. Write #something in a note.": "タグはまだありません。ノートに #何か と書いてください。",
   "Not saved": "未保存",
   "Note content": "ノートの内容",
-  "Note graph": "ノートグラフ",
   "Note title": "ノートのタイトル",
   "Note “{name}” created.": "ノート「{name}」を作成しました。",
   "Notes": "ノート",
@@ -674,4 +673,6 @@ export const JA = {
   "no": "いいえ",
   "Note deleted": "ノートを削除しました",
   "Folder deleted": "フォルダーを削除しました",
+  "Notes in the graph": "グラフ内のノート",
+  "{name}, {links}": "{name}、{links}",
 };

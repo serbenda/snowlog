@@ -213,7 +213,6 @@ export const PT = {
   "No tags yet. Write #something in a note.": "Ainda não há etiquetas. Escreva #algo numa nota.",
   "Not saved": "Não guardado",
   "Note content": "Conteúdo da nota",
-  "Note graph": "Grafo de notas",
   "Note title": "Título da nota",
   "Note “{name}” created.": "Nota «{name}» criada.",
   "Notes": "Notas",
@@ -674,4 +673,6 @@ export const PT = {
   "no": "não",
   "Note deleted": "Nota eliminada",
   "Folder deleted": "Pasta eliminada",
+  "Notes in the graph": "Notas do grafo",
+  "{name}, {links}": "{name}, {links}",
 };
