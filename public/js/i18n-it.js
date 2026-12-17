@@ -669,4 +669,7 @@ export const IT = {
   "This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.": "Questo disegno supera ciò che un disegno può contenere (20.000 elementi, 5.000 punti per linea, 10.000 caratteri per testo, 500 immagini o 60 MB di immagini), quindi si apre in sola lettura: salvarlo qui lo taglierebbe.",
   "It has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged: it would be lost.": "Contiene un’immagine che non è PNG, JPEG, GIF né WebP, o è danneggiata: andrebbe persa.",
   "This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.": "Questo disegno contiene un’immagine che non è PNG, JPEG, GIF né WebP, o è danneggiata, quindi si apre in sola lettura: salvarlo qui perderebbe quell’immagine.",
+  "empty": "vuoto",
+  "yes": "sì",
+  "no": "no",
 };

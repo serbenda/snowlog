@@ -48,6 +48,8 @@ const tr = translator(LANG);
 const trf = (s, vars) => fill(tr(s), vars);
 const trn = (n, one, many, vars = {}) => fill(tr(n === 1 ? one : many), { n, ...vars });
 document.documentElement.lang = LANG;
+// Localized labels for the Markdown property block (markdown.js escapes them and defaults to English on its own).
+const mdLabels = { properties: tr('Properties'), empty: tr('empty'), yes: tr('yes'), no: tr('no') };
 
 // ---------------------------------------------------------------------------
 // Icons (our own line strokes)
@@ -2190,7 +2192,7 @@ function setMode(mode) {
       renderBoard(view, text);
       return finishMode(reading);
     }
-    view.innerHTML = trusted(render(text, { frontmatter: true }));
+    view.innerHTML = trusted(render(text, { frontmatter: true, labels: mdLabels }));
     applyCssClasses(view, text);
     enableOwnTasks(view, text);
     fillEmbeds(view);
@@ -3721,7 +3723,7 @@ function setupHoverPreview() {
       try { text = await S.vault.read(note.id); } catch { return; }
       if (!link.matches(':hover')) return;
       const body = h('div', { class: 'markdown' });
-      body.innerHTML = trusted(render(text.length > 4000 ? `${text.slice(0, 4000)}\n\n…` : text, { frontmatter: true }));
+      body.innerHTML = trusted(render(text.length > 4000 ? `${text.slice(0, 4000)}\n\n…` : text, { frontmatter: true, labels: mdLabels }));
       box.replaceChildren(h('div', { class: 'hover-title' }, baseName(note.path)), body);
       const r = link.getBoundingClientRect();
       box.hidden = false;
@@ -4230,7 +4232,7 @@ async function historyModal(id) {
         if (!texts.has(v.ref)) texts.set(v.ref, await vault.readVersion(id, v.ref));
         if (sel !== i) return;
         const text = texts.get(v.ref);
-        preview.innerHTML = trusted(render(text, { frontmatter: true }));
+        preview.innerHTML = trusted(render(text, { frontmatter: true, labels: mdLabels }));
         const d = lineDiff(current, text);
         info.textContent = i === 0 || text === current
           ? tr('This is the current version.')
@@ -4985,7 +4987,7 @@ async function renderSide() {
   }
   if (S.side !== id) return;
   const top = pane.scrollTop;
-  view.innerHTML = trusted(K.isBoard(text) ? render('') : render(text, { frontmatter: true }));
+  view.innerHTML = trusted(K.isBoard(text) ? render('') : render(text, { frontmatter: true, labels: mdLabels }));
   applyCssClasses(view, text);
   view.classList.add('side-reading');
   fillEmbeds(view);

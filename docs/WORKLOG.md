@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: localize the Markdown property block
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `renderProperties` now takes a `labels` option (threaded through `render`/`renderBlocks`), so the
+  property list's `aria-label` and the empty/yes/no texts come from the caller. markdown.js keeps English defaults
+  and escapes the labels. app.js passes `mdLabels` (the session language) to every frontmatter render; the hardcoded
+  Spanish `aria-label="Propiedades"` is gone. New keys empty/yes/no added to all 8 dictionaries.
+- **Why:** the audit found the property list announced "Propiedades" in every language (English included) and
+  empty/yes/no were English everywhere; AGENTS requires a new test for any markdown.js change.
+- **Rejected:** importing i18n into markdown.js (it is bundled and kept dependency-light; labels-in is simpler and
+  keeps the renderer free of app state).
+- **Files:** public/js/markdown.js, public/js/app.js, public/js/i18n-*.js (7), tests/markdown.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/markdown.test.mjs` (localized + escaped labels, English default), `tests/i18n.test.mjs`.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: complete keyboard models for the tree, tabs and menus
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** the file tree now uses a roving `tabindex` (one tab stop, the active row or the first), with

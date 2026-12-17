@@ -164,3 +164,25 @@ test('block references: ^id anchors, [[Note#^id]] links, ![[Note#^id]] placehold
   assert.equal(blockText(md, 'none'), null);
   assert.deepEqual(outline(md).map((x) => x.text), ['Goal']);
 });
+
+// P29: the property block's labels are localizable (the app passes them in its language); English by default, and
+// the old hardcoded Spanish aria-label="Propiedades" is gone.
+test('the property block localizes its labels and escapes them', () => {
+  const en = render('---\ntype: note\ndone: true\ntodo: false\nnotes:\n---\nx', { frontmatter: true });
+  assert.match(en, /<dl class="properties" aria-label="Properties">/);
+  assert.match(en, /aria-label="yes"/);
+  assert.match(en, /aria-label="no"/);
+  assert.match(en, /<span class="empty-value">empty<\/span>/);
+  assert.ok(!en.includes('Propiedades'));
+
+  const labels = { properties: 'Propiedades', empty: 'vacío', yes: 'sí', no: 'no' };
+  const es = render('---\ntype: note\ndone: true\ntodo: false\nnotes:\n---\nx', { frontmatter: true, labels });
+  assert.match(es, /aria-label="Propiedades"/);
+  assert.match(es, /aria-label="sí"/);
+  assert.match(es, /<span class="empty-value">vacío<\/span>/);
+
+  // Labels are attacker-safe (they are UI strings, but still escaped before going into HTML).
+  const nasty = render('---\nx:\n---', { frontmatter: true, labels: { properties: '"><img>', empty: '<b>', yes: 'y', no: 'n' } });
+  assert.ok(!nasty.includes('<img>'));
+  assert.ok(!nasty.includes('<b>'));
+});

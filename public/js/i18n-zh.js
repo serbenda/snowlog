@@ -669,4 +669,7 @@ export const ZH = {
   "This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.": "此绘图超出了一个绘图能容纳的范围（20,000 个元素、每条线 5,000 个点、每段文字 10,000 个字符、500 张图片或 60 MB 图片），因此以只读方式打开：在这里保存会将其截断。",
   "It has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged: it would be lost.": "其中有一张图片不是 PNG、JPEG、GIF 或 WebP，或已损坏：它会丢失。",
   "This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.": "此绘图中有一张图片不是 PNG、JPEG、GIF 或 WebP，或已损坏，因此以只读方式打开：在这里保存会丢失这张图片。",
+  "empty": "空",
+  "yes": "是",
+  "no": "否",
 };
