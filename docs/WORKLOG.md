@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: serialize a drawing once per save generation
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `saveDrawing` no longer serializes the scene twice (once synchronously for the queued bytes, once again
+  in the save chain). It now validates the limits synchronously with `drawingLimit(scene)` (new drawing.js export
+  wrapping the engine's `overLimits`, which does not JSON-serialize), then serializes the scene exactly once when
+  the save's turn comes. The chain still re-reads the scene at run time (a prior save may have folded a merge, and
+  `setScene` does not bump the generation), so correctness is unchanged. Stays on the main thread.
+- **Why:** the audit found large drawings serialized twice per queued save (`app.js` `saveDrawing`), a big main-
+  thread cost and memory spike near the 60 MB limit.
+- **Rejected:** caching bytes by generation and skipping the re-read (unsafe: `setScene` folds a merge without
+  bumping the generation, so a stale re-use would clobber a merge); moving the work to a worker (deferred).
+- **Deferred to part B:** `loadDrawing`'s double JSON parse cannot be removed in Snowlog-only code — the engine's
+  `parseScene` re-parses internally and the object-accepting `sceneFrom` is not exported; the bsketch re-copy
+  (part B) can export it. (Not changing the engine here, per scope.)
+- **Files:** public/js/app.js, public/js/drawing.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/drawing.test.mjs` (fail-fast without serialize; one
+  serialization per generation; merge-fold still re-read).
+- **Pending:** the full verify run and the CDP interface check; the phase stays open for part B.
+
 ## 2026-12-17 — P29: serve the versioned shell cache-first
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** the service worker now serves the versioned shell (CSS/JS/fonts/icons) cache-first — a cached asset is

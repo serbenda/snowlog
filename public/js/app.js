@@ -21,7 +21,7 @@ import { openCache } from './cache.js';
 import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch } from './sketch-scene.js';
-import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing } from './drawing.js';
+import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing, drawingLimit, overLimitsError } from './drawing.js';
 import { toSvgElement as sketchSvg } from './sketch-render.js';
 import { textToElements } from './sketch-textdiagram.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
@@ -4484,26 +4484,30 @@ function saveDrawing() {
   if (D.queued === D.generation) return D.saving;
   const id = D.id;
   const vault = S.vault;
-  let queuedBytes;
-  try {
-    queuedBytes = drawingBytes(D.editor.getScene());
-  } catch (e) {
-    // Past the format's limits (the engine refuses to write it): a failed save. The change stays in the editor and
-    // dirty, and nothing is written.
-    drawingSaveFailed(e);
+  // Validate the scene for the limits WITHOUT serializing it (the serializer runs the same check and throws): this
+  // fails fast, and the scene is serialized only once, when the save's turn comes.
+  let scene = D.editor.getScene();
+  const over = drawingLimit(scene);
+  if (over) {
+    // Past the format's limits (the engine would refuse to write it): a failed save. The change stays in the editor
+    // and dirty, and nothing is written.
+    drawingSaveFailed(overLimitsError(over));
     return D.saving;
   }
   D.queued = D.generation;
-  let bytes = queuedBytes;
+  let bytes = null;
   let generation = D.generation;
   setStatus('saving');
   D.saving = D.saving
     .then(() => {
+      // The scene is read when the turn comes — a previous save in the chain may have folded in a merge (setScene
+      // does not bump the generation) — and serialized exactly once here.
       if (D.id === id && D.editor) {
         if (!D.dirty) return { skipped: true }; // the save before this one already took this state
-        bytes = drawingBytes(D.editor.getScene());
+        scene = D.editor.getScene();
         generation = D.generation;
       }
+      bytes = drawingBytes(scene);
       // A merge past the format's limits comes back as res.conflict.limit (the vault sets it on each attempt).
       return vault.saveFile(id, bytes, { merge: mergeDrawing });
     })

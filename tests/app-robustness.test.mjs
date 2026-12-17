@@ -23,7 +23,10 @@ test('a drawing save already queued for the same state is not queued again, and 
   assert.match(save, /if \(D\.queued === D\.generation\) return D\.saving;/);
   const step = save.slice(save.indexOf('D.saving = D.saving'), save.indexOf('vault.saveFile('));
   assert.match(step, /if \(!D\.dirty\) return \{ skipped: true \};/);
-  assert.match(step, /bytes = drawingBytes\(D\.editor\.getScene\(\)\);/);
+  assert.match(step, /scene = D\.editor\.getScene\(\);/);
+  // Serialized exactly once per save generation (P29): a single drawingBytes(scene) in the step, none synchronously.
+  assert.match(step, /bytes = drawingBytes\(scene\);/);
+  assert.doesNotMatch(save.slice(0, save.indexOf('D.saving = D.saving')), /drawingBytes\(/);
   // Merged while drawing on: the merge is folded into the editor, so the next save keeps it.
   assert.match(save, /D\.dirty\s*\? mergeDrawing\(bytes,/);
 });
@@ -34,9 +37,9 @@ test('a drawing past the format\'s limits is a failed save that keeps the change
   const save = app.slice(app.indexOf('function saveDrawing()'), app.indexOf('// Combines two versions of a drawing'));
   // Every serialization goes through drawing.js; the engine's serializeScene and mergeScenes are not called here.
   assert.doesNotMatch(app, /serializeSketch|mergeSketch|serializeScene|mergeScenes/);
-  // The first one runs synchronously (from a timer): caught, a failed save, nothing queued.
-  assert.match(save, /try \{\s*queuedBytes = drawingBytes\(D\.editor\.getScene\(\)\);\s*\} catch \(e\) \{[\s\S]*?drawingSaveFailed\(e\);\s*return D\.saving;\s*\}/);
-  assert.ok(save.indexOf('drawingSaveFailed(e)') < save.indexOf('D.queued = D.generation;'));
+  // Fail fast synchronously, without serializing: the limit is checked with drawingLimit (overLimits), nothing queued.
+  assert.match(save, /const over = drawingLimit\(scene\);\s*if \(over\) \{[\s\S]*?drawingSaveFailed\(overLimitsError\(over\)\);\s*return D\.saving;\s*\}/);
+  assert.ok(save.indexOf('drawingSaveFailed(overLimitsError(over))') < save.indexOf('D.queued = D.generation;'));
   // The one inside the chain rejects into the chain's catch, which keeps the drawing dirty and says so.
   assert.match(save, /\.catch\(\(e\) => \{\s*if \(D\.id === id\) \{\s*D\.dirty = true;/);
   const failed = app.slice(app.indexOf('function drawingSaveFailed('), app.indexOf('// Drawings as "notes" for search'));
@@ -280,4 +283,18 @@ test('P29: modals scroll with sticky actions, safe-area insets are shared, table
   assert.match(css, /\.notices \{ position: fixed; top: calc\(12px \+ var\(--safe-top\)\)/);
   assert.match(css, /@media \(min-width: 761px\) and \(max-width: 1024px\) \{\s*:root \{ --left-w: 210px; --right-w: 200px; \}/);
   assert.match(css, /\.workspace:has\(\.drawing:not\(\[hidden\]\)\) \.status-bar \{ display: none; \}/);
+});
+
+test('P29: a drawing save serializes once per generation and fails fast without serializing', () => {
+  const save = app.slice(app.indexOf('function saveDrawing()'), app.indexOf('// Combines two versions of a drawing'));
+  // No serialization before the save chain: the sync check uses drawingLimit (no JSON), serialization is the single
+  // drawingBytes(scene) inside the chain.
+  const head = save.slice(0, save.indexOf('D.saving = D.saving'));
+  assert.match(head, /const over = drawingLimit\(scene\);/);
+  assert.doesNotMatch(head, /drawingBytes\(/);
+  const bodyCount = (save.match(/bytes = drawingBytes\(scene\);/g) || []).length;
+  assert.equal(bodyCount, 1, 'exactly one serialization of the queued scene');
+  // drawing.js exposes the no-serialize limit check.
+  const dj = readFileSync(new URL('../public/js/drawing.js', import.meta.url), 'utf8');
+  assert.match(dj, /export const drawingLimit = \(scene\) => overLimits\(scene\);/);
 });
