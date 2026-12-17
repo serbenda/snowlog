@@ -688,6 +688,7 @@ button { cursor: pointer; }
 .modal h2 { margin: 0 0 12px; font-size: 17px; }
 .modal p { margin: 0 0 12px; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.rotate-progress { margin: 10px 0 0; font-size: 13px; color: var(--text-muted); }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .field label { font-size: 13px; color: var(--text-muted); }

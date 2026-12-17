@@ -1261,14 +1261,9 @@ async function removeMemberModal(m) {
     trf('Everything is encrypted again with a new key, in a single step, and every other member receives it. What {name} read before stays with them; what is written from now on they can\'t read. Do not use Snowlog on another device meanwhile.', { name: m.name }),
     [passField('rm-pass', tr('Your passphrase'))],
     tr('Remove and re-encrypt'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       await saveNow();
-      const st = $('st-sync');
-      try {
-        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
-      } finally {
-        st.textContent = '';
-      }
+      return Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, onProgress: (d, t) => { S.lastActivity = Date.now(); progress(trf('Re-encrypting {d}/{t}…', { d, t })); } });
     });
   if (!res) return;
   await afterSharedRotate(res);
@@ -4060,20 +4055,15 @@ async function rotateKeyModal() {
     tr('All your notes and attachments are encrypted again with a new key, in a single step, and a new recovery code is generated. Your passphrase stays the same (change it afterwards if you want). Your other devices will ask for the passphrase next time. Do not use Snowlog on another device meanwhile.'),
     [passField('rk0', tr('Current passphrase'))],
     tr('Re-encrypt everything'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       await saveNow();
-      const st = $('st-sync');
-      try {
-        const current = await currentVaultFile();
-        const res = await S.vault.rotate(current, pass, CONFIG.kdfIterations, (d, t) => {
-          S.lastActivity = Date.now();
-          st.textContent = trf('Re-encrypting {d}/{t}…', { d, t });
-        });
-        st.textContent = tr('Uploading…');
-        return res;
-      } finally {
-        st.textContent = '';
-      }
+      const current = await currentVaultFile();
+      const res = await S.vault.rotate(current, pass, CONFIG.kdfIterations, (d, t) => {
+        S.lastActivity = Date.now();
+        progress(trf('Re-encrypting {d}/{t}…', { d, t }));
+      });
+      progress(tr('Uploading…'));
+      return res;
     });
   if (!result) return;
   S.dek = S.vault.dek;
@@ -4090,15 +4080,10 @@ async function rotateSharedModal() {
     tr('All the notes and attachments are encrypted again with a new key, in a single step, and every member receives it. Passphrases and the recovery code stay the same. Do not use Snowlog on another device meanwhile.'),
     [passField('rk0', tr('Current passphrase'))],
     tr('Re-encrypt everything'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       await saveNow();
-      const st = $('st-sync');
-      try {
-        await currentVaultFile();
-        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
-      } finally {
-        st.textContent = '';
-      }
+      await currentVaultFile();
+      return Share.rotateShared(S.vault, pass, { remembered: S.identity, onProgress: (d, t) => { S.lastActivity = Date.now(); progress(trf('Re-encrypting {d}/{t}…', { d, t })); } });
     });
   if (!res) return;
   await afterSharedRotate(res);
@@ -4108,19 +4093,24 @@ async function rotateSharedModal() {
 function keyChangeForm(title, text, fields, okText, onSubmit) {
   return modal((close) => {
     const err = errorLine();
+    // Re-encryption progress shown inside the modal (the global status bar is obscured behind it). onSubmit gets a
+    // setter as its second argument; a falsy value hides it.
+    const prog = h('p', { class: 'rotate-progress', role: 'status', 'aria-live': 'polite', hidden: true });
+    const setProgress = (msg) => { prog.textContent = msg || ''; prog.hidden = !msg; };
     const btn = h('button', { class: 'btn primary', type: 'submit' }, okText);
     const form = h('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-      h('h2', {}, title), h('p', {}, text), ...fields.map((f) => f[0]), err,
+      h('h2', {}, title), h('p', {}, text), ...fields.map((f) => f[0]), err, prog,
       h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Cancel')), btn));
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const done = busy(btn, tr('Encrypting…'));
       try {
-        const result = await onSubmit(fields.map((f) => f[1].value));
+        const result = await onSubmit(fields.map((f) => f[1].value), setProgress);
         for (const f of fields) f[1].value = '';
         close(result);
       } catch (e) {
         done();
+        setProgress('');
         showError(err, e);
       }
     });
@@ -4157,24 +4147,19 @@ async function renewRecoveryModal() {
     tr('Everything is encrypted again with a new key so the previous recovery code cannot open anything written afterwards. You will need to write down the new code. Do not use Snowlog on another device meanwhile.'),
     [passField('sr0', tr('Current passphrase'))],
     tr('Generate code'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       // What is being written is uploaded first: a rotation refuses to run with changes still pending.
       await saveNow();
-      const st = $('st-sync');
       const onProgress = (d, t) => {
         S.lastActivity = Date.now();
-        st.textContent = trf('Re-encrypting {d}/{t}…', { d, t });
+        progress(trf('Re-encrypting {d}/{t}…', { d, t }));
       };
-      try {
-        if (M.isShared(S.vaultFile)) {
-          await currentVaultFile();
-          return await Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations, onProgress });
-        }
-        const current = await currentVaultFile();
-        return await S.vault.rotate(current, pass, CONFIG.kdfIterations, onProgress);
-      } finally {
-        st.textContent = '';
+      if (M.isShared(S.vaultFile)) {
+        await currentVaultFile();
+        return Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations, onProgress });
       }
+      const current = await currentVaultFile();
+      return S.vault.rotate(current, pass, CONFIG.kdfIterations, onProgress);
     });
   if (!result) return;
   if (M.isShared(S.vaultFile)) await afterSharedRotate(result);

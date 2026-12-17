@@ -241,3 +241,16 @@ test('P29: read-only and conflict drawing states are durable, not 3.5 s toasts',
   assert.match(helpers, /function persistentNotice\(kind, \.\.\.parts\)[\s\S]*?class: 'notice-close'/);
   assert.match(helpers, /function openKeptCopy\(path\)[\s\S]*?S\.vault\?\.findFile\?\.\(path\)/);
 });
+
+test('P29: key rotation and member removal show progress inside the modal, not the obscured status bar', () => {
+  const form = app.slice(app.indexOf('function keyChangeForm('), app.indexOf('async function changePassphraseModal('));
+  assert.match(form, /const prog = h\('p', \{ class: 'rotate-progress', role: 'status', 'aria-live': 'polite', hidden: true \}\);/);
+  assert.match(form, /const setProgress = \(msg\) => \{ prog\.textContent = msg \|\| ''; prog\.hidden = !msg; \};/);
+  assert.match(form, /const result = await onSubmit\(fields\.map\(\(f\) => f\[1\]\.value\), setProgress\);/);
+  // The rotation/removal/renew submit handlers write progress through the modal's setter, not $('st-sync').
+  for (const fn of ['async function rotateKeyModal(', 'async function rotateSharedModal(', 'async function removeMemberModal(', 'async function renewRecoveryModal(']) {
+    const body = app.slice(app.indexOf(fn), app.indexOf('{', app.indexOf(fn)) + 2000);
+    assert.match(body, /progress\(trf\('Re-encrypting \{d\}\/\{t\}…'/, fn);
+    assert.doesNotMatch(body, /st\.textContent = trf\('Re-encrypting/, fn);
+  }
+});

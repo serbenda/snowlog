@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: show key-rotation and member-removal progress inside the modal
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `keyChangeForm` now holds a `role=status` progress line and passes a `setProgress` setter to its
+  `onSubmit`. Change-key, shared re-key, remove-member and renew-recovery report "Re-encrypting d/t…" and
+  "Uploading…" through it, inside the dialog, instead of writing to the global status bar (`#st-sync`) that the
+  modal covers.
+- **Why:** the audit found rotation/removal showed only "Encrypting…" on the button while the real phase and
+  numeric progress went to the obscured status bar behind the modal.
+- **Rejected:** a separate progress modal (the dialog is already open); keeping `$('st-sync')` and making the modal
+  translucent (fragile, still hidden on small screens).
+- **Files:** public/js/app.js, public/css/app.css, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check of a rotation at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: durable read-only and conflict surfacing for drawings
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** a read-only drawing now shows a persistent banner in the pane ("Read-only" + the reason) for as long as
