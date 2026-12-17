@@ -15,6 +15,11 @@
   --hover: rgba(255, 255, 255, 0.06);
   --active: rgba(142, 197, 232, 0.16);
   --danger: #f08c7a;
+  /* Danger as a filled button needs ≥4.5:1 with white text: the salmon (for error text/borders) fails, so a
+     darker red is used for the button background only. */
+  --danger-strong: #c0392b;
+  /* Form-control borders: ≥3:1 against the panel and the fill (WCAG 1.4.11); --border is only for separators. */
+  --field-border: #727680;
   --code-bg: #26282d;
   --mark-bg: rgba(240, 200, 90, 0.28);
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -41,6 +46,8 @@
     --hover: rgba(0, 0, 0, 0.05);
     --active: rgba(31, 111, 168, 0.12);
     --danger: #b42318;
+    --danger-strong: #b42318;
+    --field-border: #7c838a;
     --code-bg: #f1f3f5;
     --mark-bg: rgba(255, 210, 60, 0.45);
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
@@ -61,6 +68,8 @@
   --hover: rgba(0, 0, 0, 0.05);
   --active: rgba(31, 111, 168, 0.12);
   --danger: #b42318;
+  --danger-strong: #b42318;
+  --field-border: #7c838a;
   --code-bg: #f1f3f5;
   --mark-bg: rgba(255, 210, 60, 0.45);
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
@@ -279,7 +288,7 @@ button { cursor: pointer; }
 .search-input {
   margin: 10px 10px 6px;
   padding: 7px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   background: var(--bg-primary);
   color: var(--text-normal);
@@ -632,7 +641,8 @@ button { cursor: pointer; }
   text-align: left;
   font-size: 14px;
 }
-.menu-item:hover, .menu-item:focus { background: var(--hover); outline: none; }
+.menu-item:hover, .menu-item:focus { background: var(--hover); }
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .menu-item.danger { color: var(--danger); }
 .menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
 
@@ -664,7 +674,7 @@ button { cursor: pointer; }
 .input {
   width: 100%;
   padding: 9px 11px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 7px;
   background: var(--bg-primary);
   outline: none;
@@ -673,7 +683,7 @@ button { cursor: pointer; }
 .btn {
   padding: 8px 14px;
   border-radius: 7px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   background: var(--bg-primary);
   font-weight: 500;
   min-height: 38px;
@@ -681,7 +691,7 @@ button { cursor: pointer; }
 .btn:hover { background: var(--hover); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn.primary:hover { filter: brightness(1.08); }
-.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.danger { background: var(--danger-strong); border-color: var(--danger-strong); color: #fff; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 
 .switcher { padding: 0; overflow: hidden; }

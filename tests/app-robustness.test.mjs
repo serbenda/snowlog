@@ -140,3 +140,15 @@ test('P29: a closed sidebar is made inert (leaves the tab order and the a11y tre
   assert.match(toggle, /syncPanels\(\);/);
   assert.match(toggle, /if \(open\) \(\$\(side\)\)\.querySelector\(FOCUSABLE\)\?\.focus\(\)/);
 });
+
+test('P29: the dark danger button and form borders use the higher-contrast tokens', () => {
+  const css = readFileSync(new URL('../public/css/app.css', import.meta.url), 'utf8');
+  assert.match(css, /--danger-strong: #c0392b;/);        // dark theme filled-button red (≥4.5:1 with white)
+  assert.match(css, /\.btn\.danger \{ background: var\(--danger-strong\); border-color: var\(--danger-strong\); color: #fff; \}/);
+  assert.match(css, /--field-border: #727680;/);         // dark form-control border (≥3:1)
+  assert.match(css, /\.input \{[\s\S]*?border: 1px solid var\(--field-border\);/);
+  assert.match(css, /\.btn \{[\s\S]*?border: 1px solid var\(--field-border\);/);
+  // The suppressed menu outline is replaced by a real :focus-visible ring.
+  assert.match(css, /\.menu-item:focus-visible \{ outline: 2px solid var\(--accent\)/);
+  assert.doesNotMatch(css, /\.menu-item:hover, \.menu-item:focus \{ background: var\(--hover\); outline: none; \}/);
+});

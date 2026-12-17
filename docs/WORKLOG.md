@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: raise contrast of danger buttons, form borders and menu focus
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** new `--danger-strong` (dark `#c0392b`, white text 5.4:1) backs filled Delete/Remove buttons so they
+  pass 4.5:1 in dark theme; new `--field-border` (dark `#727680`, light `#7c838a`) gives inputs and buttons a
+  ≥3:1 boundary (WCAG 1.4.11); the menu's suppressed outline is replaced with a real `:focus-visible` ring. Light
+  theme keeps its existing dark-red danger (already ≥4.5:1).
+- **Why:** the audit measured the dark danger button at ≈2.3:1 and form borders at ≈1.1–1.3:1, and the context
+  menu hid its focus outline, so keyboard focus was invisible there.
+- **Rejected:** recolouring `--danger` itself (it is also error text/borders, where the salmon reads well on dark);
+  dark text on the salmon button (passes, but a red danger button with white text is the expected affordance).
+- **Files:** public/css/app.css, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; contrast ratios computed (white/#c0392b 5.44:1,
+  #727680/#1c1d20 3.71:1); live CDP contrast check at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: keep closed sidebars out of the tab order
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** `syncPanels()` marks a closed sidebar `inert` + `aria-hidden` (mobile off-canvas or desktop collapsed)
