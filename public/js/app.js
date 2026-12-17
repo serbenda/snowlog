@@ -819,6 +819,22 @@ function showCreate() {
   );
 }
 
+// Copy and Download affordances for the recovery code (the one-time string is error-prone to select by hand, and
+// impossible to re-select on a lock screen with no keyboard). It is the person's own code, exported at their click;
+// it leaves for the clipboard or a local file only, never the network.
+function recoveryActions(code) {
+  const copy = h('button', { class: 'btn', type: 'button' }, tr('Copy'));
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      copy.textContent = tr('Copied');
+      setTimeout(() => { copy.textContent = tr('Copy'); }, 2000);
+    } catch { notice(tr('Could not copy. Select the code and copy it by hand.'), 'error'); }
+  });
+  const dl = h('button', { class: 'btn', type: 'button', onclick: () => download(new TextEncoder().encode(`${code}\n`), 'snowlog-recovery-code.txt', 'text/plain') }, tr('Download'));
+  return h('div', { class: 'recovery-actions' }, copy, dl);
+}
+
 function showRecoveryCode(code) {
   const check = h('input', { type: 'checkbox', id: 'saved' });
   const btn = h('button', { class: 'btn primary', type: 'button', disabled: true, onclick: () => enterApp() }, tr('Enter Snowlog'));
@@ -827,6 +843,7 @@ function showRecoveryCode(code) {
     h('h1', {}, tr('Save your recovery code')),
     h('p', {}, tr('It is the only way to recover your notes if you forget the passphrase. Write it on paper and keep it somewhere safe. It will not be shown again.')),
     h('div', { class: 'recovery-code' }, code),
+    recoveryActions(code),
     h('label', { class: 'check', for: 'saved' }, check, tr('I have kept it somewhere safe')),
     btn,
   );
@@ -4020,6 +4037,7 @@ function showNewRecoveryCode(code, title = 'Your new recovery code') {
       h('h2', {}, title),
       h('p', {}, tr('Write it on paper and keep it somewhere safe. The previous one no longer works. It will not be shown again.')),
       h('div', { class: 'recovery-code' }, code),
+      recoveryActions(code),
       h('label', { class: 'check', for: 'saved2' }, check, tr('I have kept it somewhere safe')),
       h('div', { class: 'modal-actions' }, btn));
   });

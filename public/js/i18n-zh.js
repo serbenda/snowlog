@@ -687,4 +687,8 @@ export const ZH = {
   "Read-only": "只读",
   "Dismiss": "关闭",
   "Open the kept copy": "打开保留的副本",
+  "Copy": "复制",
+  "Copied": "已复制",
+  "Download": "下载",
+  "Could not copy. Select the code and copy it by hand.": "无法复制。请手动选择并复制代码。",
 };

@@ -16,6 +16,21 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: Copy and Download the recovery code
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** both recovery-code screens (first-run lock screen and the renew/rotate modal) now offer a Copy button
+  (writes the code to the clipboard, with a "Copied" confirmation and a hand-copy fallback notice) and a Download
+  button (saves `snowlog-recovery-code.txt`), keeping the existing "I have kept it somewhere safe" gate. New keys
+  Copy / Copied / Download / the copy-failed notice in all 8 dicts.
+- **Why:** the audit found the single most important one-time string had no Copy/Download affordance and relied on
+  error-prone manual selection, especially on touch.
+- **Rejected:** a Print button (Download to a file is more reliable offline and on mobile); auto-copying on show
+  (the person must choose to export their own recovery code).
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs`; live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: show key-rotation and member-removal progress inside the modal
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** `keyChangeForm` now holds a `role=status` progress line and passes a `setProgress` setter to its

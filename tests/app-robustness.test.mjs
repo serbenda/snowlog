@@ -254,3 +254,14 @@ test('P29: key rotation and member removal show progress inside the modal, not t
     assert.doesNotMatch(body, /st\.textContent = trf\('Re-encrypting/, fn);
   }
 });
+
+test('P29: the recovery-code screens offer Copy and Download, keeping the "I saved it" gate', () => {
+  const ra = app.slice(app.indexOf('function recoveryActions('), app.indexOf('function showRecoveryCode('));
+  assert.match(ra, /navigator\.clipboard\.writeText\(code\)/);
+  assert.match(ra, /download\(new TextEncoder\(\)\.encode\(`\$\{code\}\\n`\), 'snowlog-recovery-code\.txt', 'text\/plain'\)/);
+  // Both the first-run lock screen and the renew/rotate modal use it, before the "I have kept it" checkbox.
+  const first = app.slice(app.indexOf('function showRecoveryCode('), app.indexOf('function showUnlock('));
+  assert.match(first, /recoveryActions\(code\),\s*h\('label', \{ class: 'check', for: 'saved' \}/);
+  const again = app.slice(app.indexOf('function showNewRecoveryCode('), app.indexOf('// After this device changed'));
+  assert.match(again, /recoveryActions\(code\),\s*h\('label', \{ class: 'check', for: 'saved2' \}/);
+});

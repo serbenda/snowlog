@@ -687,4 +687,8 @@ export const FR = {
   "Read-only": "Lecture seule",
   "Dismiss": "Fermer",
   "Open the kept copy": "Ouvrir la copie conservée",
+  "Copy": "Copier",
+  "Copied": "Copié",
+  "Download": "Télécharger",
+  "Could not copy. Select the code and copy it by hand.": "Copie impossible. Sélectionnez le code et copiez-le à la main.",
 };

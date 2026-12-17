@@ -687,4 +687,8 @@ export const JA = {
   "Read-only": "読み取り専用",
   "Dismiss": "閉じる",
   "Open the kept copy": "保存されたコピーを開く",
+  "Copy": "コピー",
+  "Copied": "コピーしました",
+  "Download": "ダウンロード",
+  "Could not copy. Select the code and copy it by hand.": "コピーできませんでした。コードを選択して手動でコピーしてください。",
 };

@@ -775,6 +775,8 @@ button { cursor: pointer; }
   user-select: all;
   overflow-wrap: anywhere;
 }
+.recovery-actions { display: flex; gap: 8px; margin: 0 0 12px; }
+.recovery-actions .btn { flex: 1; min-height: 34px; }
 .modal.settings { max-height: calc(88vh - 32px); overflow: auto; }
 .modal.settings h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin: 18px 0 8px; }
 .field-hint { font-size: 12px; color: var(--text-faint); }
