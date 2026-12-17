@@ -8,7 +8,9 @@ Last updated: 2026-12-10
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none. Last closed: [P28](phases/P28-sketch-engine-update.md), the drawing engine updated
+- **Phase in progress:** [P29](phases/P29-release-readiness.md) — release-readiness fixes (usability, a11y,
+  responsive, performance). **Part A** (Snowlog's own code) landing; **part B** (engine re-copy + editor i18n and
+  engine-inherited fixes) follows bsketch PR #60. Last closed: [P28](phases/P28-sketch-engine-update.md), the drawing engine updated
   to bsketch's main 76bb516 (bsketch PR #58 merged: main 1fb29a3 plus the decode-ceiling fix), merged in #46; before
   it [P27](phases/P27-audit-fixes.md), merged in #45. S4 done (P08–P12); S5: P13, P14 (shared vaults, ADR 0012) and P16 done, P15
   blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done

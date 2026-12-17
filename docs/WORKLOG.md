@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29 plan: release-readiness fixes (part A, site-only)
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** created the P29 phase file, added its ROADMAP row (S3) and set STATE's phase in progress. Part A fixes
+  Snowlog's own web code across usability, accessibility, responsive/mobile and performance; part B (engine re-copy
+  plus editor i18n and the engine-inherited fixes) waits for bsketch PR #60. The owner approved the goal on
+  2026-12-17 (audit, fix and reach release-readiness for both projects across those four areas).
+- **Why:** the work needs an approved plan before code, and a written scope that keeps the copied bsketch engine out
+  of this phase and names what is deferred to part B and to later phases.
+- **Rejected:** doing the engine-owned and engine-dependent fixes here (they belong in bsketch and the re-copy);
+  the first-run repo-creation step (not release-blocking in part A).
+- **Files:** docs/phases/P29-release-readiness.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE size); plan only, no code yet.
+- **Pending:** the part-A commits below; then the full verify run and the CDP interface check; leave the phase open
+  for part B.
+
 ## 2026-12-10 — The drawing engine's copy names bsketch's main merge commit
 - **Phase / issue:** P28 follow-up (after bsketch PR #58 and Snowlog PR #46 merged)
 - **What:** `scripts/update-sketch.mjs` run against bsketch main 76bb516: only the header lines of the seven copied
