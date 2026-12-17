@@ -1794,6 +1794,17 @@ function closeMenu() {
 }
 
 // --- Modals ---
+// How many modals are open: the background (#app/#lock) is made inert while any is, and the focus trap and the
+// inert are only released when the last one closes.
+let modalDepth = 0;
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function setBackgroundInert(on) {
+  for (const el of [$('app'), $('lock')]) {
+    if (!el) continue;
+    if (on) { el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true'); }
+    else { el.removeAttribute('inert'); el.removeAttribute('aria-hidden'); }
+  }
+}
 function modal(build) {
   return new Promise((resolve) => {
     const root = $('modal-root');
@@ -1802,16 +1813,32 @@ function modal(build) {
       root.replaceChildren();
       for (const a of ['role', 'aria-modal', 'aria-label']) root.removeAttribute(a);
       document.removeEventListener('keydown', onKey, true);
+      modalDepth = Math.max(0, modalDepth - 1);
+      // The background becomes usable again only when the last modal is gone.
+      if (modalDepth === 0) setBackgroundInert(false);
       if (prevFocus && prevFocus.focus) prevFocus.focus();
       resolve(value);
     };
+    // Keeps Tab inside the modal (WCAG 2.4.3 / 2.1.2): the background is inert, and focus cycles at the edges.
     const onKey = (ev) => {
       if (ev.key === 'Escape') {
         ev.stopPropagation();
         close(null);
+        return;
       }
+      if (ev.key !== 'Tab') return;
+      const items = [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
+      if (!items.length) { ev.preventDefault(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!root.contains(active)) { ev.preventDefault(); first.focus(); }
+      else if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
     };
     document.addEventListener('keydown', onKey, true);
+    modalDepth += 1;
+    setBackgroundInert(true);
     const box = build(close);
     // A form can't be a dialog itself (its role is form): the dialog is the layer around it.
     if (box.tagName === 'FORM' && box.getAttribute('role') === 'dialog') {

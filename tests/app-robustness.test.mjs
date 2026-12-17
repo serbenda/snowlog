@@ -108,3 +108,23 @@ test('signing out wipes the key even if the local cache cannot be cleared', () =
   const out = app.slice(app.indexOf('async function logout()'), app.indexOf('function trackActivity()'));
   assert.match(out, /try \{\s*await noteCache\(\)\.clear\(\);\s*\} catch \{[^}]*\} finally \{\s*wipe\(\);\s*\}/);
 });
+
+// ---------------------------------------------------------------------------
+// P29 release-readiness (part A): accessibility, usability, responsive, performance in Snowlog's own code.
+
+test('P29: a modal traps Tab, makes the background inert, and releases both when the last one closes', () => {
+  const m = app.slice(app.indexOf('let modalDepth = 0;'), app.indexOf('function promptModal('));
+  // Inert + aria-hidden on #app and #lock while a modal is open.
+  assert.match(m, /setAttribute\('inert', ''\); el\.setAttribute\('aria-hidden', 'true'\)/);
+  assert.match(m, /for \(const el of \[\$\('app'\), \$\('lock'\)\]\)/);
+  // Released only when the last modal closes.
+  assert.match(m, /modalDepth = Math\.max\(0, modalDepth - 1\);\s*[^]*?if \(modalDepth === 0\) setBackgroundInert\(false\);/);
+  assert.match(m, /modalDepth \+= 1;\s*setBackgroundInert\(true\);/);
+  // Tab cycles at the edges, and focus is pulled back in if it ever leaves.
+  assert.match(m, /if \(ev\.key !== 'Tab'\) return;/);
+  assert.match(m, /if \(ev\.shiftKey && active === first\) \{ ev\.preventDefault\(\); last\.focus\(\); \}/);
+  assert.match(m, /else if \(!ev\.shiftKey && active === last\) \{ ev\.preventDefault\(\); first\.focus\(\); \}/);
+  // Escape and focus restore stay.
+  assert.match(m, /if \(ev\.key === 'Escape'\) \{\s*ev\.stopPropagation\(\);\s*close\(null\);/);
+  assert.match(m, /if \(prevFocus && prevFocus\.focus\) prevFocus\.focus\(\);/);
+});

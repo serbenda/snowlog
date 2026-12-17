@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: trap focus in modals and make the background inert
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `modal()` now sets `inert` + `aria-hidden` on `#app`/`#lock` while any modal is open, cycles Tab at the
+  first/last control and pulls stray focus back in. A depth counter releases the inert and the trap only when the
+  last modal closes. Escape and focus-restore are unchanged.
+- **Why:** the audit found that in Settings (and other dialogs) Tab walked past the last control into the obscured
+  ribbon buttons behind the dialog, so keyboard and screen-reader users could operate hidden controls.
+- **Rejected:** rewriting every dialog as a native `<dialog>` (far larger change, same outcome); relying on
+  `aria-hidden` alone (does not stop Tab, so the trap is still needed).
+- **Files:** public/js/app.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs` (new focus-trap assertions); live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29 plan: release-readiness fixes (part A, site-only)
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** created the P29 phase file, added its ROADMAP row (S3) and set STATE's phase in progress. Part A fixes
