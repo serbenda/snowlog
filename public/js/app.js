@@ -5194,6 +5194,7 @@ function noteMenu(x, y) {
   if (S.current) items.push(['template', tr('Insert template…'), () => insertTemplate()], ['import', tr('Attach an image, PDF or drawing…'), () => $('attach-input').click()], ['sketch', tr('Insert a new drawing'), () => newDrawing({ insert: true })]);
   items.push(
     ['command', tr('Command palette (Ctrl+P)'), () => commandPalette()],
+    ['inbox', tr('Quick capture'), () => captureModal()],
     ['filePlus', tr('New note'), () => newNote()],
     ['template', tr('New note from template…'), () => newFromTemplate()],
     ['kanban', tr('New Kanban board'), () => newBoard()],

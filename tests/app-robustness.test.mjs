@@ -265,3 +265,8 @@ test('P29: the recovery-code screens offer Copy and Download, keeping the "I sav
   const again = app.slice(app.indexOf('function showNewRecoveryCode('), app.indexOf('// After this device changed'));
   assert.match(again, /recoveryActions\(code\),\s*h\('label', \{ class: 'check', for: 'saved2' \}/);
 });
+
+test('P29: Quick capture is reachable from the More-options menu (its only mobile entry point)', () => {
+  const nm = app.slice(app.indexOf('function noteMenu('), app.indexOf('// --- Actions and shortcuts'));
+  assert.match(nm, /\['inbox', tr\('Quick capture'\), \(\) => captureModal\(\)\]/);
+});

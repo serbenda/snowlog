@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: reach Quick capture from the mobile menu
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** added "Quick capture" to the More-options (⋯) menu, so it is reachable on mobile where the ribbon
+  button is hidden and `Ctrl+Shift+Space` isn't available.
+- **Why:** the audit found quick capture had no mobile entry point.
+- **Rejected:** a floating action button (one more always-on control on a small screen; the ⋯ menu already groups
+  these actions).
+- **Files:** public/js/app.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check at 375px at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: Copy and Download the recovery code
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** both recovery-code screens (first-run lock screen and the renew/rotate modal) now offer a Copy button
