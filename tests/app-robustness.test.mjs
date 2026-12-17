@@ -152,3 +152,23 @@ test('P29: the dark danger button and form borders use the higher-contrast token
   assert.match(css, /\.menu-item:focus-visible \{ outline: 2px solid var\(--accent\)/);
   assert.doesNotMatch(css, /\.menu-item:hover, \.menu-item:focus \{ background: var\(--hover\); outline: none; \}/);
 });
+
+test('P29: tree, tabs and menus carry full keyboard models (roving tabindex, arrows, Home/End, Left/Right)', () => {
+  const setup = app.slice(app.indexOf('function setupTree()'), app.indexOf('function rowMenu('));
+  // Roving: one row tabbable, arrows move it; Left collapses/goes to parent, Right expands/first child.
+  assert.match(setup, /for \(const x of tree\.querySelectorAll\('\.tree-row'\)\) x\.tabIndex = -1;\s*r\.tabIndex = 0;/);
+  assert.match(setup, /ev\.key === 'Home'[\s\S]*?focusRow\(rows\[0\]\)/);
+  assert.match(setup, /ev\.key === 'End'[\s\S]*?focusRow\(rows\[rows\.length - 1\]\)/);
+  assert.match(setup, /ev\.key === 'ArrowRight'[\s\S]*?!S\.expanded\.has\(row\.dataset\.folder\)[\s\S]*?toggleFolder/);
+  assert.match(setup, /ev\.key === 'ArrowLeft'[\s\S]*?S\.expanded\.has\(row\.dataset\.folder\)[\s\S]*?toggleFolder/);
+  // renderTree leaves exactly one tab stop (the active row, else the first).
+  const render = app.slice(app.indexOf('function renderTree()'), app.indexOf('function moreButton('));
+  assert.match(render, /const first = tree\.querySelector\('\.tree-row\.active'\) \|\| tree\.querySelector\('\.tree-row'\);\s*if \(first\) first\.tabIndex = 0;/);
+  assert.doesNotMatch(render, /tabindex: '0'/);
+  // Tab bar and context menu keyboard handlers.
+  const ui = app.slice(app.indexOf("$('tabs').addEventListener('keydown'"), app.indexOf("document.addEventListener('pointerdown'"));
+  assert.match(ui, /ev\.key === 'ArrowRight'\) to = Math\.min\(i \+ 1, opens\.length - 1\)/);
+  assert.match(ui, /ev\.key === 'Home'\) to = 0/);
+  assert.match(ui, /\$\('menu'\)\.addEventListener\('keydown'/);
+  assert.match(ui, /ev\.key === 'ArrowDown'\) to = i < 0 \? 0 : \(i \+ 1\) % items\.length/);
+});

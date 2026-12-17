@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-17 — P29: complete keyboard models for the tree, tabs and menus
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the file tree now uses a roving `tabindex` (one tab stop, the active row or the first), with
+  ArrowUp/Down to move, Home/End to the ends, ArrowRight to expand a closed folder (or step into it), ArrowLeft to
+  collapse an open folder (or step to its parent). The open-notes tab bar answers Left/Right/Home/End with a roving
+  tabstop, and the context menu cycles its items with the arrows and Home/End. Focus stays on the folder after an
+  expand/collapse re-render.
+- **Why:** the audit found the tree only handled Up/Down/Enter/F2 with every row `tabindex=0` (a wall of tab stops,
+  no collapse key), and the tabs/menus had no arrow navigation.
+- **Rejected:** a separate tree widget library (no runtime deps allowed); leaving every row tabbable (fails the
+  single-tabstop expectation for trees).
+- **Files:** public/js/app.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP keyboard check at phase close.
+- **Pending:** the rest of P29 part A.
+
 ## 2026-12-17 — P29: raise contrast of danger buttons, form borders and menu focus
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** new `--danger-strong` (dark `#c0392b`, white text 5.4:1) backs filled Delete/Remove buttons so they

@@ -1564,7 +1564,7 @@ function renderTree() {
       const row = h('div', {
         class: `tree-row is-folder${open ? ' open' : ''}`,
         role: 'treeitem',
-        tabindex: '0',
+        tabindex: '-1',
         'aria-expanded': String(open),
         'data-folder': f.path,
         html: `${icon('chevron').replace('class="icon"', 'class="icon chev"')}`,
@@ -1581,7 +1581,7 @@ function renderTree() {
     const notes = node.notes.slice().sort((a, b) => collator.compare(baseName(a.path), baseName(b.path)));
     for (const n of notes) {
       if (n.file) {
-        const row = h('div', { class: `tree-row is-file${n.id === D.id ? ' active' : ''}`, role: 'treeitem', tabindex: '0', 'data-file': n.id },
+        const row = h('div', { class: `tree-row is-file${n.id === D.id ? ' active' : ''}`, role: 'treeitem', tabindex: '-1', 'data-file': n.id },
           h('span', { class: 'spacer' }), h('span', { class: 'label' }, baseName(n.path).replace(/\.[^.]+$/, '')),
           h('span', { class: 'file-ext' }, extOf(n.path)), moreButton());
         row.style.setProperty('--depth', depth);
@@ -1591,7 +1591,7 @@ function renderTree() {
       const row = h('div', {
         class: `tree-row is-note${n.id === S.current ? ' active' : ''}`,
         role: 'treeitem',
-        tabindex: '0',
+        tabindex: '-1',
         draggable: 'true',
         'data-note': n.id,
         'aria-selected': String(n.id === S.current),
@@ -1603,6 +1603,9 @@ function renderTree() {
   walk(buildTree(), 0, frag);
   if (!frag.childNodes.length) frag.append(h('p', { class: 'tree-empty' }, tr('No notes yet.')));
   tree.replaceChildren(frag);
+  // Roving tabindex: the active row (or the first) is the single tab stop into the tree.
+  const first = tree.querySelector('.tree-row.active') || tree.querySelector('.tree-row');
+  if (first) first.tabIndex = 0;
   syncIndex();
   renderCalendar();
 }
@@ -1660,17 +1663,53 @@ function setupTree() {
     }
     else openNote(row.dataset.note);
   });
+  // Roving tabindex: one row is in the tab order; the arrows move focus and carry the tabstop (WAI-ARIA tree).
+  const depthOf = (r) => Number(r.style.getPropertyValue('--depth')) || 0;
+  const focusRow = (r) => {
+    if (!r) return;
+    for (const x of tree.querySelectorAll('.tree-row')) x.tabIndex = -1;
+    r.tabIndex = 0;
+    r.focus();
+  };
   tree.addEventListener('keydown', (ev) => {
     const row = ev.target.closest('.tree-row');
     if (!row) return;
+    const rows = [...tree.querySelectorAll('.tree-row')];
+    const i = rows.indexOf(row);
     if (ev.key === 'Enter' || ev.key === ' ') {
       ev.preventDefault();
       row.click();
-    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    } else if (ev.key === 'ArrowDown') {
       ev.preventDefault();
-      const rows = [...tree.querySelectorAll('.tree-row')];
-      const next = rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)];
-      if (next) next.focus();
+      focusRow(rows[i + 1]);
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      focusRow(rows[i - 1]);
+    } else if (ev.key === 'Home') {
+      ev.preventDefault();
+      focusRow(rows[0]);
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      focusRow(rows[rows.length - 1]);
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      // A closed folder opens; an open one moves to its first child.
+      if (row.dataset.folder && !S.expanded.has(row.dataset.folder)) {
+        toggleFolder(row.dataset.folder);
+        focusRow(tree.querySelector(`.tree-row[data-folder="${CSS.escape(row.dataset.folder)}"]`));
+      } else if (row.dataset.folder) {
+        focusRow(rows[i + 1]);
+      }
+    } else if (ev.key === 'ArrowLeft') {
+      ev.preventDefault();
+      // An open folder closes; otherwise focus moves up to the parent folder.
+      if (row.dataset.folder && S.expanded.has(row.dataset.folder)) {
+        toggleFolder(row.dataset.folder);
+        focusRow(tree.querySelector(`.tree-row[data-folder="${CSS.escape(row.dataset.folder)}"]`));
+      } else {
+        const d = depthOf(row);
+        for (let j = i - 1; j >= 0; j--) if (rows[j].dataset.folder && depthOf(rows[j]) < d) { focusRow(rows[j]); break; }
+      }
     } else if (ev.key === 'F2') {
       ev.preventDefault();
       if (row.dataset.note) renameNotePrompt(row.dataset.note);
@@ -4903,7 +4942,7 @@ function renderTabs() {
     const on = id === S.current;
     const tab = h('div', { class: `tab${on ? ' active' : ''}` },
       h('button', {
-        class: 'tab-open', type: 'button', role: 'tab', 'aria-selected': String(on), title: S.vault.index.notes[id].path,
+        class: 'tab-open', type: 'button', role: 'tab', 'aria-selected': String(on), tabindex: String(on ? 0 : -1), title: S.vault.index.notes[id].path,
         onclick: (ev) => ((ev.ctrlKey || ev.metaKey) ? openInSide(id, { byId: true }) : openNote(id)),
         onauxclick: (ev) => { if (ev.button === 1) { ev.preventDefault(); closeTab(id); } },
       }, name),
@@ -5207,6 +5246,36 @@ function setupUi() {
     else openByTitle(link.dataset.target);
   });
   setupPanes();
+
+  // Tab bar: Left/Right move between tabs, Home/End to the ends (WAI-ARIA tablist); the roving tabstop follows.
+  $('tabs').addEventListener('keydown', (ev) => {
+    const opens = [...$('tabs').querySelectorAll('.tab-open')];
+    const i = opens.indexOf(ev.target);
+    if (i === -1) return;
+    let to = -1;
+    if (ev.key === 'ArrowRight') to = Math.min(i + 1, opens.length - 1);
+    else if (ev.key === 'ArrowLeft') to = Math.max(i - 1, 0);
+    else if (ev.key === 'Home') to = 0;
+    else if (ev.key === 'End') to = opens.length - 1;
+    if (to === -1) return;
+    ev.preventDefault();
+    for (const b of opens) b.tabIndex = -1;
+    opens[to].tabIndex = 0;
+    opens[to].focus();
+  });
+  // Context menu: arrows cycle the items, Home/End jump to the ends.
+  $('menu').addEventListener('keydown', (ev) => {
+    const items = [...$('menu').querySelectorAll('.menu-item')];
+    const i = items.indexOf(document.activeElement);
+    let to = -1;
+    if (ev.key === 'ArrowDown') to = i < 0 ? 0 : (i + 1) % items.length;
+    else if (ev.key === 'ArrowUp') to = i <= 0 ? items.length - 1 : i - 1;
+    else if (ev.key === 'Home') to = 0;
+    else if (ev.key === 'End') to = items.length - 1;
+    if (to === -1 || !items.length) return;
+    ev.preventDefault();
+    items[to].focus();
+  });
 
   document.addEventListener('pointerdown', (ev) => {
     if (!$('menu').hidden && !ev.target.closest('#menu')) closeMenu();
