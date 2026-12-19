@@ -16,6 +16,36 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P31: hold the active-scope lock before reading its cache (cross-review MED)
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** The active-scope shared Web Lock was acquired too late. `enterApp` exposed the vault and fired
+  `maintainCache()` (which called `holdActiveScope`) WITHOUT awaiting, and only AFTER `loadIndex` had already read the
+  scope's cache. If another tab held the exclusive prune claim at that moment, the shared request stayed queued while
+  that tab deleted the scope — the atomic recheck still saved pending writes, but the activating tab could still lose
+  its cached encrypted index and uncached notes (cached-but-not-pending data), breaking later offline reads. Fixed by
+  acquiring and HOLDING the shared lock (`snowlog-cache-active:<scope>`) BEFORE any cache read: a new
+  `holdCacheScope(scope)` is awaited right before `loadIndex` in the returning-device unlock (`afterUnlock`) and both
+  recovery handlers (`showRecover`, and before `Share.recoverShared` in `showRecoverShared`), so a prune can't delete
+  a scope this tab is activating or using. The lock is tied to a generation token (the lock object's identity: a newer
+  activation supersedes an older queued one), and a still-queued acquisition is made abortable via an `AbortSignal` so
+  `wipe()` (lock/logout) removes it from the Web Lock queue with no leak (`releaseCacheLock`). `holdActiveScope` now
+  takes `{ signal }`. Recovery failures release the lock; `enterApp` still fires `maintainCache` (idempotent
+  acquire + touch + prune) so a freshly created vault also takes it. `holdCacheScope` is a no-op without Web Locks.
+- **Why:** "An open active scope is never evicted" must hold for a scope being activated too, not only one already
+  marked active; otherwise an exclusive-first prune in another tab could delete an activating scope's cache.
+- **Rejected:** Keeping the post-`loadIndex`, non-awaited acquisition (the whole bug); acquiring inside `cache.js`/
+  `vault.js` (app lifecycle belongs in app.js); a numeric generation counter (the lock object's identity already is
+  the generation token, and the `AbortController` cancels the queued request — simpler and leak-free).
+- **Files:** public/js/cache.js, public/js/app.js, tests/cache.test.mjs, docs/phases/P31-bounded-offline-cache.md,
+  docs/WORKLOG.md.
+- **Commits:** `fix(cache): hold the active-scope lock before reading its cache`.
+- **Tested:** `npm test` 366/366 (2 new cache tests: exclusive-first — a shared acquisition waits while an exclusive
+  prune claim is held, then holds the scope and thereafter refuses an exclusive claim; and an aborted acquisition
+  leaves the Web Lock queue so no shared holder lingers). `npm run test:e2e` 44/44 in Chrome (the unlock/recovery
+  flows now take the lock before `loadIndex`; no regression/deadlock). Semgrep `p/default` 0 findings; both portable
+  builds (47 modules, 1346 KB); guard/records/githook self-tests pass.
+- **Pending:** —
+
 ## 2026-12-19 — P31: close a prune TOCTOU race that could lose a pending write (cross-review HIGH)
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** The Codex adversarial pass found a TOCTOU race in `pruneCache`: `hasPending` was captured from the

@@ -136,4 +136,21 @@ and logout clearing are unchanged. No change expected to the threat model's cont
     an outbox is committed just before the atomic recheck+delete, and the scope keeps its queued work.
   Re-verified: `npm test` 364/364; `npm run test:e2e` 44/44 (Chrome); Semgrep `p/default` 0 findings;
   check-records/guard/githook self-tests and both portable builds (47 modules, 1343 KB) pass.
+- **Second cross-review fix (2026-12-19, MED; phase stays ✅):** the active-scope shared lock was acquired too late.
+  `enterApp` fired `maintainCache()` (→ `holdActiveScope`) un-awaited and only AFTER `loadIndex` had read the scope's
+  cache, so if another tab held the exclusive prune claim then, the activating tab could lose its cached index and
+  uncached notes (the atomic recheck still protected pending writes, but not cached-but-not-pending data). Fixed: a new
+  `holdCacheScope(scope)` acquires and HOLDS the shared lock BEFORE any cache read — awaited right before `loadIndex`
+  in `afterUnlock` and the recovery handlers (and before `Share.recoverShared`) — so a prune can't delete a scope this
+  tab is activating or using; while the lock is held an exclusive prune claim is refused. The lock is tied to a
+  generation token (the lock object's identity) so a stale queued acquisition from a previous scope can't linger, and
+  it is abortable via an `AbortSignal` so `wipe()`/`releaseCacheLock()` removes a still-queued request from the Web
+  Lock queue (no leak). `holdActiveScope` gained `{ signal }`; recovery failures release the lock; `enterApp` still
+  runs the idempotent acquire + touch + prune (covers a freshly created vault). Ordering now: acquire-shared →
+  read-cache/loadIndex → activate, so an exclusive-first prune can no longer evict an activating or active scope.
+  Tests: unit — exclusive-first (a shared acquisition waits for the exclusive claim to release, then holds, and
+  thereafter an exclusive claim is refused) and abort-on-wipe (a queued acquisition aborts and leaves no lingering
+  shared holder).
+  Re-verified: `npm test` 366/366; `npm run test:e2e` 44/44 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, 1346 KB) pass.
 - **PR:** —

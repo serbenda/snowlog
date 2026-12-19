@@ -309,6 +309,57 @@ test('a scope another tab holds active (a real shared Web Lock) is skipped by th
   }
 });
 
+test('holdActiveScope waits for an exclusive prune claim to release, then holds the scope (exclusive-first)', async () => {
+  const locks = globalThis.navigator?.locks;
+  assert.ok(locks?.request, 'this runtime has Web Locks');
+  const name = 'snowlog-cache-active:me/activating';
+  // A prune in another tab holds the EXCLUSIVE claim first.
+  let releaseExclusive;
+  const exclusiveHeld = new Promise((grant) => {
+    locks.request(name, { mode: 'exclusive' }, () => new Promise((rel) => { releaseExclusive = rel; grant(); }));
+  });
+  await exclusiveHeld;
+  // The activating tab asks for the shared active lock: it must NOT be granted while the exclusive claim is held.
+  let held = false;
+  const holding = holdActiveScope('me/activating').then((release) => { held = true; return release; });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(held, false, 'the shared lock is not granted while an exclusive claim is held');
+  // The prune releases WITHOUT having deleted (e.g. it skipped). Activation now proceeds and ends up holding shared.
+  releaseExclusive();
+  const release = await holding;
+  assert.equal(held, true);
+  // Holding the shared lock, a prune in another tab can no longer claim it exclusively.
+  const claimed = await new Promise((resolve) => {
+    locks.request(name, { mode: 'exclusive', ifAvailable: true }, (lock) => { resolve(lock !== null); });
+  });
+  assert.equal(claimed, false, 'while the scope is active, an exclusive prune claim is refused');
+  release();
+});
+
+test('an aborted holdActiveScope acquisition leaves the Web Lock queue (no leak)', async () => {
+  const locks = globalThis.navigator?.locks;
+  assert.ok(locks?.request, 'this runtime has Web Locks');
+  const name = 'snowlog-cache-active:me/aborted';
+  let releaseExclusive;
+  const exclusiveHeld = new Promise((grant) => {
+    locks.request(name, { mode: 'exclusive' }, () => new Promise((rel) => { releaseExclusive = rel; grant(); }));
+  });
+  await exclusiveHeld;
+  // A queued shared acquisition that is aborted (as wipe does) before it is granted.
+  const controller = new AbortController();
+  const aborted = holdActiveScope('me/aborted', { signal: controller.signal });
+  controller.abort();
+  const release = await aborted; // resolves to a no-op; nothing is held
+  release?.();
+  // Release the exclusive claim; the aborted request must NOT then grab a shared lock, so an exclusive claim is free.
+  releaseExclusive();
+  await new Promise((r) => setTimeout(r, 30));
+  const free = await new Promise((resolve) => {
+    locks.request(name, { mode: 'exclusive', ifAvailable: true }, (lock) => { resolve(lock !== null); });
+  });
+  assert.equal(free, true, 'the aborted acquisition left no lingering shared holder');
+});
+
 test('pruneCache keeps a scope whose last-used stamp is missing from being treated as newer than stamped ones', async () => {
   // A scope written before P31 (no __scope__ meta) reads as oldest and is pruned first.
   const store = new Map([

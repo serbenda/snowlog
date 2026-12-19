@@ -157,7 +157,7 @@ const S = {
   drawText: new Map(), // drawing id -> { ver, note } with its text, for search (memory only)
   indexReady: null,
   calMonth: null,
-  cacheLock: null, // { scope, release }: the shared Web Lock marking this scope active, so another tab won't prune it
+  cacheLock: null, // { scope, release, controller }: shared Web Lock marking this scope active (so another tab won't prune it)
 };
 // Settings in force: config.js as the base, the vault's own ("Settings" in the app) on top.
 const DEFAULTS = { ...(CONFIG.workspace || {}), lockAfterMinutes: CONFIG.lockAfterMinutes, backupReminderDays: CONFIG.backupReminderDays };
@@ -489,19 +489,41 @@ const noteCache = () => openCache(cacheScope());
 // over time can't grow the offline mirror without bound. Best effort and fail-safe: it never throws, never blocks the
 // unlock it is fired from, and never evicts the active scope or any scope that still holds unsynced work (see
 // cache.js). Called on every online vault open (enterApp).
+// Acquire and HOLD the shared active-scope lock (snowlog-cache-active:<scope>) so a prune in another tab can't claim
+// it exclusively and delete this scope's cache. It is taken BEFORE any cache read for the scope (loadIndex / recovery
+// load), so a prune can't evict a scope this tab is activating or using; while it is held, an exclusive prune claim is
+// refused. Idempotent per scope; the lock object's identity is the generation token, so a newer activation supersedes
+// an older queued acquisition, and wipe aborts a still-queued request (no leak). Best effort: never throws; without
+// Web Locks it is a no-op and the atomic pending recheck still protects unsynced work.
+async function holdCacheScope(scope) {
+  if (S.cacheLock?.scope === scope) return; // already held, or being acquired, for this scope
+  releaseCacheLock(); // drop/abort any lock held for a different scope first
+  const controller = (typeof AbortController === 'function') ? new AbortController() : null;
+  const lock = { scope, release: null, controller };
+  S.cacheLock = lock;
+  try {
+    const release = await holdActiveScope(scope, { signal: controller?.signal });
+    if (S.cacheLock === lock) lock.release = release; // still the current activation: keep it held
+    else release?.(); // superseded by a newer scope, or aborted by wipe meanwhile: let it go
+  } catch { /* best effort */ }
+}
+
+// Releases the active-scope lock and aborts a still-queued acquisition, so a pending lock request never lingers past
+// lock/logout or a scope change. Idempotent.
+function releaseCacheLock() {
+  const lock = S.cacheLock;
+  if (!lock) return;
+  S.cacheLock = null;
+  try { lock.controller?.abort(); } catch { /* nothing was queued */ }
+  lock.release?.();
+}
+
+// Records this scope as recently used and prunes old, inactive scopes past the bound. On an unlock/recovery path the
+// active-scope lock is already held (taken before the cache was read); for a freshly created vault it is taken here.
+// Best effort and fail-safe: it never blocks or delays entering the app.
 async function maintainCache() {
   const scope = cacheScope();
-  // Hold a shared lock on the active scope so a prune in another tab can't claim it exclusively and delete its cache
-  // while it is open here (released on lock/logout in wipe()). Several tabs on the same vault share it.
-  if (S.cacheLock?.scope !== scope) {
-    S.cacheLock?.release?.();
-    const lock = { scope, release: null };
-    S.cacheLock = lock;
-    try {
-      const release = await holdActiveScope(scope);
-      if (S.cacheLock === lock) lock.release = release; else release();
-    } catch { /* best effort: without the lock, the atomic pending recheck still protects unsynced work */ }
-  }
+  await holdCacheScope(scope);
   try { await openCache(scope).touch(); } catch { /* only a slower cache */ }
   await pruneCache(scope);
 }
@@ -1131,6 +1153,9 @@ async function afterUnlock(fresh, pass = null) {
   }
   await Auth.saveCred(S.dek, S.cred);
   S.vault = new Vault(S.repo, S.dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
+  // Hold the active-scope lock BEFORE loadIndex reads the cache, so a prune in another tab can't delete this scope
+  // while it is being activated here.
+  if (!S.local) await holdCacheScope(cacheScope());
   await S.vault.loadIndex();
   // Private not confirmed (the check could not run): keep the vault offline even if the index happened to load from
   // the network, so saves only queue and the guarded sync (which re-confirms private) is the only thing that pushes.
@@ -1185,6 +1210,7 @@ function showRecover(vaultFile, fresh) {
       Auth.cacheVault(updated);
       if (JSON.stringify(Auth.cachedVault()) !== JSON.stringify(updated)) throw new Error('offline_not_stored');
       Auth.rememberEpoch(epoch);
+      await holdCacheScope(cacheScope()); // hold the active-scope lock before reading the cache
       await vault.loadIndex();
       // Fully recovered and consistent locally: publish the decrypted state now.
       S.cred = cred;
@@ -1198,6 +1224,7 @@ function showRecover(vaultFile, fresh) {
       enterApp();
       afterVaultOpened();
     } catch (e) {
+      releaseCacheLock(); // recovery failed: don't keep this scope's lock held
       done();
       showError(err, e);
     }
@@ -1321,6 +1348,8 @@ function showRecoverShared(vaultFile, fresh) {
     try {
       // Shared recovery rewrites vault.json too — a push. Require a confirmed private repo first (fail closed).
       if ((await repoVisibility()) !== 'private') throw new Error('offline');
+      // Hold the active-scope lock before recoverShared reads/loads this scope's cache.
+      await holdCacheScope(cacheScope());
       const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       p1.value = '';
       p2.value = '';
@@ -1344,6 +1373,7 @@ function showRecoverShared(vaultFile, fresh) {
       enterApp();
       afterVaultOpened();
     } catch (e) {
+      releaseCacheLock(); // recovery failed: don't keep this scope's lock held
       S.dek = null;
       done();
       showError(err, e);
@@ -1524,9 +1554,9 @@ async function forgetAndLogin() {
 // Locking
 function wipe() {
   clearTimeout(S.saveTimer);
-  // Release the active-scope cache lock so other tabs can prune this scope once it is no longer open here.
-  S.cacheLock?.release?.();
-  S.cacheLock = null;
+  // Release the active-scope cache lock (and abort a still-queued acquisition) so other tabs can prune this scope once
+  // it is no longer open here, and no pending lock request lingers.
+  releaseCacheLock();
   S.cred = null;
   S.dek = null;
   S.repo = null;

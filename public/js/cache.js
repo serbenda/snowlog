@@ -189,16 +189,22 @@ function claimScope(scope) {
 
 // Holds a SHARED lock on the active scope for as long as the vault is open here, so a prune in another tab can't claim
 // it exclusively and delete its cache. Several tabs on the same vault share the lock. Resolves to a release function
-// once the lock is held (call it on lock/logout). Falls back to a no-op where Web Locks are unavailable.
-export function holdActiveScope(scope) {
+// once the lock is held (call it on lock/logout). If an exclusive prune claim is held elsewhere, the request queues
+// until that claim releases, then the lock is granted — the caller must take it BEFORE reading the scope's cache, so
+// a prune can't delete the scope out from under an activating vault. An optional AbortSignal removes a still-queued
+// request from the Web Lock queue (no leak) and resolves to a no-op. Falls back to a no-op where Web Locks are
+// unavailable.
+export function holdActiveScope(scope, { signal } = {}) {
   const locks = globalThis.navigator?.locks;
   if (!locks?.request) return Promise.resolve(() => {});
   return new Promise((resolve) => {
     let held = false;
-    locks.request(`${ACTIVE_LOCK}:${scope}`, { mode: 'shared' }, () => new Promise((release) => {
+    const opts = { mode: 'shared' };
+    if (signal) opts.signal = signal;
+    locks.request(`${ACTIVE_LOCK}:${scope}`, opts, () => new Promise((release) => {
       held = true;
       resolve(() => release());
-    })).catch(() => { if (!held) resolve(() => {}); });
+    })).catch(() => { if (!held) resolve(() => {}); }); // aborted or failed before the grant: nothing is held
   });
 }
 
