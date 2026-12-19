@@ -6,7 +6,7 @@ import { pickLang, translator, fill, LANGS, LANG_NAMES } from './i18n.js';
 import { WELCOMES } from './welcome.js';
 import * as C from './crypto.js';
 import * as Auth from './auth.js';
-import { GitHubRepo } from './github.js';
+import { GitHubRepo, isMissingRepo } from './github.js';
 import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName, conflictName } from './vault.js';
 import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
 import { planImport, formatBytes, readImportFiles } from './import.js';
@@ -385,6 +385,95 @@ function tokenFields(ownerOf, { expires } = {}) {
   return { nodes, read, refreshLink };
 }
 
+// First run: the token works but its notes repository was not found (it does not exist yet, or the token cannot see
+// it). Instead of dead-ending on a 404, guide the person to CREATE a new private repository or PICK an existing one;
+// then the normal flow continues (afterAuth → "Create your vault", then unlock). The token is kept in memory (S.cred)
+// so the step is reached and retried without re-entering anything.
+function showRepoSetup() {
+  const { owner, repo } = CONFIG.notesRepo;
+  const full = `${owner}/${repo}`;
+  const err = errorLine();
+
+  // (a) Create a new private repository. Confirmed in-UI first — nothing is created silently.
+  const createBtn = h('button', { class: 'btn primary', type: 'button' }, trf('Create {repo} as a private repository', { repo: full }));
+  createBtn.addEventListener('click', async () => {
+    err.hidden = true;
+    const ok = await confirmModal(
+      tr('Create this repository?'),
+      trf('Snowlog will create a new private repository “{repo}” on GitHub and store only encrypted files in it. You can delete it on GitHub if you change your mind.', { repo: full }),
+      tr('Create the repository'), false);
+    if (!ok) return;
+    const done = busy(createBtn, tr('Creating…'));
+    try {
+      // Under the signed-in user when the owner is them, else under that organization (needs org permission).
+      const login = await S.repo.whoami();
+      const org = login && login.toLowerCase() === owner.toLowerCase() ? null : owner;
+      await S.repo.createRepo(repo, { org });
+      // The repository is empty now: afterAuth finds no vault and goes to "Create your vault".
+      await afterAuth(err, null);
+      done(); // only reached if afterAuth stayed on this screen (e.g. a retryable error); otherwise harmless
+    } catch (e) {
+      done();
+      // No scope to create repositories: explain and leave the create-it-yourself / pick paths. Never loop.
+      if (e?.status === 403) showError(err, tr('This token cannot create repositories. Create it yourself on GitHub (make it private), then try again — or choose a repository you already have.'));
+      else showError(err, e);
+    }
+  });
+
+  // (b) Pick an existing repository the token can see (policy-filtered).
+  const list = h('div', {});
+  list.style.display = 'flex';
+  list.style.flexDirection = 'column';
+  list.style.gap = '8px';
+  list.style.maxHeight = '40vh';
+  list.style.overflowY = 'auto';
+  const pickBtn = h('button', { class: 'btn', type: 'button' }, tr('Choose an existing repository instead'));
+  pickBtn.addEventListener('click', async () => {
+    err.hidden = true;
+    const done = busy(pickBtn, tr('Loading your repositories…'));
+    try {
+      const repos = (await S.repo.listRepos()).filter((r) => ownerAllowed(POLICY, Auth.parseRepo(r.full_name)?.owner || ''));
+      done();
+      list.replaceChildren();
+      if (!repos.length) {
+        list.append(h('p', { class: 'hint' }, tr('This token cannot see any repository you can use here. Type a different name or create one.')));
+        return;
+      }
+      list.append(h('p', { class: 'hint' }, tr('Choose one of your repositories:')));
+      for (const r of repos) {
+        const b = h('button', { class: 'btn', type: 'button' }, r.full_name);
+        b.addEventListener('click', () => chooseRepoAndContinue(r.full_name, err));
+        list.append(b);
+      }
+    } catch (e) {
+      done();
+      showError(err, e);
+    }
+  });
+
+  lockScreen(
+    h('h1', {}, tr('Set up your notes repository')),
+    h('p', {}, trf('{repo} was not found. It may not exist yet, or this token cannot see it. Create it now as a new private repository, or choose a different one.', { repo: full })),
+    createBtn,
+    pickBtn,
+    list,
+    h('div', { class: 'lock-links' },
+      h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Use a different repository name')),
+      h('a', { class: 'link-btn', target: '_blank', rel: 'noopener noreferrer', href: `${(CONFIG.github?.web || 'https://github.com').replace(/\/+$/, '')}/new` }, tr('Create it on GitHub yourself')),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => { err.hidden = true; afterAuth(err, null); } }, tr('I have created it — try again'))),
+    err,
+  );
+}
+
+// A repository picked from the list (or created by hand): point the device at it and continue the normal flow.
+async function chooseRepoAndContinue(fullName, err) {
+  const r = Auth.parseRepo(fullName);
+  if (!r || !ownerAllowed(POLICY, r.owner)) return showError(err, tr('That repository cannot be used here.'));
+  CONFIG.notesRepo = Auth.chooseRepo(r);
+  S.repo = makeRepo();
+  return afterAuth(err, null);
+}
+
 // ---------------------------------------------------------------------------
 // Local mode: a folder on the computer or the browser's storage (no network)
 // Encrypted cache of the configured repository's notes (ciphertext only, as on GitHub).
@@ -727,6 +816,12 @@ async function afterAuth(errEl, button) {
     if (errEl && isRetryable(e)) {
       showError(errEl, e);
       errEl.append(' ', h('button', { class: 'link-btn', type: 'button', onclick: () => { errEl.hidden = true; afterAuth(errEl, button); } }, tr('Retry')));
+      return;
+    }
+    // The repository does not exist yet (or the token cannot see it): a brand-new user must not dead-end on a 404.
+    // The token is good (it got as far as a 404, not a 401/403), so keep it and guide them to create or pick a repo.
+    if (isMissingRepo(e)) {
+      showRepoSetup();
       return;
     }
     S.cred = null;

@@ -98,6 +98,56 @@ test('create a vault, write, lock and enter again: nothing in plaintext in the r
   await page.close();
 });
 
+// P30: first run against a notes repository that does not exist yet. The 404 must route to a create-or-pick step
+// (not the "… cannot be found" dead-end), and creating it must lead to an unlocked vault with nothing in plaintext.
+const onSetupStep = 'document.querySelector("#lock-card h1")?.textContent?.includes("Set up your notes repository")';
+// The browser logs the deliberate 404 (repo missing) and 409 (empty repo) as resource errors; those are not app bugs.
+const realSetupErrors = (page) => page.errors.filter((e) => !/status of (40[0-9]|4(09|22))/.test(e));
+
+test('first run: a missing notes repository is created from the sign-in step, then the vault opens', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor(onSetupStep, 30000);
+  assert.equal(fake.repoExists(), false, 'the repository does not exist yet');
+  // Create → confirm in the modal.
+  await page.click('button', 'as a private repository');
+  await page.waitFor('document.querySelector(".modal")?.textContent?.includes("Create this repository?")');
+  await page.click('.modal button', 'Create the repository');
+  // Continues to the normal "Create your vault" screen.
+  await page.waitFor('!!document.querySelector("#p1")', 30000);
+  assert.ok(fake.repoExists(), 'the private repository was created');
+  assert.deepEqual(fake.createdRepos(), ['snowlog-notes']);
+  await page.fill('#p1', PASS);
+  await page.fill('#p2', PASS);
+  await page.click('button', 'Create encrypted vault');
+  await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+  await page.click('#saved');
+  await page.click('button', 'Enter Snowlog');
+  await page.waitFor('!document.querySelector("#note").hidden', 30000);
+  // No auto_init README/LICENSE: nothing in plaintext ever reaches the notes repository.
+  for (const [path] of fake.files()) assert.ok(!/readme|license/i.test(path), `plaintext ${path}`);
+  assert.deepEqual(realSetupErrors(page), []);
+  await page.close();
+});
+
+test('first run: a token that cannot create repositories is told clearly, without looping', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false, canCreate: false });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor(onSetupStep, 30000);
+  await page.click('button', 'as a private repository');
+  await page.click('.modal button', 'Create the repository');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("cannot create repositories")', 30000);
+  assert.ok(await page.eval(onSetupStep), 'still on the create-or-pick step (no loop, no dead-end)');
+  assert.equal(fake.repoExists(), false, 'nothing was created');
+  await page.close();
+});
+
 test('safe reading: a note\'s HTML does not run and the CSP does not complain', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

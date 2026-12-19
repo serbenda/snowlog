@@ -16,6 +16,30 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: first-run step to create or pick the notes repository
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** `afterAuth` now routes a missing-repository 404 (via `isMissingRepo`) to a new `showRepoSetup` lock
+  screen instead of the "… cannot be found" dead-end, keeping the token in memory. The step offers: (a) **Create**
+  `{owner/name}` as a **private** repository (an in-UI `confirmModal` first, then `createRepo`; the empty repo is
+  initialised by the vault's first commit, so no plaintext README), and (b) **Pick** an existing repository from
+  `listRepos()` (policy-filtered), plus links to type a different name, create it by hand on GitHub, and "I have
+  created it — try again". A 403 (no create scope) shows a clear explanation and leaves the create-it-yourself /
+  pick paths without looping. A chosen repo is persisted with `Auth.chooseRepo` and the normal flow continues
+  (`afterAuth` → "Create your vault" → unlock). All 16 new strings translated in the 7 non-English dictionaries;
+  the pick list is laid out via CSSOM (CSP forbids inline `style=`). The already-handled empty-repo case (repo
+  exists, no `vault.json`) still flows to "Create your vault".
+- **Why:** a brand-new user who signs in with a valid token but has no notes repository yet could not get past the
+  404 — the app assumed `…-notes` already existed. This is the deferred first-run usability item from P29.
+- **Rejected:** auto-creating silently (always confirm first); `auto_init: true` (plaintext README/LICENSE, against
+  AGENTS.md); a repository-search picker (extra token scope); inline `style=` on the list (CSP `style-src 'self'`);
+  building rename/delete/transfer management (out of scope).
+- **Files:** public/js/app.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js, tests/e2e/flows.e2e.mjs.
+- **Tested:** `npm test` 349/349 (incl. the i18n same-keys/holes and the github client tests); `npm run test:e2e`
+  33/33 in Chrome, incl. the two new first-run walkthroughs (create→unlock with no plaintext README; the 403
+  no-scope case stays on the step without looping); Semgrep `p/default` over `public` + `tests` 0 findings;
+  check-records and githook self-tests pass; both portable builds (47 modules, 1323 KB).
+- **Pending:** the live CDP interface check at 375/768/1280 light+dark, then `/close-phase`.
+
 ## 2026-12-19 — P30: create/list the notes repository over the existing client
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** added to the GitHub client (`public/js/github.js`) the account-level calls the first-run step needs:
