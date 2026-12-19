@@ -67,7 +67,12 @@ export class GitHubRepo {
         let msg = res.statusText;
         try {
           msg = (await res.json()).message || msg;
-        } catch { /* no body (or a stalled one, aborted by the timer) */ }
+        } catch (e) {
+          // A stalled error body aborted by our timer is a timeout, not a real 503/4xx: rethrow so the outer catch
+          // turns it into the retryable TimeoutError instead of a GitHubError. Any other decode error (no body,
+          // malformed JSON) just leaves the status message.
+          if (controller.signal.aborted) throw e;
+        }
         throw new GitHubError(res.status, msg);
       }
       if (accept.includes('raw')) return await res.text();

@@ -16,6 +16,30 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P29 part B: confirmation-pass fixes (two MEDIUM gaps)
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** closed two gaps the confirmation review found in the earlier part-B fixes. (1) `github.js`: a stalled
+  **non-2xx** error body was swallowed and thrown as `GitHubError`, which the outer catch excluded from the
+  timeout conversion — so a 503 whose `json()` never resolves returned a 503 instead of the retryable
+  `TimeoutError` (no retry UI, could force credential re-entry). The error-body read now rethrows when the
+  controller has aborted, so every abort path (fetch, ok body, non-ok body, decode) becomes `TimeoutError`; a
+  prompt non-ok body still throws the real `GitHubError`. (2) `tests/i18n.test.mjs`: the seam-completeness scan
+  only saw literal `tr('…')`/`title`/`aria-label`/concatenations, so indirect seams (TOOLS tool names via
+  `tr(label)`, element names via `tr(NAMES[type])`, the `Grid on`/`Grid off` conditional, bare `ui()` style
+  labels) could be removed from the dicts undetected; added an explicit representative list asserted translated in
+  all 7 languages, guarded to stay in step with the engine source.
+- **Why:** the first leaves GitHub reads/saves reported as a hard 503 on a degraded link instead of offering
+  Retry; the second let a future engine re-copy ship English fallbacks for tool/element/style labels with a green
+  test.
+- **Rejected:** converting every `GitHubError` to a timeout (would hide real 5xx/4xx); a full runtime seam capture
+  in the test (needs a DOM; an explicit representative list plus the source scan is enough to catch regressions).
+- **Files:** public/js/github.js, tests/github.test.mjs, tests/i18n.test.mjs, docs/phases/P29-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `npm test` 344/344; `npm run test:e2e` (Chrome) green; Semgrep `p/default` 0; `check-records`,
+  `test-check-records`, `test-guard`, `test-githooks` pass; both portable builds (47 modules, 1304 KB). New unit
+  tests: a 503 with a stalled body → `TimeoutError` within the bound; a 503 with a prompt body → `GitHubError`.
+- **Pending:** the deferred bsketch follow-ups already recorded.
+
 ## 2026-12-19 — P29 part B: cross-review (Codex) fixes
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** fixed the four findings of the adversarial review pass, each with a regression test. (1) Modals now

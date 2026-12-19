@@ -185,4 +185,17 @@ strings (not note content), kept out of any URL. Changes to `markdown.js` ship w
     wrong, undefined `[ADR 0003]`).
   Re-verified after these fixes: `npm test` 341/341; Semgrep `p/default` 0 findings; the record/guard/githook
   self-tests and both portable builds (47 modules, 1303 KB) pass.
+- **Confirmation-pass fixes (2026-12-19, two MEDIUM gaps in the above):**
+  - GitHub timeout, the last abort path: a stalled **non-2xx** error body was caught and thrown as `GitHubError`,
+    which the outer catch excluded from the timeout conversion — so a 503 whose body never arrives returned a 503
+    instead of the retryable `TimeoutError`. Now the error-body read rethrows when the controller has aborted, so
+    every abort path (fetch, ok body, non-ok body, decode) yields `TimeoutError`. A prompt non-ok body still throws
+    the real `GitHubError`. Two new unit tests.
+  - i18n completeness test, indirect seams: the source scan only sees literal `tr('…')`/`title`/`aria-label`/
+    concatenations, so strings reaching `tr` indirectly (TOOLS tool names via `tr(label)`, element names via
+    `tr(NAMES[type])`, the `Grid on`/`Grid off` conditional, bare `ui()` style-panel labels) could be dropped from
+    the dictionaries undetected. Added an explicit representative list (tool names, element names, Grid on/off,
+    style labels) asserted translated in all 7 languages, with a guard that each is still in the engine source.
+  Re-verified: `npm test` 344/344; Semgrep `p/default` 0; record/guard/githook self-tests and both portable builds
+  (47 modules, 1304 KB) pass.
 - **PR:** —

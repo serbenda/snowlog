@@ -105,3 +105,28 @@ test('every string the drawing engine shows through the translator is in all the
     assert.deepEqual(missing.map((s) => (s.length > 50 ? `${s.slice(0, 47)}…` : s)), [], `${lang} is missing engine strings`);
   }
 });
+
+// Codex confirmation finding 2: the source scan above only sees literal `tr('…')`, `title`/`aria-label` and
+// concatenations. Other seam strings reach `tr` INDIRECTLY and the scan can't see them, so a future engine re-copy
+// could drop them from the dictionaries and still pass: tool names go through `tr(label)` from the TOOLS array and
+// `ui()`; element names through `tr(NAMES[type])`; "Grid on/off" through a conditional; style-panel labels are bare
+// `ui()` children. These representative indirect seam strings must stay translated in every language. (They all
+// exist today — this guards against a silent regression.)
+const INDIRECT_SEAM = [
+  // TOOLS labels (toolbar title/aria-label and the selected-tool name, via tr(label))
+  'Select', 'Pan the canvas', 'Rectangle', 'Diamond', 'Ellipse', 'Arrow', 'Line', 'Pencil', 'Text', 'Frame', 'Eraser',
+  // the grid toggle status (a conditional tr argument)
+  'Grid on', 'Grid off',
+  // element names for the single-selection status (tr(NAMES[type]))
+  'rectangle', 'ellipse', 'diamond', 'line', 'arrow', 'text', 'image', 'frame',
+  // style-panel labels built as bare ui() children
+  'Stroke', 'Fill', 'Width', 'Style', 'Sloppiness', 'Sharp', 'Round',
+];
+test('indirect drawing-engine seam strings (tool/element names, Grid on/off, style labels) are translated everywhere', () => {
+  for (const lang of LANGS.filter((l) => l !== 'en')) {
+    const missing = INDIRECT_SEAM.filter((s) => !Object.hasOwn(dictionaries[lang], s));
+    assert.deepEqual(missing, [], `${lang} is missing indirect engine seam strings`);
+  }
+  // Guard the list itself: these English strings must still be present in the engine source (else the test is stale).
+  for (const s of INDIRECT_SEAM) assert.ok(engine.includes(`'${s}'`), `"${s}" is no longer in the engine source — update INDIRECT_SEAM`);
+});

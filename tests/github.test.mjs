@@ -72,3 +72,41 @@ test('a response whose body stalls after the headers is aborted as a timeout, no
     globalThis.fetch = orig;
   }
 });
+
+// Codex confirmation finding 1: a NON-2xx response whose error body stalls must also become the retryable
+// TimeoutError — not a GitHubError(503) that hides the retry UI and can force credential re-entry.
+test('a non-ok response whose error body stalls is a timeout, not a GitHubError', async () => {
+  const orig = globalThis.fetch;
+  let bodyAborted = false;
+  globalThis.fetch = (_url, opts) => Promise.resolve({
+    ok: false, status: 503, type: 'basic', statusText: 'Service Unavailable',
+    json: () => new Promise((_res, rej) => opts.signal.addEventListener('abort', () => {
+      bodyAborted = true;
+      rej(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    })),
+  });
+  try {
+    const repo = repoOf();
+    const started = Date.now();
+    await assert.rejects(() => repo.request('GET', '', { timeout: 40 }), (e) => e.message === 'timeout' && e.name === 'TimeoutError');
+    assert.ok(bodyAborted, 'the stalled error body was aborted by the timer');
+    assert.ok(Date.now() - started < 2000, 'it failed within the bound instead of hanging');
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+// A non-ok response whose body reads promptly (not aborted) stays a real GitHubError with the status.
+test('a non-ok response with a prompt body stays a GitHubError (not a timeout)', async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve({
+    ok: false, status: 503, type: 'basic', statusText: 'Service Unavailable',
+    json: () => Promise.resolve({ message: 'overloaded' }),
+  });
+  try {
+    const repo = repoOf();
+    await assert.rejects(() => repo.request('GET', '', { timeout: 5000 }), (e) => e.name !== 'TimeoutError' && e.status === 503 && /overloaded/.test(e.message));
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
