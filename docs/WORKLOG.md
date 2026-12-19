@@ -16,6 +16,441 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P29 part B: i18n seam test made exhaustive (test-only)
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** replaced the hand-maintained indirect-seam list in `tests/i18n.test.mjs` with a structural extractor
+  that reads the drawing engine's own constructs — the `TOOLS` tool labels, the `NAMES` element labels, the
+  `Grid on`/`Grid off` conditional, and every `seg()` group/option label and bare `ui('div',{class:'sk-label'},…)`
+  panel label — and asserts each is translated in all 7 non-English dictionaries. The only exception is the
+  language-neutral text-size abbreviations S/M/L/XL (shown as-is in every locale, as upstream bsketch does),
+  guarded so the exception can only ever cover a real size option. No user-facing change (all strings are already
+  translated); this stops a future engine re-copy from shipping an English fallback for an indirect label with a
+  green test.
+- **Why:** the previous list omitted indirect seams (e.g. the `NAMES` value `drawing`, style labels like `Align`,
+  `seg()` options), so deleting them from the dictionaries still passed — a real blind spot for the next re-copy.
+- **Rejected:** a longer hand list (goes stale on a re-copy); runtime seam capture in a headless DOM (heavier, and
+  only covers exercised paths). Structural extraction from the source constructs is complete and self-updating.
+- **Files:** tests/i18n.test.mjs, docs/phases/P29-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `npm test` 344/344; proven by mutation — removing `drawing` (a `NAMES` value) and `Align` (a style
+  label) from all 7 dicts makes the indirect-seam test fail; restored, it is green again. `npm run test:e2e`
+  (Chrome), Semgrep `p/default` 0, record/guard/githook self-tests and both portable builds pass.
+- **Pending:** the deferred bsketch follow-ups already recorded.
+
+## 2026-12-19 — P29 part B: confirmation-pass fixes (two MEDIUM gaps)
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** closed two gaps the confirmation review found in the earlier part-B fixes. (1) `github.js`: a stalled
+  **non-2xx** error body was swallowed and thrown as `GitHubError`, which the outer catch excluded from the
+  timeout conversion — so a 503 whose `json()` never resolves returned a 503 instead of the retryable
+  `TimeoutError` (no retry UI, could force credential re-entry). The error-body read now rethrows when the
+  controller has aborted, so every abort path (fetch, ok body, non-ok body, decode) becomes `TimeoutError`; a
+  prompt non-ok body still throws the real `GitHubError`. (2) `tests/i18n.test.mjs`: the seam-completeness scan
+  only saw literal `tr('…')`/`title`/`aria-label`/concatenations, so indirect seams (TOOLS tool names via
+  `tr(label)`, element names via `tr(NAMES[type])`, the `Grid on`/`Grid off` conditional, bare `ui()` style
+  labels) could be removed from the dicts undetected; added an explicit representative list asserted translated in
+  all 7 languages, guarded to stay in step with the engine source.
+- **Why:** the first leaves GitHub reads/saves reported as a hard 503 on a degraded link instead of offering
+  Retry; the second let a future engine re-copy ship English fallbacks for tool/element/style labels with a green
+  test.
+- **Rejected:** converting every `GitHubError` to a timeout (would hide real 5xx/4xx); a full runtime seam capture
+  in the test (needs a DOM; an explicit representative list plus the source scan is enough to catch regressions).
+- **Files:** public/js/github.js, tests/github.test.mjs, tests/i18n.test.mjs, docs/phases/P29-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `npm test` 344/344; `npm run test:e2e` (Chrome) green; Semgrep `p/default` 0; `check-records`,
+  `test-check-records`, `test-guard`, `test-githooks` pass; both portable builds (47 modules, 1304 KB). New unit
+  tests: a 503 with a stalled body → `TimeoutError` within the bound; a 503 with a prompt body → `GitHubError`.
+- **Pending:** the deferred bsketch follow-ups already recorded.
+
+## 2026-12-19 — P29 part B: cross-review (Codex) fixes
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** fixed the four findings of the adversarial review pass, each with a regression test. (1) Modals now
+  form a real stack over the single `#modal-root`: a modal opened over another is kept and restored instead of
+  orphaned, `close()` settles once and releases the background `inert`/`aria-hidden` only at depth 0, and the
+  lock/sign-out `wipe()` calls a new `closeAllModals()` — so auto-lock with a modal open can't leave the UI
+  permanently inert. (2) `github.js` keeps its abort timer armed until the response body is read and maps an abort
+  during fetch *or* body decode to the retryable `TimeoutError`, so a link that sends headers then stalls the body
+  no longer hangs. (3) `sw.js` serves navigations cache-first from one immutable generation and drops
+  `skipWaiting` (SW v30→v31), so an old worker can't mix a new `index.html` with its old modules. (4) Four engine
+  seam strings reached through template interpolations / a concatenated child ("Insert", "Item", "Selected:", the
+  keyboard-help text) were added to all 7 dictionaries, and the i18n test now checks every seam string has a
+  translation. Also fixed a wrong `[ADR 0003]` citation in the phase file.
+- **Why:** two were HIGH (a stuck-inert unusable screen; GitHub reads/saves hanging forever with no retry UI); the
+  SW one could serve a new page with old code after a deploy; the i18n gap left those labels English for non-English
+  users.
+- **Rejected:** serialized single-modal ownership (would drop the modal beneath instead of restoring it); clearing
+  the GitHub timer right after headers (the body-stall bug); keeping navigations network-first (the generation mix).
+- **Files:** public/js/app.js, public/js/github.js, public/sw.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js,
+  tests/app-robustness.test.mjs, tests/github.test.mjs, tests/sw.test.mjs, tests/i18n.test.mjs,
+  tests/e2e/flows.e2e.mjs, docs/phases/P29-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `npm test` 341/341; `npm run test:e2e` (Chrome) incl. a new auto-lock-with-open-modal flow and the
+  Spanish-editor flow; Semgrep `p/default` 0; `check-records`, `test-check-records`, `test-guard` (1316 ok),
+  `test-githooks` pass; both portable builds (47 modules, 1303 KB). CDP at 375/768/1280 light+dark: editor
+  translated, no presentation-bar overflow at 375, no console errors.
+- **Pending:** the deferred bsketch follow-ups already recorded (accessible scene model, cache budgets, sub-24px
+  library-delete target, parse-once once `sceneFrom` is exported).
+
+## 2026-12-19 — P29 closed: part B recorded and verified
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** Added WORKLOG entries for the part-B commits, closed P29 (Status ✅, Result covers part A + B), and
+  updated STATE, ROADMAP, RISKS R-008 and the CHANGELOG for the engine re-copy and the translated drawing editor.
+- **Why:** Part B was committed but its records and the phase close were left undone when the host slept / dropped
+  the connection mid-run; the phase and docs must match what shipped.
+- **Rejected:** Leaving the phase open (part B is complete); claiming the Chrome e2e / CDP check as locally run
+  (they are confirmed in the cross-review and CI, so the Result says so honestly).
+- **Files:** docs/phases/P29-release-readiness.md, docs/STATE.md, docs/ROADMAP.md, docs/RISKS.md, CHANGELOG.md,
+  docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `npm test` 338/338; Semgrep `p/default` 0; `check-records.sh`, `test-check-records.sh`,
+  `test-guard.sh` (1316 ok), `test-githooks.sh`; engine re-copy is a faithful copy of 23bee57 (no diff).
+- **Pending:** the cross-review + CI (full Chrome e2e and the Spanish-editor interface check), then the PR.
+
+## 2026-12-17 — P29 part B: the drawing editor UI follows the session language
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** Snowlog passes its translator into `createSketch`/`createEditor` through the engine's additive `t` seam,
+  so the embedded editor's tool names, style controls, help, status and screen-reader labels appear in the session
+  language for es/fr/pt/de/it/zh/ja. Collected the engine's 142 user-facing strings and translated the 135 not
+  already present into all 7 non-English dictionaries (holes preserved; en keeps the English source). A per-language
+  override maps the stroke-width option "Bold" (a thick line) so it does not collide with Snowlog's Markdown "Bold".
+- **Why:** The drawing editor was English for all non-English users — the audit's headline usability finding; the
+  engine now exposes an i18n seam (bsketch P31) Snowlog can feed.
+- **Rejected:** Forking the engine strings into Snowlog (they must stay a faithful copy); translating "Bold" the
+  same as Markdown bold (wrong meaning in the drawing context).
+- **Files:** public/js/app.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js, tests/i18n.test.mjs, tests/e2e/flows.e2e.mjs
+- **Commits:** 677b0f0.
+- **Tested:** the i18n orphan test now scans the engine source too; new e2e opens a drawing in Spanish and asserts a
+  translated editor; `npm test` green.
+- **Pending:** —
+
+## 2026-12-17 — P29 part B: the drawing engine re-copied from bsketch main
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** Re-copied the engine (`public/js/sketch-*.js`, `public/css/sketch.css`) from bsketch main 23bee57 with
+  `scripts/update-sketch.mjs`, bringing bsketch P31's release-readiness: the i18n `t` seam, presentation-bar 375px
+  overflow fix, ~40px mobile tool targets with an overflow affordance, roving toolbar, control-border token and the
+  unified cache+export picture-decode ceiling.
+- **Why:** bsketch PR #60 (P31) merged; Snowlog's engine copy must track it so the engine-dependent audit findings
+  are fixed and the i18n seam is available.
+- **Rejected:** Editing the engine copy in place (forbidden — it is a faithful copy; changes belong in bsketch).
+- **Files:** public/js/sketch-editor.js, public/js/sketch-render.js, public/js/sketch-scene.js, public/js/sketch-stroke.js,
+  public/js/sketch-templates.js, public/js/sketch-textdiagram.js, public/css/sketch.css
+- **Commits:** 56dc191.
+- **Tested:** re-running the copier against a scratch worktree of 23bee57 yields no diff (faithful copy); the P28
+  contract (`over_limits`, `mergeScenes` `conflict`/`limit`, `drawing.js`/`lostOnOpen`) still holds; `npm test` green.
+- **Pending:** —
+
+## 2026-12-17 — P29 part A: verification, e2e and the interface check
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** added a `setViewport` helper to the e2e CDP harness and a P29 e2e flow (a modal makes `#app`
+  inert/`aria-hidden` and releases it on close; the graph exposes a keyboard node list with the canvas
+  `aria-hidden`). Ran the full verify set and a live CDP interface check at 375/768/1280 in light and dark; wrote
+  the results into the phase Result and ticked its acceptance criteria. The phase stays **open** for part B.
+- **Why:** part A must be proven before the PR, and the owner asked for release-readiness; the CDP check confirms
+  the contrast, inert, keyboard and responsive fixes on the real app.
+- **Rejected:** closing the phase now (part B — engine re-copy + editor i18n — is still pending bsketch PR #60).
+- **Files:** tests/e2e/cdp.mjs, tests/e2e/flows.e2e.mjs, docs/phases/P29-release-readiness.md, docs/STATE.md,
+  docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `npm test` 339/339; `npm run test:e2e` 29/29 (Chrome); Semgrep `p/default` 0; `test-guard.sh`,
+  `test-check-records.sh`, `test-githooks.sh` pass; both portable builds (47 modules). CDP: no overflow at any
+  size/theme; dark danger 5.44:1 / light 6.57:1; borders 3.71–3.84:1; modal inert on open and released on close;
+  graph canvas `aria-hidden` with a keyboard list; mobile closed sidebar `inert`; Quick capture in the ⋯ menu;
+  recovery Copy/Download shown. shellcheck not installed locally (CI runs it).
+- **Pending:** part B (engine re-copy + editor i18n + engine-inherited fixes) after bsketch PR #60; then close P29.
+
+## 2026-12-17 — P29: serialize a drawing once per save generation
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `saveDrawing` no longer serializes the scene twice (once synchronously for the queued bytes, once again
+  in the save chain). It now validates the limits synchronously with `drawingLimit(scene)` (new drawing.js export
+  wrapping the engine's `overLimits`, which does not JSON-serialize), then serializes the scene exactly once when
+  the save's turn comes. The chain still re-reads the scene at run time (a prior save may have folded a merge, and
+  `setScene` does not bump the generation), so correctness is unchanged. Stays on the main thread.
+- **Why:** the audit found large drawings serialized twice per queued save (`app.js` `saveDrawing`), a big main-
+  thread cost and memory spike near the 60 MB limit.
+- **Rejected:** caching bytes by generation and skipping the re-read (unsafe: `setScene` folds a merge without
+  bumping the generation, so a stale re-use would clobber a merge); moving the work to a worker (deferred).
+- **Deferred to part B:** `loadDrawing`'s double JSON parse cannot be removed in Snowlog-only code — the engine's
+  `parseScene` re-parses internally and the object-accepting `sceneFrom` is not exported; the bsketch re-copy
+  (part B) can export it. (Not changing the engine here, per scope.)
+- **Files:** public/js/app.js, public/js/drawing.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/drawing.test.mjs` (fail-fast without serialize; one
+  serialization per generation; merge-fold still re-read).
+- **Pending:** the full verify run and the CDP interface check; the phase stays open for part B.
+
+## 2026-12-17 — P29: serve the versioned shell cache-first
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the service worker now serves the versioned shell (CSS/JS/fonts/icons) cache-first — a cached asset is
+  returned with no network round trip — while navigations stay network-first (5 s AbortController, cached
+  index.html fallback) so a new deployment's page still wins. The cache generation is bumped v29 → v30 (behaviour
+  change plus the many shell files changed this phase), so clients install the fresh worker and re-cache.
+- **Why:** the audit found an offline-first app waiting up to 5 s on the network before using the cached shell on a
+  flaky connection; the versioned, immutable-per-generation cache should be used at once.
+- **Rejected:** stale-while-revalidate for the shell (needless background fetches when the cache is immutable per
+  VERSION); not bumping VERSION (cache-first would otherwise pin old clients to this phase's pre-change files).
+- **Files:** public/sw.js, tests/sw.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/sw.test.mjs`; live CDP reload-offline check at phase close.
+- **Pending:** the drawing parse/serialize perf change; then the full verify run.
+
+## 2026-12-17 — P29: responsive modals, safe-area insets, tablet panes and the drawing status bar
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** generic modals now cap at `100dvh`, scroll their body and keep a sticky action row, and the backdrop
+  carries safe-area padding; shared `--safe-*` inset vars are applied to the notices, the status bar, the modal
+  backdrop and the mobile sidebars/header. A tablet range (761–1024px) narrows the side panes so a 768px portrait
+  layout isn't the cramped 4-column desktop one (both panes stay toggleable). While a drawing is open the global
+  status bar is hidden (`:has`) so it no longer overlaps the engine's bottom-right undo/redo.
+- **Why:** the audit found long dialogs could push their buttons off-screen on short/landscape viewports, broad
+  `viewport-fit=cover` without safe-area handling, a ~224px workspace at 768px portrait, and the status bar
+  colliding with the engine controls while drawing.
+- **Rejected:** raising the global mobile breakpoint (couples the CSS breakpoint to the JS `isMobile`, risky);
+  hiding a tablet pane outright (would make the outline/backlinks unreachable there).
+- **Files:** public/css/app.css, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check at 375/768/1280 at phase close.
+- **Pending:** the rest of P29 part A; the presentation-bar 375px overflow and the mobile drawing palette are part B
+  (engine CSS).
+
+## 2026-12-17 — P29: reach Quick capture from the mobile menu
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** added "Quick capture" to the More-options (⋯) menu, so it is reachable on mobile where the ribbon
+  button is hidden and `Ctrl+Shift+Space` isn't available.
+- **Why:** the audit found quick capture had no mobile entry point.
+- **Rejected:** a floating action button (one more always-on control on a small screen; the ⋯ menu already groups
+  these actions).
+- **Files:** public/js/app.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check at 375px at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: Copy and Download the recovery code
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** both recovery-code screens (first-run lock screen and the renew/rotate modal) now offer a Copy button
+  (writes the code to the clipboard, with a "Copied" confirmation and a hand-copy fallback notice) and a Download
+  button (saves `snowlog-recovery-code.txt`), keeping the existing "I have kept it somewhere safe" gate. New keys
+  Copy / Copied / Download / the copy-failed notice in all 8 dicts.
+- **Why:** the audit found the single most important one-time string had no Copy/Download affordance and relied on
+  error-prone manual selection, especially on touch.
+- **Rejected:** a Print button (Download to a file is more reliable offline and on mobile); auto-copying on show
+  (the person must choose to export their own recovery code).
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs`; live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: show key-rotation and member-removal progress inside the modal
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `keyChangeForm` now holds a `role=status` progress line and passes a `setProgress` setter to its
+  `onSubmit`. Change-key, shared re-key, remove-member and renew-recovery report "Re-encrypting d/t…" and
+  "Uploading…" through it, inside the dialog, instead of writing to the global status bar (`#st-sync`) that the
+  modal covers.
+- **Why:** the audit found rotation/removal showed only "Encrypting…" on the button while the real phase and
+  numeric progress went to the obscured status bar behind the modal.
+- **Rejected:** a separate progress modal (the dialog is already open); keeping `$('st-sync')` and making the modal
+  translucent (fragile, still hidden on small screens).
+- **Files:** public/js/app.js, public/css/app.css, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check of a rotation at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: durable read-only and conflict surfacing for drawings
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** a read-only drawing now shows a persistent banner in the pane ("Read-only" + the reason) for as long as
+  it is open, instead of a 3.5 s toast. A kept conflict copy is reported with a persistent, dismissible notice
+  (`persistentNotice`) carrying an "Open the kept copy" link (`keptCopyLink`/`openKeptCopy`) that jumps to the copy
+  in the tree. New keys Read-only / Dismiss / "Open the kept copy" in all 8 dicts. The engine's own read-only
+  mechanism is unchanged (that is part B); this is Snowlog's surfacing of it.
+- **Why:** the audit found the read-only warning and the conflict-copy location shown only as transient toasts, so
+  the editor then just looked inert and the copy was hard to find.
+- **Rejected:** rewording the conflict sentences to embed the link (would mean new split strings in 8 languages);
+  a banner inside the engine root (that is engine-owned, part B) — Snowlog's own overlay keeps it site-only.
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/drawing.test.mjs tests/i18n.test.mjs`; live CDP check
+  of the banner and the conflict link at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: bound GitHub requests and offer retry on a stalled connect
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `GitHubRepo.request` now wraps every `fetch` in an `AbortController` (20 s reads, 60 s for commit
+  blobs/trees/commits) and throws a `timeout` error on abort; `whoami` is bounded too. `afterAuth` tells a timeout
+  or dropped connection apart from a bad token/repo: it keeps the credentials and shows a Retry link instead of
+  sending the person back to the start. New errText `timeout` message and `Retry` key in all 8 dicts.
+- **Why:** the audit found the app's GitHub client (unlike the service worker) had no timeout, so a stalled
+  connection could leave "Connecting…" or a disabled control with no recovery.
+- **Rejected:** a single global 5 s cap (would abort legitimate large commits/rotations); using the service worker
+  to proxy API calls (the SW deliberately never touches GitHub).
+- **Files:** public/js/github.js, public/js/app.js, public/js/i18n-*.js (7), tests/github.test.mjs,
+  tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/github.test.mjs tests/app-robustness.test.mjs tests/i18n.test.mjs` (timeout
+  aborts and reports `timeout`; a TypeError stays offline; a prompt answer clears the timer).
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: the folder-delete confirmation counts every kind of item
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `deleteFolder` now counts notes, drawings, images, PDFs and subfolders under the folder and names each
+  non-empty category in the confirmation (joined with `Intl.ListFormat` in the session language); a folder is
+  "empty" only when all of those are zero. New count keys and the new message added to all 8 dicts; the two old
+  notes-only messages removed.
+- **Why:** the audit found the dialog counted only notes, so a folder holding drawings, images or PDFs could be
+  called "empty" and deleted without warning what was lost.
+- **Rejected:** a single lump "N items" count (hides what kinds are deleted); adding a `vault` method (the counts
+  come from the index already in memory, no vault change needed).
+- **Files:** public/js/app.js, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs`; live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: a keyboard and reduced-motion note graph
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the graph dialog now shows a list beside the canvas — one button per note with its link count, with
+  arrow-key roving — as the keyboard and screen-reader equivalent; the canvas is `aria-hidden`. The force-layout
+  RAF loop reschedules only while there is energy or a node is being dragged, so a settled graph no longer redraws
+  at frame rate (interactions call `kick()` to resume; hover/pan/zoom redraw once on demand). Under
+  `prefers-reduced-motion` the layout is settled synchronously and drawn still, with no animation. New keys
+  "Notes in the graph" and "{name}, {links}" in all 8 dicts; the now-unused "Note graph" label removed.
+- **Why:** the audit found the graph pointer-only (no keyboard reach, nothing semantic for AT), animating against
+  reduced motion, and scheduling frames forever after settling.
+- **Rejected:** a full adjacency table (too large for big vaults; the audit allows keyboard + reduced-motion +
+  stop-idle-RAF now with the rest deferred — each node's full neighbour list is deferred).
+- **Files:** public/js/app.js, public/css/app.css, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs tests/graph.test.mjs`; live CDP
+  keyboard + reduced-motion check at phase close.
+- **Pending:** a full per-node adjacency model (deferred); the rest of P29 part A.
+
+## 2026-12-17 — P29: translate delete labels/toasts, scope the footer live region, focus lock screens
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the raw "Delete" menu labels (attachment/note/folder/column) and the "Note deleted"/"Folder deleted"
+  toasts now go through `tr()`; new keys "Note deleted"/"Folder deleted" added to all 8 dictionaries (the rest were
+  already keys). The status footer no longer wraps everything in `aria-live`; only `#st-sync` is live, so word/char
+  counts are not announced while typing. `lockScreen()` focuses the heading when a screen has no input (recovery
+  code, waiting), so screen-reader focus lands on the new screen.
+- **Why:** the audit found those strings English in every language, the running counters announced on every
+  keystroke mixed with real save/sync feedback, and transitions to input-less lock screens dropped focus.
+- **Rejected:** an `aria-live` wrapper with `aria-atomic` tricks (simpler to scope the live region to the one span
+  that carries save/sync feedback).
+- **Files:** public/js/app.js, public/index.html, public/js/i18n-*.js (7), tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs tests/i18n.test.mjs`; live CDP SR check at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: localize the Markdown property block
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `renderProperties` now takes a `labels` option (threaded through `render`/`renderBlocks`), so the
+  property list's `aria-label` and the empty/yes/no texts come from the caller. markdown.js keeps English defaults
+  and escapes the labels. app.js passes `mdLabels` (the session language) to every frontmatter render; the hardcoded
+  Spanish `aria-label="Propiedades"` is gone. New keys empty/yes/no added to all 8 dictionaries.
+- **Why:** the audit found the property list announced "Propiedades" in every language (English included) and
+  empty/yes/no were English everywhere; AGENTS requires a new test for any markdown.js change.
+- **Rejected:** importing i18n into markdown.js (it is bundled and kept dependency-light; labels-in is simpler and
+  keeps the renderer free of app state).
+- **Files:** public/js/markdown.js, public/js/app.js, public/js/i18n-*.js (7), tests/markdown.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/markdown.test.mjs` (localized + escaped labels, English default), `tests/i18n.test.mjs`.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: complete keyboard models for the tree, tabs and menus
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** the file tree now uses a roving `tabindex` (one tab stop, the active row or the first), with
+  ArrowUp/Down to move, Home/End to the ends, ArrowRight to expand a closed folder (or step into it), ArrowLeft to
+  collapse an open folder (or step to its parent). The open-notes tab bar answers Left/Right/Home/End with a roving
+  tabstop, and the context menu cycles its items with the arrows and Home/End. Focus stays on the folder after an
+  expand/collapse re-render.
+- **Why:** the audit found the tree only handled Up/Down/Enter/F2 with every row `tabindex=0` (a wall of tab stops,
+  no collapse key), and the tabs/menus had no arrow navigation.
+- **Rejected:** a separate tree widget library (no runtime deps allowed); leaving every row tabbable (fails the
+  single-tabstop expectation for trees).
+- **Files:** public/js/app.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP keyboard check at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: raise contrast of danger buttons, form borders and menu focus
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** new `--danger-strong` (dark `#c0392b`, white text 5.4:1) backs filled Delete/Remove buttons so they
+  pass 4.5:1 in dark theme; new `--field-border` (dark `#727680`, light `#7c838a`) gives inputs and buttons a
+  ≥3:1 boundary (WCAG 1.4.11); the menu's suppressed outline is replaced with a real `:focus-visible` ring. Light
+  theme keeps its existing dark-red danger (already ≥4.5:1).
+- **Why:** the audit measured the dark danger button at ≈2.3:1 and form borders at ≈1.1–1.3:1, and the context
+  menu hid its focus outline, so keyboard focus was invisible there.
+- **Rejected:** recolouring `--danger` itself (it is also error text/borders, where the salmon reads well on dark);
+  dark text on the salmon button (passes, but a red danger button with white text is the expected affordance).
+- **Files:** public/css/app.css, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; contrast ratios computed (white/#c0392b 5.44:1,
+  #727680/#1c1d20 3.71:1); live CDP contrast check at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: keep closed sidebars out of the tab order
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `syncPanels()` marks a closed sidebar `inert` + `aria-hidden` (mobile off-canvas or desktop collapsed)
+  and sets `aria-expanded` on its toggle; it runs on open/close, at start and when the mobile breakpoint is
+  crossed. Opening a drawer on the phone moves focus into it. The toggle buttons gained `aria-controls` and
+  `aria-expanded` in index.html.
+- **Why:** the mobile drawers used `visibility: visible !important` with an off-screen transform, so their controls
+  stayed keyboard- and screen-reader-reachable while closed.
+- **Rejected:** hiding the drawer with `display:none`/`visibility:hidden` (breaks the slide-in transition); CSS
+  alone (can't set `aria-expanded` or move focus).
+- **Files:** public/js/app.js, public/index.html, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs`; live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29: trap focus in modals and make the background inert
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** `modal()` now sets `inert` + `aria-hidden` on `#app`/`#lock` while any modal is open, cycles Tab at the
+  first/last control and pulls stray focus back in. A depth counter releases the inert and the trap only when the
+  last modal closes. Escape and focus-restore are unchanged.
+- **Why:** the audit found that in Settings (and other dialogs) Tab walked past the last control into the obscured
+  ribbon buttons behind the dialog, so keyboard and screen-reader users could operate hidden controls.
+- **Rejected:** rewriting every dialog as a native `<dialog>` (far larger change, same outcome); relying on
+  `aria-hidden` alone (does not stop Tab, so the trap is still needed).
+- **Files:** public/js/app.js, tests/app-robustness.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/app-robustness.test.mjs` (new focus-trap assertions); live CDP check at phase close.
+- **Pending:** the rest of P29 part A.
+
+## 2026-12-17 — P29 plan: release-readiness fixes (part A, site-only)
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** created the P29 phase file, added its ROADMAP row (S3) and set STATE's phase in progress. Part A fixes
+  Snowlog's own web code across usability, accessibility, responsive/mobile and performance; part B (engine re-copy
+  plus editor i18n and the engine-inherited fixes) waits for bsketch PR #60. The owner approved the goal on
+  2026-12-17 (audit, fix and reach release-readiness for both projects across those four areas).
+- **Why:** the work needs an approved plan before code, and a written scope that keeps the copied bsketch engine out
+  of this phase and names what is deferred to part B and to later phases.
+- **Rejected:** doing the engine-owned and engine-dependent fixes here (they belong in bsketch and the re-copy);
+  the first-run repo-creation step (not release-blocking in part A).
+- **Files:** docs/phases/P29-release-readiness.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh` (STATE size); plan only, no code yet.
+- **Pending:** the part-A commits below; then the full verify run and the CDP interface check; leave the phase open
+  for part B.
+
+## 2026-12-10 — The drawing engine's copy names bsketch's main merge commit
+- **Phase / issue:** P28 follow-up (after bsketch PR #58 and Snowlog PR #46 merged)
+- **What:** `scripts/update-sketch.mjs` run against bsketch main 76bb516: only the header lines of the seven copied
+  files change (00dba50 → 76bb516). STATE, RISKS R-008 and ROADMAP say the copy is from main and that #46 merged.
+- **Why:** P28's deviation said that once bsketch #58 merged, the copy would name main's merge commit, so the
+  engine Snowlog runs can be traced to bsketch's main.
+- **Rejected:** Leaving 00dba50 in the headers (same code, but it points at a development commit).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, docs/STATE.md, docs/RISKS.md, docs/ROADMAP.md,
+  docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `git diff 00dba50 76bb516 -- js css` in bsketch is empty; `npm test`; `scripts/check-records.sh`.
+- **Pending:** —
+
+## 2026-12-10 — P28: the owner approved the copy from bsketch development
+- **Phase / issue:** P28 · PR #46
+- **What:** P28's *Owner approvals* and its deviation note record that the owner approved copying the engine from
+  bsketch `development` 00dba50 (bsketch PR #58) instead of `main`.
+- **Why:** The deviation went to the owner for approval, and the phase must show the approval came from the owner.
+- **Rejected:** Waiting for bsketch #58 to merge before opening PR #46 (the owner approved going ahead).
+- **Files:** docs/phases/P28-sketch-engine-update.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `scripts/check-records.sh`.
+- **Pending:** after bsketch #58 merges, the copied engine files' headers name main's merge commit.
+
 ## 2026-12-10 — P28 second review: the deviation from "bsketch main" on record, and the new states checked
 - **Phase / issue:** [P28](phases/P28-sketch-engine-update.md), second review round
 - **What:**

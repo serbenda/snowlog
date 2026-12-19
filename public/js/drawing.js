@@ -11,11 +11,15 @@
 // Opening a file cuts it to the limits without a word; `loadDrawing` says what was cut, so an import past the limits
 // is refused and a stored drawing past them opens read-only (saving it would make the cut permanent).
 
-import { parseScene, serializeScene, mergeScenes, isImageData, TYPES, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT, MAX_NOTES, MAX_IMAGE_CHARS, MAX_FILE_BYTES } from './sketch-scene.js';
+import { parseScene, serializeScene, mergeScenes, overLimits, isImageData, TYPES, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT, MAX_NOTES, MAX_IMAGE_CHARS, MAX_FILE_BYTES } from './sketch-scene.js';
 
 // The error the engine throws for a drawing past the limits (the same shape, for a refused import).
 export const overLimitsError = (limit) => Object.assign(new Error('over_limits'), { limit });
 export const isOverLimits = (e) => e?.message === 'over_limits';
+
+// Which limit a scene is past (or null), WITHOUT serializing it: `serializeScene` runs the same check and throws,
+// so the save can fail fast here and then serialize the scene only once. Keeps the engine call in this module.
+export const drawingLimit = (scene) => overLimits(scene);
 
 export function readDrawing(bytes) {
   return parseScene(new TextDecoder().decode(bytes));

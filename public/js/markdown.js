@@ -124,7 +124,11 @@ export function parseFrontmatter(md) {
   return { data, body: text.slice(m[0].length), lines: m[0].split('\n').length - (m[0].endsWith('\n') ? 1 : 0) };
 }
 
-function renderProperties(data) {
+// Labels the app passes in its language; English by default so callers that don't localize still read correctly.
+const DEFAULT_LABELS = { properties: 'Properties', empty: 'empty', yes: 'yes', no: 'no' };
+
+function renderProperties(data, labels = DEFAULT_LABELS) {
+  const empty = `<span class="empty-value">${escapeHtml(labels.empty)}</span>`;
   const tagChip = (t) => {
     const name = escapeHtml(String(t).replace(/^#/, ''));
     return `<span class="tag" data-tag="${name}">#${name}</span>`;
@@ -136,17 +140,17 @@ function renderProperties(data) {
     if (Array.isArray(v)) {
       value = v.length
         ? v.map((x) => (isTags ? tagChip(x) : `<span class="pill">${inline(String(x))}</span>`)).join(' ')
-        : '<span class="empty-value">empty</span>';
+        : empty;
     } else if (typeof v === 'boolean') {
-      value = `<input type="checkbox" disabled${v ? ' checked' : ''} aria-label="${v ? 'yes' : 'no'}">`;
+      value = `<input type="checkbox" disabled${v ? ' checked' : ''} aria-label="${escapeHtml(v ? labels.yes : labels.no)}">`;
     } else if (v == null) {
-      value = '<span class="empty-value">empty</span>';
+      value = empty;
     } else {
       value = inline(String(v));
     }
     return `<div class="property"><dt>${escapeHtml(k)}</dt><dd>${value}</dd></div>`;
   });
-  return `<dl class="properties" aria-label="Propiedades">${rows.join('')}</dl>`;
+  return `<dl class="properties" aria-label="${escapeHtml(labels.properties)}">${rows.join('')}</dl>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,16 +260,16 @@ function takeFootnotes(lines) {
   return { defs, rest };
 }
 
-export function render(md, { frontmatter = false } = {}) {
+export function render(md, { frontmatter = false, labels } = {}) {
   // Callouts and quotes render their inside with render(): only the outermost call deals with footnotes.
-  if (FOOTNOTES) return renderBlocks(md, frontmatter);
+  if (FOOTNOTES) return renderBlocks(md, frontmatter, labels);
   const { defs, rest } = takeFootnotes(md.replace(/\r\n?/g, '\n').split('\n'));
   // Numbered in the order they are first referenced.
   const order = [];
   for (const m of rest.join('\n').matchAll(/\[\^([\w-]+)\](?!:)/g)) if (defs.has(m[1]) && !order.includes(m[1])) order.push(m[1]);
   FOOTNOTES = new Map(order.map((label, i) => [label, i + 1]));
   try {
-    const html = renderBlocks(rest.join('\n'), frontmatter);
+    const html = renderBlocks(rest.join('\n'), frontmatter, labels);
     if (!order.length) return html;
     const items = order.map((label) => `<li data-fn-def="${label}">${inline(defs.get(label))} <a href="#" class="footnote-back" data-fn-ref="${label}" aria-label="↩">↩</a></li>`);
     return `${html}\n<section class="footnotes"><hr><ol>${items.join('')}</ol></section>`;
@@ -274,12 +278,12 @@ export function render(md, { frontmatter = false } = {}) {
   }
 }
 
-function renderBlocks(md, frontmatter) {
+function renderBlocks(md, frontmatter, labels) {
   let text = md.replace(/\r\n?/g, '\n');
   const out = [];
   if (frontmatter) {
     const fm = parseFrontmatter(text);
-    if (fm.data && Object.keys(fm.data).length) out.push(renderProperties(fm.data));
+    if (fm.data && Object.keys(fm.data).length) out.push(renderProperties(fm.data, labels));
     text = fm.body;
   }
   const lines = text.split('\n');

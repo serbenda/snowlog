@@ -21,7 +21,7 @@ import { openCache } from './cache.js';
 import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch } from './sketch-scene.js';
-import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing } from './drawing.js';
+import { drawingBytes, readDrawing, mergeDrawing, importDrawing, loadDrawing, drawingLimit, overLimitsError } from './drawing.js';
 import { toSvgElement as sketchSvg } from './sketch-render.js';
 import { textToElements } from './sketch-textdiagram.js';
 import { TEMPLATES as SKETCH_TEMPLATES, template as sketchTemplate } from './sketch-templates.js';
@@ -48,6 +48,22 @@ const tr = translator(LANG);
 const trf = (s, vars) => fill(tr(s), vars);
 const trn = (n, one, many, vars = {}) => fill(tr(n === 1 ? one : many), { n, ...vars });
 document.documentElement.lang = LANG;
+// Localized labels for the Markdown property block (markdown.js escapes them and defaults to English on its own).
+const mdLabels = { properties: tr('Properties'), empty: tr('empty'), yes: tr('yes'), no: tr('no') };
+
+// The drawing engine (copied from bsketch) writes its UI in English and takes an optional `t` (its i18n seam, see
+// ARCHITECTURE and bsketch's embedder contract): a function (english) => translated. Its strings live in the
+// dictionaries, so tr() translates them. One English word clashes with Snowlog's own UI: the engine's stroke-width
+// option "Bold" means a thick line, not the Markdown "Bold" (bold text) that Snowlog already translates, so it is
+// overridden for the drawing context (English keeps "Bold"). The engine inserts the result as text, never as HTML.
+const SKETCH_T_OVERRIDE = {
+  es: { Bold: 'Grueso' }, fr: { Bold: 'Épais' }, pt: { Bold: 'Grosso' }, de: { Bold: 'Dick' },
+  it: { Bold: 'Spesso' }, zh: { Bold: '粗' }, ja: { Bold: '太い' },
+};
+const sketchT = (s) => {
+  const o = SKETCH_T_OVERRIDE[LANG];
+  return o && Object.hasOwn(o, s) ? o[s] : tr(s);
+};
 
 // ---------------------------------------------------------------------------
 // Icons (our own line strokes)
@@ -180,6 +196,7 @@ function errText(e) {
     missing_note: 'This note\'s encrypted file is missing from the repository (it may have been deleted there). Nothing was changed: restore it from the note\'s history or the repository.',
     bad_vault: 'The vault file (.snowlog/vault.json) on GitHub has been changed or is damaged: Snowlog will not use it. Check the repository\'s history.',
     rolled_back: 'The vault file (.snowlog/vault.json) on GitHub is older than the one this device last opened: it may have been put back on purpose. Snowlog will not use it. Check the repository\'s history.',
+    timeout: 'GitHub did not answer in time. Check your connection and try again.',
     session_expired: 'The access to GitHub has expired. Create a new token and paste it here.',
     vault_exists: 'There is already a vault in the repository.',
     key_changed: 'The encryption key was changed on another device. Unlock again with your passphrase.',
@@ -222,6 +239,24 @@ function notice(text, kind = '') {
   setTimeout(() => el.remove(), kind === 'error' ? 7000 : 3500);
 }
 
+// A notice that stays until the person dismisses it (for a state they must act on, e.g. a kept conflict copy), with
+// a × to dismiss. `parts` are text and/or nodes (a link to the kept copy).
+function persistentNotice(kind, ...parts) {
+  const el = h('div', { class: `notice ${kind}`, role: 'status' });
+  el.append(...parts.filter((p) => p != null && p !== false));
+  el.append(h('button', { class: 'notice-close', type: 'button', 'aria-label': tr('Dismiss'), onclick: () => el.remove() }, '×'));
+  $('notices').append(el);
+  return el;
+}
+
+// A button that opens a kept drawing copy from its path (the conflict copies are real .sketch files in the tree).
+function openKeptCopy(path) {
+  const f = S.vault?.findFile?.(path);
+  if (f) openDrawing(f.id);
+  else notice(errText(new Error('missing_note')), 'error');
+}
+const keptCopyLink = (path) => h('button', { class: 'link-btn', type: 'button', onclick: () => openKeptCopy(path) }, tr('Open the kept copy'));
+
 // ---------------------------------------------------------------------------
 // Sign-in screens
 function lockScreen(...children) {
@@ -232,8 +267,14 @@ function lockScreen(...children) {
     h('div', { class: 'lock-logo' }, h('img', { src: 'icon.svg', alt: '' }), h('span', {}, tr('Snowlog'))),
     ...children.filter((c) => c != null && c !== false),
   );
+  // Focus the new screen so a screen reader lands on it: the first text field, or the heading when there is none
+  // (the recovery-code and waiting screens have no input).
   const first = card.querySelector('input:not([type=checkbox])');
   if (first) first.focus();
+  else {
+    const head = card.querySelector('h1');
+    if (head) { head.setAttribute('tabindex', '-1'); head.focus(); }
+  }
 }
 
 function busy(button, text) {
@@ -665,6 +706,10 @@ async function exportZip() {
   }
 }
 
+// A failure the user can simply try again (a timeout from our own bound, or no connection), as opposed to a bad
+// token or a missing repository that needs a different input.
+const isRetryable = (e) => e?.name === 'TimeoutError' || e?.message === 'timeout' || e instanceof TypeError;
+
 // Once there are credentials: check the repository and open or create the vault.
 async function afterAuth(errEl, button) {
   const done = button ? busy(button, tr('Connecting…')) : () => {};
@@ -677,6 +722,13 @@ async function afterAuth(errEl, button) {
     else showUnlock(vaultFile, { fresh: true });
   } catch (e) {
     done();
+    // A timeout or a dropped connection keeps the credentials and offers a Retry, instead of sending the person
+    // back to re-enter everything; a token/repository error still clears the credentials.
+    if (errEl && isRetryable(e)) {
+      showError(errEl, e);
+      errEl.append(' ', h('button', { class: 'link-btn', type: 'button', onclick: () => { errEl.hidden = true; afterAuth(errEl, button); } }, tr('Retry')));
+      return;
+    }
     S.cred = null;
     if (errEl) showError(errEl, e);
     else showLogin(errText(e));
@@ -781,6 +833,22 @@ function showCreate() {
   );
 }
 
+// Copy and Download affordances for the recovery code (the one-time string is error-prone to select by hand, and
+// impossible to re-select on a lock screen with no keyboard). It is the person's own code, exported at their click;
+// it leaves for the clipboard or a local file only, never the network.
+function recoveryActions(code) {
+  const copy = h('button', { class: 'btn', type: 'button' }, tr('Copy'));
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      copy.textContent = tr('Copied');
+      setTimeout(() => { copy.textContent = tr('Copy'); }, 2000);
+    } catch { notice(tr('Could not copy. Select the code and copy it by hand.'), 'error'); }
+  });
+  const dl = h('button', { class: 'btn', type: 'button', onclick: () => download(new TextEncoder().encode(`${code}\n`), 'snowlog-recovery-code.txt', 'text/plain') }, tr('Download'));
+  return h('div', { class: 'recovery-actions' }, copy, dl);
+}
+
 function showRecoveryCode(code) {
   const check = h('input', { type: 'checkbox', id: 'saved' });
   const btn = h('button', { class: 'btn primary', type: 'button', disabled: true, onclick: () => enterApp() }, tr('Enter Snowlog'));
@@ -789,6 +857,7 @@ function showRecoveryCode(code) {
     h('h1', {}, tr('Save your recovery code')),
     h('p', {}, tr('It is the only way to recover your notes if you forget the passphrase. Write it on paper and keep it somewhere safe. It will not be shown again.')),
     h('div', { class: 'recovery-code' }, code),
+    recoveryActions(code),
     h('label', { class: 'check', for: 'saved' }, check, tr('I have kept it somewhere safe')),
     btn,
   );
@@ -1223,14 +1292,9 @@ async function removeMemberModal(m) {
     trf('Everything is encrypted again with a new key, in a single step, and every other member receives it. What {name} read before stays with them; what is written from now on they can\'t read. Do not use Snowlog on another device meanwhile.', { name: m.name }),
     [passField('rm-pass', tr('Your passphrase'))],
     tr('Remove and re-encrypt'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       await saveNow();
-      const st = $('st-sync');
-      try {
-        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
-      } finally {
-        st.textContent = '';
-      }
+      return Share.rotateShared(S.vault, pass, { remembered: S.identity, remove: m.id, onProgress: (d, t) => { S.lastActivity = Date.now(); progress(trf('Re-encrypting {d}/{t}…', { d, t })); } });
     });
   if (!res) return;
   await afterSharedRotate(res);
@@ -1288,6 +1352,7 @@ function wipe() {
   clearTimeout(D.timer);
   $('drawing').replaceChildren();
   $('drawing').hidden = true;
+  closeAllModals(); // settle and tear down every open modal, releasing the background inert (never leave it stuck)
   $('modal-root').replaceChildren();
   $('menu').hidden = true;
   $('menu').replaceChildren();
@@ -1564,7 +1629,7 @@ function renderTree() {
       const row = h('div', {
         class: `tree-row is-folder${open ? ' open' : ''}`,
         role: 'treeitem',
-        tabindex: '0',
+        tabindex: '-1',
         'aria-expanded': String(open),
         'data-folder': f.path,
         html: `${icon('chevron').replace('class="icon"', 'class="icon chev"')}`,
@@ -1581,7 +1646,7 @@ function renderTree() {
     const notes = node.notes.slice().sort((a, b) => collator.compare(baseName(a.path), baseName(b.path)));
     for (const n of notes) {
       if (n.file) {
-        const row = h('div', { class: `tree-row is-file${n.id === D.id ? ' active' : ''}`, role: 'treeitem', tabindex: '0', 'data-file': n.id },
+        const row = h('div', { class: `tree-row is-file${n.id === D.id ? ' active' : ''}`, role: 'treeitem', tabindex: '-1', 'data-file': n.id },
           h('span', { class: 'spacer' }), h('span', { class: 'label' }, baseName(n.path).replace(/\.[^.]+$/, '')),
           h('span', { class: 'file-ext' }, extOf(n.path)), moreButton());
         row.style.setProperty('--depth', depth);
@@ -1591,7 +1656,7 @@ function renderTree() {
       const row = h('div', {
         class: `tree-row is-note${n.id === S.current ? ' active' : ''}`,
         role: 'treeitem',
-        tabindex: '0',
+        tabindex: '-1',
         draggable: 'true',
         'data-note': n.id,
         'aria-selected': String(n.id === S.current),
@@ -1603,6 +1668,9 @@ function renderTree() {
   walk(buildTree(), 0, frag);
   if (!frag.childNodes.length) frag.append(h('p', { class: 'tree-empty' }, tr('No notes yet.')));
   tree.replaceChildren(frag);
+  // Roving tabindex: the active row (or the first) is the single tab stop into the tree.
+  const first = tree.querySelector('.tree-row.active') || tree.querySelector('.tree-row');
+  if (first) first.tabIndex = 0;
   syncIndex();
   renderCalendar();
 }
@@ -1660,17 +1728,53 @@ function setupTree() {
     }
     else openNote(row.dataset.note);
   });
+  // Roving tabindex: one row is in the tab order; the arrows move focus and carry the tabstop (WAI-ARIA tree).
+  const depthOf = (r) => Number(r.style.getPropertyValue('--depth')) || 0;
+  const focusRow = (r) => {
+    if (!r) return;
+    for (const x of tree.querySelectorAll('.tree-row')) x.tabIndex = -1;
+    r.tabIndex = 0;
+    r.focus();
+  };
   tree.addEventListener('keydown', (ev) => {
     const row = ev.target.closest('.tree-row');
     if (!row) return;
+    const rows = [...tree.querySelectorAll('.tree-row')];
+    const i = rows.indexOf(row);
     if (ev.key === 'Enter' || ev.key === ' ') {
       ev.preventDefault();
       row.click();
-    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    } else if (ev.key === 'ArrowDown') {
       ev.preventDefault();
-      const rows = [...tree.querySelectorAll('.tree-row')];
-      const next = rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)];
-      if (next) next.focus();
+      focusRow(rows[i + 1]);
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      focusRow(rows[i - 1]);
+    } else if (ev.key === 'Home') {
+      ev.preventDefault();
+      focusRow(rows[0]);
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      focusRow(rows[rows.length - 1]);
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      // A closed folder opens; an open one moves to its first child.
+      if (row.dataset.folder && !S.expanded.has(row.dataset.folder)) {
+        toggleFolder(row.dataset.folder);
+        focusRow(tree.querySelector(`.tree-row[data-folder="${CSS.escape(row.dataset.folder)}"]`));
+      } else if (row.dataset.folder) {
+        focusRow(rows[i + 1]);
+      }
+    } else if (ev.key === 'ArrowLeft') {
+      ev.preventDefault();
+      // An open folder closes; otherwise focus moves up to the parent folder.
+      if (row.dataset.folder && S.expanded.has(row.dataset.folder)) {
+        toggleFolder(row.dataset.folder);
+        focusRow(tree.querySelector(`.tree-row[data-folder="${CSS.escape(row.dataset.folder)}"]`));
+      } else {
+        const d = depthOf(row);
+        for (let j = i - 1; j >= 0; j--) if (rows[j].dataset.folder && depthOf(rows[j]) < d) { focusRow(rows[j]); break; }
+      }
     } else if (ev.key === 'F2') {
       ev.preventDefault();
       if (row.dataset.note) renameNotePrompt(row.dataset.note);
@@ -1736,7 +1840,7 @@ function rowMenu(row, x, y) {
       ['read', tr('Open'), () => (isSketch(id) ? openDrawing(id) : openAttachment(id))],
       ['import', tr('Insert into the note'), () => insertEmbed(S.vault.index.files[id].path)],
       null,
-      ['trash', 'Delete', () => deleteAttachment(id), 'danger'],
+      ['trash', tr('Delete'), () => deleteAttachment(id), 'danger'],
     ]);
     return;
   }
@@ -1747,7 +1851,7 @@ function rowMenu(row, x, y) {
       ['move', tr('Move to…'), () => moveNotePrompt(id)],
       ['bookmark', isBookmarked(id) ? tr('Remove from bookmarks') : tr('Add to bookmarks'), () => toggleBookmark(id)],
       null,
-      ['trash', 'Delete', () => deleteNote(id), 'danger'],
+      ['trash', tr('Delete'), () => deleteNote(id), 'danger'],
     ]);
   } else {
     const path = row.dataset.folder;
@@ -1756,7 +1860,7 @@ function rowMenu(row, x, y) {
       ['folderPlus', tr('New folder'), () => newFolder(path)],
       ['rename', tr('Rename'), () => renameFolderPrompt(path)],
       null,
-      ['trash', 'Delete', () => deleteFolder(path), 'danger'],
+      ['trash', tr('Delete'), () => deleteFolder(path), 'danger'],
     ]);
   }
 }
@@ -1794,36 +1898,96 @@ function closeMenu() {
 }
 
 // --- Modals ---
+// Modals share one #modal-root, so they form a stack: the top one is in the DOM; any opened over it are kept
+// detached and put back as each top closes (so a modal opened over another — e.g. a token prompt over a key
+// change — does not orphan the one beneath it). The background (#app/#lock) is made inert while any modal is open;
+// the focus trap and the inert are released only when the stack is empty. Every teardown path — a normal close,
+// Escape, a backdrop click, and the wipe on lock/sign-out (closeAllModals) — settles each modal's promise exactly
+// once and releases the background only at depth 0, so no path can leave the UI permanently inert.
+const modalStack = [];
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function setBackgroundInert(on) {
+  for (const el of [$('app'), $('lock')]) {
+    if (!el) continue;
+    if (on) { el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true'); }
+    else { el.removeAttribute('inert'); el.removeAttribute('aria-hidden'); }
+  }
+}
+const topModal = () => modalStack[modalStack.length - 1] || null;
+function focusInModal(box) {
+  (box.querySelector('input') || box.querySelector('button.primary, button.danger'))?.focus();
+}
+// Puts the current top modal's box into the root (with its dialog role/label), or clears the root when none is left.
+function showTopModal() {
+  const root = $('modal-root');
+  for (const a of ['role', 'aria-modal', 'aria-label']) root.removeAttribute(a);
+  const top = topModal();
+  if (!top) { root.replaceChildren(); return; }
+  if (top.rootRole) {
+    root.setAttribute('role', top.rootRole);
+    root.setAttribute('aria-modal', 'true');
+    if (top.rootAriaLabel != null) root.setAttribute('aria-label', top.rootAriaLabel);
+  }
+  root.replaceChildren(top.box);
+}
+// One shared key handler, acting on whatever modal is on top: Escape closes it, Tab is trapped (WCAG 2.4.3 / 2.1.2).
+function onModalKey(ev) {
+  if (!topModal()) return;
+  if (ev.key === 'Escape') { ev.stopPropagation(); topModal().close(null); return; }
+  if (ev.key !== 'Tab') return;
+  const root = $('modal-root');
+  const items = [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
+  if (!items.length) { ev.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!root.contains(active)) { ev.preventDefault(); first.focus(); }
+  else if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+}
 function modal(build) {
   return new Promise((resolve) => {
     const root = $('modal-root');
-    const prevFocus = document.activeElement;
-    const close = (value) => {
-      root.replaceChildren();
-      for (const a of ['role', 'aria-modal', 'aria-label']) root.removeAttribute(a);
-      document.removeEventListener('keydown', onKey, true);
-      if (prevFocus && prevFocus.focus) prevFocus.focus();
+    const entry = { prevFocus: document.activeElement, settled: false, box: null, rootRole: null, rootAriaLabel: null };
+    entry.close = (value) => {
+      const idx = modalStack.indexOf(entry);
+      if (idx !== -1) modalStack.splice(idx, 1);
+      if (entry.settled) return; // a second close (submit then force-close, etc.) does nothing
+      entry.settled = true;
       resolve(value);
-    };
-    const onKey = (ev) => {
-      if (ev.key === 'Escape') {
-        ev.stopPropagation();
-        close(null);
+      if (modalStack.length === 0) {
+        document.removeEventListener('keydown', onModalKey, true);
+        showTopModal(); // clears the root and the dialog attributes
+        setBackgroundInert(false);
+        if (entry.prevFocus && entry.prevFocus.focus) entry.prevFocus.focus();
+      } else {
+        showTopModal(); // put the modal beneath back in the DOM
+        focusInModal(topModal().box);
       }
     };
-    document.addEventListener('keydown', onKey, true);
-    const box = build(close);
-    // A form can't be a dialog itself (its role is form): the dialog is the layer around it.
+    if (modalStack.length === 0) {
+      document.addEventListener('keydown', onModalKey, true);
+      setBackgroundInert(true);
+    }
+    const box = build(entry.close);
+    // A form can't be a dialog itself (its role is form): the dialog is the layer around it, so the role/label move
+    // onto the root. Kept on the entry so they can be restored when this modal becomes the top again.
     if (box.tagName === 'FORM' && box.getAttribute('role') === 'dialog') {
-      root.setAttribute('role', 'dialog');
-      root.setAttribute('aria-modal', 'true');
-      if (box.hasAttribute('aria-label')) root.setAttribute('aria-label', box.getAttribute('aria-label'));
+      entry.rootRole = 'dialog';
+      entry.rootAriaLabel = box.hasAttribute('aria-label') ? box.getAttribute('aria-label') : null;
       for (const a of ['role', 'aria-modal']) box.removeAttribute(a);
     }
-    root.replaceChildren(box);
-    root.onclick = (ev) => { if (ev.target === root) close(null); };
-    (box.querySelector('input') || box.querySelector('button.primary, button.danger'))?.focus();
+    entry.box = box;
+    modalStack.push(entry);
+    showTopModal();
+    root.onclick = (ev) => { if (ev.target === root) topModal()?.close(null); };
+    focusInModal(box);
   });
+}
+// Tears down every open modal (cancel), used by the lock/sign-out wipe so no modal is left with the background
+// inert. Each close settles its promise once; the inert and focus trap are released when the last one goes.
+function closeAllModals() {
+  while (modalStack.length) topModal().close(null);
 }
 
 function promptModal(title, label, value = '', okText = 'OK', hint = '') {
@@ -2018,7 +2182,7 @@ async function deleteNote(id) {
     clearTimeout(S.saveTimer);
     S.dirty = false;
   }
-  const done = await run(() => S.vault.deleteNote(id).then(() => true), 'Note deleted');
+  const done = await run(() => S.vault.deleteNote(id).then(() => true), tr('Note deleted'));
   if (!done) return;
   if (id === S.current) showEmpty();
   else renderTree();
@@ -2041,9 +2205,28 @@ async function renameFolderPrompt(path) {
 }
 
 async function deleteFolder(path) {
-  const count = S.vault.notesUnder(path).length;
-  const ok = await confirmModal(tr('Delete folder'), count
-    ? trn(count, 'Delete “{name}” and its note? You can recover them from the repository history.', 'Delete “{name}” and its {n} notes? You can recover them from the repository history.', { name: baseName(path) })
+  // Count every kind of thing the delete removes, not only notes: a folder with drawings, images, PDFs or
+  // subfolders is not "empty", and the confirmation names each category so nothing is lost by surprise.
+  const under = `${path}/`;
+  const notes = S.vault.notesUnder(path).length;
+  const filesUnder = S.vault.files().filter((f) => f.path.startsWith(under));
+  const drawings = filesUnder.filter((f) => f.type === SKETCH_TYPE).length;
+  const images = filesUnder.filter((f) => typeof f.type === 'string' && f.type.startsWith('image/')).length;
+  const pdfs = filesUnder.filter((f) => f.type === 'application/pdf').length;
+  const subfolders = (S.vault.index.folders || []).filter((x) => x.startsWith(under)).length;
+  const parts = [
+    notes && trn(notes, '1 note', '{n} notes'),
+    drawings && trn(drawings, '1 drawing', '{n} drawings'),
+    images && trn(images, '1 image', '{n} images'),
+    pdfs && trn(pdfs, '1 PDF', '{n} PDFs'),
+    subfolders && trn(subfolders, '1 subfolder', '{n} subfolders'),
+  ].filter(Boolean);
+  const items = (() => {
+    try { return new Intl.ListFormat(LANG, { style: 'long', type: 'conjunction' }).format(parts); }
+    catch { return parts.join(', '); }
+  })();
+  const ok = await confirmModal(tr('Delete folder'), parts.length
+    ? trf('Delete “{name}” and everything in it ({items})? You can recover it from the repository history.', { name: baseName(path), items })
     : trf('Delete the empty folder “{name}”?', { name: baseName(path) }), tr('Delete'));
   if (!ok) return;
   const inside = S.current && S.vault.index.notes[S.current]?.path.startsWith(`${path}/`);
@@ -2051,7 +2234,7 @@ async function deleteFolder(path) {
     clearTimeout(S.saveTimer);
     S.dirty = false;
   }
-  const done = await run(() => S.vault.deleteFolder(path).then(() => true), 'Folder deleted');
+  const done = await run(() => S.vault.deleteFolder(path).then(() => true), tr('Folder deleted'));
   if (!done) return;
   if (inside) showEmpty();
   else renderTree();
@@ -2124,7 +2307,7 @@ function setMode(mode) {
       renderBoard(view, text);
       return finishMode(reading);
     }
-    view.innerHTML = trusted(render(text, { frontmatter: true }));
+    view.innerHTML = trusted(render(text, { frontmatter: true, labels: mdLabels }));
     applyCssClasses(view, text);
     enableOwnTasks(view, text);
     fillEmbeds(view);
@@ -3202,7 +3385,7 @@ function renderBoard(view, text) {
             li > 0 && ['chevronLeft', tr('Move left'), () => setBoard(K.moveLane(board, li, li - 1))],
             li < board.lanes.length - 1 && ['chevron', tr('Move right'), () => setBoard(K.moveLane(board, li, li + 1))],
             null,
-            ['trash', 'Delete column', async () => {
+            ['trash', tr('Delete column'), async () => {
               if (lane.cards.length && !(await confirmModal(tr('Delete column'), trn(lane.cards.length, 'Its card will be deleted too.', 'Its {n} cards will be deleted too.'), tr('Delete')))) return;
               setBoard(K.deleteLane(board, li));
             }, 'danger'],
@@ -3243,7 +3426,9 @@ async function graphView(focusId = null) {
   if (!S.vault) return;
   await saveNow();
   modal((close) => {
-    const canvas = h('canvas', { class: 'graph-canvas', 'aria-label': tr('Note graph') });
+    // The canvas is a pointer-only picture; the list beside it is the keyboard and screen-reader equivalent.
+    const canvas = h('canvas', { class: 'graph-canvas', 'aria-hidden': 'true' });
+    const list = h('nav', { class: 'graph-list', 'aria-label': tr('Notes in the graph') });
     const info = h('span', { class: 'graph-info' }, tr('Preparing…'));
     const localBox = h('input', { type: 'checkbox', id: 'graph-local', checked: !!focusId });
     const depthSel = h('select', { class: 'input graph-depth', 'aria-label': tr('Hops') }, ...[1, 2, 3].map((d) => h('option', { value: String(d) }, trn(d, '1 hop', '{n} hops'))));
@@ -3256,7 +3441,9 @@ async function graphView(focusId = null) {
         h('label', { class: 'check', for: 'graph-orphans' }, orphans, tr('Notes without links')),
         info,
         h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Close'))),
-      canvas);
+      h('div', { class: 'graph-body' }, canvas, list));
+    // The system's "reduce motion" setting: lay the graph out to rest once and draw it still, no animation loop.
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     let g = { nodes: [], links: [] };
     let full = null;
     let raf = 0;
@@ -3352,16 +3539,54 @@ async function graphView(focusId = null) {
       view.x = -((Math.max(...xs) + Math.min(...xs)) / 2) * view.k;
       view.y = -((Math.max(...ys) + Math.min(...ys)) / 2) * view.k;
     };
-    const loop = () => {
-      if (!alive) return;
+    // The animation runs only while there is energy to dissipate (or a node is being dragged); it stops itself once
+    // the layout settles, so there is no frame-rate redraw of a still graph. Interactions call kick() to resume it.
+    let running = false;
+    const tick = () => {
+      if (!alive) { running = false; return; }
       if (energy > 0.02 || dragNode >= 0) energy = graphStep(g, { fixed: dragNode });
       if (!touched && (!fitted || energy > 0.02)) {
         fit();
         fitted = energy <= 0.02;
       }
       draw();
-      raf = requestAnimationFrame(loop);
+      if (energy > 0.02 || dragNode >= 0) raf = requestAnimationFrame(tick);
+      else running = false;
     };
+    // Settle the layout without animating (for the reduced-motion path and the initial reduced draw).
+    const settleStatic = () => {
+      for (let n = 0; n < 600 && energy > 0.02; n++) energy = graphStep(g, { fixed: dragNode });
+      if (!touched) { fit(); fitted = true; }
+    };
+    const kick = () => {
+      if (!alive) return;
+      if (reduce) { settleStatic(); draw(); return; }
+      if (!running) { running = true; raf = requestAnimationFrame(tick); }
+    };
+    // Open the note a node stands for.
+    const openNode = (id) => { close(null); openNote(id); };
+    // The keyboard/screen-reader list: every node is a button (name + link count); the arrows rove within it.
+    const renderList = () => {
+      list.replaceChildren(...g.nodes.map((n, i) => h('button', {
+        class: 'graph-node', type: 'button', tabindex: String(i === 0 ? 0 : -1),
+        'aria-label': trf('{name}, {links}', { name: n.name, links: trn(n.deg, '1 link', '{n} links') }),
+        onclick: () => openNode(n.id),
+      }, h('span', { class: 'graph-node-name' }, n.name), h('span', { class: 'deg' }, String(n.deg)))));
+    };
+    list.addEventListener('keydown', (ev) => {
+      const btns = [...list.querySelectorAll('.graph-node')];
+      const i = btns.indexOf(document.activeElement);
+      let to = -1;
+      if (ev.key === 'ArrowDown') to = i < 0 ? 0 : Math.min(i + 1, btns.length - 1);
+      else if (ev.key === 'ArrowUp') to = Math.max(i - 1, 0);
+      else if (ev.key === 'Home') to = 0;
+      else if (ev.key === 'End') to = btns.length - 1;
+      if (to === -1 || !btns.length) return;
+      ev.preventDefault();
+      for (const b of btns) b.tabIndex = -1;
+      btns[to].tabIndex = 0;
+      btns[to].focus();
+    });
     const rebuild = () => {
       let next = full;
       if (S.current && localBox.checked) next = localGraph(full, S.current, Number(depthSel.value));
@@ -3376,6 +3601,8 @@ async function graphView(focusId = null) {
       touched = false;
       view = { x: 0, y: 0, k: g.nodes.length > 200 ? 0.5 : 1 };
       info.textContent = `${trn(g.nodes.length, '1 note', '{n} notes')} · ${trn(g.links.length, '1 link', '{n} links')}`;
+      renderList();
+      kick();
     };
     for (const el of [localBox, depthSel, orphans]) el.addEventListener('change', rebuild);
     canvas.addEventListener('pointerdown', (ev) => {
@@ -3384,6 +3611,7 @@ async function graphView(focusId = null) {
       moved = false;
       dragNode = nodeAt(ev.clientX, ev.clientY);
       pan = dragNode < 0 ? { x: ev.clientX - view.x, y: ev.clientY - view.y } : null;
+      if (dragNode >= 0) kick();
     });
     canvas.addEventListener('pointermove', (ev) => {
       if (dragNode >= 0) {
@@ -3391,13 +3619,17 @@ async function graphView(focusId = null) {
         Object.assign(g.nodes[dragNode], { x: p.x, y: p.y });
         moved = true;
         energy = Infinity;
+        if (reduce) draw(); else kick();
       } else if (pan) {
         view.x = ev.clientX - pan.x;
         view.y = ev.clientY - pan.y;
         moved = true;
+        draw();
       } else {
+        const was = hover;
         hover = nodeAt(ev.clientX, ev.clientY);
         canvas.style.cursor = hover >= 0 ? 'pointer' : 'grab';
+        if (hover !== was) draw(); // the loop may have stopped; redraw the highlight on demand
       }
     });
     canvas.addEventListener('pointerup', (ev) => {
@@ -3405,11 +3637,7 @@ async function graphView(focusId = null) {
       const wasDrag = moved;
       dragNode = -1;
       pan = null;
-      if (!wasDrag && hit >= 0) {
-        const id = g.nodes[hit].id;
-        close(null);
-        openNote(id);
-      }
+      if (!wasDrag && hit >= 0) openNode(g.nodes[hit].id);
     });
     canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
@@ -3421,8 +3649,9 @@ async function graphView(focusId = null) {
       view.x = cx - ((cx - view.x) * k) / view.k;
       view.y = cy - ((cy - view.y) * k) / view.k;
       view.k = k;
+      draw();
     }, { passive: false });
-    const ro = new ResizeObserver(() => size());
+    const ro = new ResizeObserver(() => { size(); draw(); });
     ro.observe(canvas);
     // Everything stops when the dialog closes (or on lock, which empties the dialogs).
     const stop = new MutationObserver(() => {
@@ -3439,9 +3668,8 @@ async function graphView(focusId = null) {
       syncIndex();
       if (!alive) return;
       full = buildGraph(indexedNotes());
-      rebuild();
       size();
-      loop();
+      rebuild();
     })();
     return box;
   });
@@ -3655,7 +3883,7 @@ function setupHoverPreview() {
       try { text = await S.vault.read(note.id); } catch { return; }
       if (!link.matches(':hover')) return;
       const body = h('div', { class: 'markdown' });
-      body.innerHTML = trusted(render(text.length > 4000 ? `${text.slice(0, 4000)}\n\n…` : text, { frontmatter: true }));
+      body.innerHTML = trusted(render(text.length > 4000 ? `${text.slice(0, 4000)}\n\n…` : text, { frontmatter: true, labels: mdLabels }));
       box.replaceChildren(h('div', { class: 'hover-title' }, baseName(note.path)), body);
       const r = link.getBoundingClientRect();
       box.hidden = false;
@@ -3857,6 +4085,7 @@ function showNewRecoveryCode(code, title = 'Your new recovery code') {
       h('h2', {}, title),
       h('p', {}, tr('Write it on paper and keep it somewhere safe. The previous one no longer works. It will not be shown again.')),
       h('div', { class: 'recovery-code' }, code),
+      recoveryActions(code),
       h('label', { class: 'check', for: 'saved2' }, check, tr('I have kept it somewhere safe')),
       h('div', { class: 'modal-actions' }, btn));
   });
@@ -3892,20 +4121,15 @@ async function rotateKeyModal() {
     tr('All your notes and attachments are encrypted again with a new key, in a single step, and a new recovery code is generated. Your passphrase stays the same (change it afterwards if you want). Your other devices will ask for the passphrase next time. Do not use Snowlog on another device meanwhile.'),
     [passField('rk0', tr('Current passphrase'))],
     tr('Re-encrypt everything'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       await saveNow();
-      const st = $('st-sync');
-      try {
-        const current = await currentVaultFile();
-        const res = await S.vault.rotate(current, pass, CONFIG.kdfIterations, (d, t) => {
-          S.lastActivity = Date.now();
-          st.textContent = trf('Re-encrypting {d}/{t}…', { d, t });
-        });
-        st.textContent = tr('Uploading…');
-        return res;
-      } finally {
-        st.textContent = '';
-      }
+      const current = await currentVaultFile();
+      const res = await S.vault.rotate(current, pass, CONFIG.kdfIterations, (d, t) => {
+        S.lastActivity = Date.now();
+        progress(trf('Re-encrypting {d}/{t}…', { d, t }));
+      });
+      progress(tr('Uploading…'));
+      return res;
     });
   if (!result) return;
   S.dek = S.vault.dek;
@@ -3922,15 +4146,10 @@ async function rotateSharedModal() {
     tr('All the notes and attachments are encrypted again with a new key, in a single step, and every member receives it. Passphrases and the recovery code stay the same. Do not use Snowlog on another device meanwhile.'),
     [passField('rk0', tr('Current passphrase'))],
     tr('Re-encrypt everything'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       await saveNow();
-      const st = $('st-sync');
-      try {
-        await currentVaultFile();
-        return await Share.rotateShared(S.vault, pass, { remembered: S.identity, onProgress: (d, t) => { S.lastActivity = Date.now(); st.textContent = trf('Re-encrypting {d}/{t}…', { d, t }); } });
-      } finally {
-        st.textContent = '';
-      }
+      await currentVaultFile();
+      return Share.rotateShared(S.vault, pass, { remembered: S.identity, onProgress: (d, t) => { S.lastActivity = Date.now(); progress(trf('Re-encrypting {d}/{t}…', { d, t })); } });
     });
   if (!res) return;
   await afterSharedRotate(res);
@@ -3940,19 +4159,24 @@ async function rotateSharedModal() {
 function keyChangeForm(title, text, fields, okText, onSubmit) {
   return modal((close) => {
     const err = errorLine();
+    // Re-encryption progress shown inside the modal (the global status bar is obscured behind it). onSubmit gets a
+    // setter as its second argument; a falsy value hides it.
+    const prog = h('p', { class: 'rotate-progress', role: 'status', 'aria-live': 'polite', hidden: true });
+    const setProgress = (msg) => { prog.textContent = msg || ''; prog.hidden = !msg; };
     const btn = h('button', { class: 'btn primary', type: 'submit' }, okText);
     const form = h('form', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-      h('h2', {}, title), h('p', {}, text), ...fields.map((f) => f[0]), err,
+      h('h2', {}, title), h('p', {}, text), ...fields.map((f) => f[0]), err, prog,
       h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close(null) }, tr('Cancel')), btn));
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const done = busy(btn, tr('Encrypting…'));
       try {
-        const result = await onSubmit(fields.map((f) => f[1].value));
+        const result = await onSubmit(fields.map((f) => f[1].value), setProgress);
         for (const f of fields) f[1].value = '';
         close(result);
       } catch (e) {
         done();
+        setProgress('');
         showError(err, e);
       }
     });
@@ -3989,24 +4213,19 @@ async function renewRecoveryModal() {
     tr('Everything is encrypted again with a new key so the previous recovery code cannot open anything written afterwards. You will need to write down the new code. Do not use Snowlog on another device meanwhile.'),
     [passField('sr0', tr('Current passphrase'))],
     tr('Generate code'),
-    async ([pass]) => {
+    async ([pass], progress) => {
       // What is being written is uploaded first: a rotation refuses to run with changes still pending.
       await saveNow();
-      const st = $('st-sync');
       const onProgress = (d, t) => {
         S.lastActivity = Date.now();
-        st.textContent = trf('Re-encrypting {d}/{t}…', { d, t });
+        progress(trf('Re-encrypting {d}/{t}…', { d, t }));
       };
-      try {
-        if (M.isShared(S.vaultFile)) {
-          await currentVaultFile();
-          return await Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations, onProgress });
-        }
-        const current = await currentVaultFile();
-        return await S.vault.rotate(current, pass, CONFIG.kdfIterations, onProgress);
-      } finally {
-        st.textContent = '';
+      if (M.isShared(S.vaultFile)) {
+        await currentVaultFile();
+        return Share.renewSharedRecovery(S.vault, pass, { remembered: S.identity, iterations: CONFIG.kdfIterations, onProgress });
       }
+      const current = await currentVaultFile();
+      return S.vault.rotate(current, pass, CONFIG.kdfIterations, onProgress);
     });
   if (!result) return;
   if (M.isShared(S.vaultFile)) await afterSharedRotate(result);
@@ -4164,7 +4383,7 @@ async function historyModal(id) {
         if (!texts.has(v.ref)) texts.set(v.ref, await vault.readVersion(id, v.ref));
         if (sel !== i) return;
         const text = texts.get(v.ref);
-        preview.innerHTML = trusted(render(text, { frontmatter: true }));
+        preview.innerHTML = trusted(render(text, { frontmatter: true, labels: mdLabels }));
         const d = lineDiff(current, text);
         info.textContent = i === 0 || text === current
           ? tr('This is the current version.')
@@ -4274,11 +4493,10 @@ async function openDrawing(id) {
   // A drawing already past the format's limits (a backup restored, another app) was cut on opening: it opens
   // read-only, so no save makes the cut permanent.
   const readOnly = !!loaded.lost;
-  if (loaded.lost === 'picture_type') notice(tr('This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.'), 'error');
-  else if (readOnly) notice(tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.'), 'error');
   D.editor = createSketch(box, {
     scene: loaded.scene,
     readOnly,
+    t: sketchT, // translate the editor's UI into the session language (bsketch i18n seam)
     onChange: () => scheduleDrawingSave(),
     // The library of pieces to reuse lives in the vault (encrypted in a GitHub vault, a plain file in a folder).
     library: { load: () => S.vault.readLibrary(), save: (text) => S.vault.saveLibrary(text) },
@@ -4286,6 +4504,16 @@ async function openDrawing(id) {
   });
   sketchTheme(D.editor.root);
   D.editor.focus();
+  // A persistent banner over the drawing pane (not a 3.5 s toast): the read-only state lasts as long as the drawing
+  // is open, so the editor never just looks inert with no reason given. Appended after the engine builds its UI.
+  if (readOnly) {
+    const reason = loaded.lost === 'picture_type'
+      ? tr('This drawing has a picture that is not a PNG, JPEG, GIF or WebP, or is damaged, so it opens read-only: saving it here would lose that picture.')
+      : tr('This drawing goes past what a drawing can hold (20,000 elements, 5,000 points per line, 10,000 characters per text, 500 pictures or 60 MB of pictures), so it opens read-only: saving it here would cut it.');
+    box.append(h('div', { class: 'drawing-banner', role: 'status' },
+      h('span', { class: 'drawing-banner-tag' }, tr('Read-only')),
+      h('span', { class: 'drawing-banner-why' }, reason)));
+  }
 }
 
 function scheduleDrawingSave() {
@@ -4305,26 +4533,30 @@ function saveDrawing() {
   if (D.queued === D.generation) return D.saving;
   const id = D.id;
   const vault = S.vault;
-  let queuedBytes;
-  try {
-    queuedBytes = drawingBytes(D.editor.getScene());
-  } catch (e) {
-    // Past the format's limits (the engine refuses to write it): a failed save. The change stays in the editor and
-    // dirty, and nothing is written.
-    drawingSaveFailed(e);
+  // Validate the scene for the limits WITHOUT serializing it (the serializer runs the same check and throws): this
+  // fails fast, and the scene is serialized only once, when the save's turn comes.
+  let scene = D.editor.getScene();
+  const over = drawingLimit(scene);
+  if (over) {
+    // Past the format's limits (the engine would refuse to write it): a failed save. The change stays in the editor
+    // and dirty, and nothing is written.
+    drawingSaveFailed(overLimitsError(over));
     return D.saving;
   }
   D.queued = D.generation;
-  let bytes = queuedBytes;
+  let bytes = null;
   let generation = D.generation;
   setStatus('saving');
   D.saving = D.saving
     .then(() => {
+      // The scene is read when the turn comes — a previous save in the chain may have folded in a merge (setScene
+      // does not bump the generation) — and serialized exactly once here.
       if (D.id === id && D.editor) {
         if (!D.dirty) return { skipped: true }; // the save before this one already took this state
-        bytes = drawingBytes(D.editor.getScene());
+        scene = D.editor.getScene();
         generation = D.generation;
       }
+      bytes = drawingBytes(scene);
       // A merge past the format's limits comes back as res.conflict.limit (the vault sets it on each attempt).
       return vault.saveFile(id, bytes, { merge: mergeDrawing });
     })
@@ -4365,19 +4597,21 @@ function saveDrawing() {
         }
       }
       const named = (c) => ({ name: baseName(c.path) });
+      // A kept conflict copy is a durable, clickable entry (persistent notice with a link), not a 3.5 s toast that
+      // vanishes before the person can reach the copy.
       if (apart && res?.conflict) {
         renderTree();
-        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other versions are in “{name}” and “{other}”.', { ...named(res.conflict), other: baseName(apart.path) }));
+        persistentNotice('', trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other versions are in “{name}” and “{other}”.', { ...named(res.conflict), other: baseName(apart.path) }), ' ', keptCopyLink(res.conflict.path));
       } else if (apart || res?.conflict?.limit) {
         renderTree();
-        notice(trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', named(apart || res.conflict)));
+        persistentNotice('', trf('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one is in “{name}”.', named(apart || res.conflict)), ' ', keptCopyLink((apart || res.conflict).path));
       } else if (res?.conflict) {
         renderTree();
-        notice(trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', named(res.conflict)));
+        persistentNotice('', trf('This drawing was also changed elsewhere in the same parts: they were combined and the other version is in “{name}”.', named(res.conflict)), ' ', keptCopyLink(res.conflict.path));
       } else if (res?.merged && !later) {
         notice(tr('The changes made to this drawing elsewhere were combined.'));
       }
-      if (later) notice(tr('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one will be kept as a copy when it is saved next.'));
+      if (later) persistentNotice('', tr('With the changes made elsewhere, this drawing would go past what a drawing can hold: it keeps your version, and the other one will be kept as a copy when it is saved next.'));
     })
     .catch((e) => {
       if (D.id === id) {
@@ -4876,7 +5110,7 @@ function renderTabs() {
     const on = id === S.current;
     const tab = h('div', { class: `tab${on ? ' active' : ''}` },
       h('button', {
-        class: 'tab-open', type: 'button', role: 'tab', 'aria-selected': String(on), title: S.vault.index.notes[id].path,
+        class: 'tab-open', type: 'button', role: 'tab', 'aria-selected': String(on), tabindex: String(on ? 0 : -1), title: S.vault.index.notes[id].path,
         onclick: (ev) => ((ev.ctrlKey || ev.metaKey) ? openInSide(id, { byId: true }) : openNote(id)),
         onauxclick: (ev) => { if (ev.button === 1) { ev.preventDefault(); closeTab(id); } },
       }, name),
@@ -4919,7 +5153,7 @@ async function renderSide() {
   }
   if (S.side !== id) return;
   const top = pane.scrollTop;
-  view.innerHTML = trusted(K.isBoard(text) ? render('') : render(text, { frontmatter: true }));
+  view.innerHTML = trusted(K.isBoard(text) ? render('') : render(text, { frontmatter: true, labels: mdLabels }));
   applyCssClasses(view, text);
   view.classList.add('side-reading');
   fillEmbeds(view);
@@ -4963,6 +5197,24 @@ function setupPanes() {
 function closeMobilePanels() {
   $('app').classList.remove('mobile-left', 'mobile-right');
   $('backdrop').hidden = true;
+  syncPanels();
+}
+
+// A closed sidebar (off-screen on mobile, collapsed on desktop) must leave the tab order and the a11y tree, and its
+// toggle must say whether it is open. `inert` removes it from both when supported; `aria-hidden` covers the a11y
+// tree everywhere.
+function syncPanels() {
+  const app = $('app');
+  const mobile = isMobile();
+  const leftOpen = mobile ? app.classList.contains('mobile-left') : !app.classList.contains('left-closed');
+  const rightOpen = mobile ? app.classList.contains('mobile-right') : !app.classList.contains('right-closed');
+  for (const [el, open] of [[$('left'), leftOpen], [$('right'), rightOpen]]) {
+    el.toggleAttribute('inert', !open);
+    if (open) el.removeAttribute('aria-hidden');
+    else el.setAttribute('aria-hidden', 'true');
+  }
+  for (const btn of document.querySelectorAll('[data-action="toggle-left"]')) btn.setAttribute('aria-expanded', String(leftOpen));
+  for (const btn of document.querySelectorAll('[data-action="toggle-right"]')) btn.setAttribute('aria-expanded', String(rightOpen));
 }
 
 function togglePanel(side) {
@@ -4973,12 +5225,16 @@ function togglePanel(side) {
     app.classList.remove('mobile-left', 'mobile-right');
     app.classList.toggle(cls, open);
     $('backdrop').hidden = !open;
+    syncPanels();
+    // On the phone, move focus into the drawer that just opened, and back to the toggle when it closes.
+    if (open) ($(side)).querySelector(FOCUSABLE)?.focus();
     return;
   }
   app.classList.toggle(`${side}-closed`);
   try {
     localStorage.setItem(`snowlog.${side}Closed`, app.classList.contains(`${side}-closed`) ? '1' : '');
   } catch { /* no storage */ }
+  syncPanels();
 }
 
 function noteMenu(x, y) {
@@ -4991,6 +5247,7 @@ function noteMenu(x, y) {
   if (S.current) items.push(['template', tr('Insert template…'), () => insertTemplate()], ['import', tr('Attach an image, PDF or drawing…'), () => $('attach-input').click()], ['sketch', tr('Insert a new drawing'), () => newDrawing({ insert: true })]);
   items.push(
     ['command', tr('Command palette (Ctrl+P)'), () => commandPalette()],
+    ['inbox', tr('Quick capture'), () => captureModal()],
     ['filePlus', tr('New note'), () => newNote()],
     ['template', tr('New note from template…'), () => newFromTemplate()],
     ['kanban', tr('New Kanban board'), () => newBoard()],
@@ -5010,7 +5267,7 @@ function noteMenu(x, y) {
   items.push(['settings', tr('Settings…'), () => settingsModal()]);
   if (S.local) items.push(['collapse', tr('Reload the folder'), () => reloadLocal()]);
   else items.push(['key', tr('Passphrase and recovery…'), () => securityModal()], ['users', tr('Shared vault…'), () => sharedModal()], ['key', tr('Change the GitHub token…'), () => changeToken()], ['history', tr('Changes by assistants…'), () => assistantChangesModal()]);
-  if (S.current) items.push(null, ['trash', 'Delete note', () => deleteNote(S.current), 'danger']);
+  if (S.current) items.push(null, ['trash', tr('Delete note'), () => deleteNote(S.current), 'danger']);
   items.push(null,
     ['lock', S.local ? tr('Close folder') : tr('Lock'), () => lock()],
     ['logout', S.local ? tr('Forget this folder') : tr('Sign out'), () => logout()]);
@@ -5054,6 +5311,9 @@ function setupUi() {
   if (localStorage.getItem('snowlog.leftClosed')) app.classList.add('left-closed');
   if (localStorage.getItem('snowlog.rightClosed')) app.classList.add('right-closed');
   $('backdrop').addEventListener('click', closeMobilePanels);
+  syncPanels();
+  // Crossing the mobile/desktop breakpoint changes which panels are open, so the inert state must follow.
+  matchMedia('(max-width: 760px)').addEventListener('change', syncPanels);
 
   const tabIcons = { files: 'files', search: 'search', tags: 'tag', bookmarks: 'bookmark' };
   setupHoverPreview();
@@ -5155,6 +5415,36 @@ function setupUi() {
     else openByTitle(link.dataset.target);
   });
   setupPanes();
+
+  // Tab bar: Left/Right move between tabs, Home/End to the ends (WAI-ARIA tablist); the roving tabstop follows.
+  $('tabs').addEventListener('keydown', (ev) => {
+    const opens = [...$('tabs').querySelectorAll('.tab-open')];
+    const i = opens.indexOf(ev.target);
+    if (i === -1) return;
+    let to = -1;
+    if (ev.key === 'ArrowRight') to = Math.min(i + 1, opens.length - 1);
+    else if (ev.key === 'ArrowLeft') to = Math.max(i - 1, 0);
+    else if (ev.key === 'Home') to = 0;
+    else if (ev.key === 'End') to = opens.length - 1;
+    if (to === -1) return;
+    ev.preventDefault();
+    for (const b of opens) b.tabIndex = -1;
+    opens[to].tabIndex = 0;
+    opens[to].focus();
+  });
+  // Context menu: arrows cycle the items, Home/End jump to the ends.
+  $('menu').addEventListener('keydown', (ev) => {
+    const items = [...$('menu').querySelectorAll('.menu-item')];
+    const i = items.indexOf(document.activeElement);
+    let to = -1;
+    if (ev.key === 'ArrowDown') to = i < 0 ? 0 : (i + 1) % items.length;
+    else if (ev.key === 'ArrowUp') to = i <= 0 ? items.length - 1 : i - 1;
+    else if (ev.key === 'Home') to = 0;
+    else if (ev.key === 'End') to = items.length - 1;
+    if (to === -1 || !items.length) return;
+    ev.preventDefault();
+    items[to].focus();
+  });
 
   document.addEventListener('pointerdown', (ev) => {
     if (!$('menu').hidden && !ev.target.closest('#menu')) closeMenu();

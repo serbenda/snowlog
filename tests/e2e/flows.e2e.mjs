@@ -944,3 +944,104 @@ test('a drawing that cannot be read shows an error and no editor; opening a note
   assert.deepEqual(realErrors(b).filter((e) => !/file_replaced|could not be opened/.test(e)), []);
   await b.close();
 });
+
+test('P29: opening a drawing in a non-English locale shows a translated editor (the engine i18n seam)', { skip, timeout: 240000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const a = await browser.newPage({ intercept: fake.fetch });
+  await newVault(a);
+  // Make a drawing in the default (English) session so the command palette matches.
+  await a.press('N', { ctrl: true });
+  await a.waitFor('document.activeElement?.id === "title"');
+  await a.eval('document.getElementById("title").value = ""');
+  await a.type('Plano\n');
+  await a.waitFor('document.activeElement?.id === "editor"');
+  await a.press('P', { ctrl: true });
+  await a.type('new drawing into');
+  await a.press('Enter');
+  await a.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")');
+  await a.waitFor('document.getElementById("st-sync").textContent === "Saved"');
+  await a.close();
+
+  // Another device signs in (the proven English path), then switches to Spanish and comes back in.
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await unlock(page);
+  await page.eval(`localStorage.setItem('snowlog.lang', 'es')`);
+  await page.goto(base); // reload so the app starts in Spanish; the token is already stored on this device
+  await page.waitFor('!!document.querySelector("#pp")');
+  assert.equal(await page.eval('document.documentElement.lang'), 'es');
+  await page.fill('#pp', PASS);
+  await page.eval('document.querySelector(".lock-card form").requestSubmit()');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 60000);
+  await page.click('.tree-row.is-folder:not(.open)'); // the drawings folder, closed on a fresh sign-in
+  await page.click('.tree-row.is-file');
+  await page.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")', 30000);
+  // The engine built its UI through Snowlog's translator (the `t` seam), so its labels are in Spanish, not English.
+  assert.equal(await page.eval('document.querySelector("#drawing .sk-toolbar").getAttribute("aria-label")'), 'Herramientas');
+  assert.equal(await page.eval('document.querySelector("#drawing .sk-canvas").getAttribute("aria-label")'), 'Lienzo de dibujo');
+  assert.ok(await page.eval('document.querySelector("#drawing .sk-toolbar .sk-btn").title.startsWith("Seleccionar")'), 'the select tool is translated');
+  // The stroke-width "Bold" is the drawing-context override (thick line), not the Markdown "Negrita".
+  assert.ok(await page.eval(`[...document.querySelectorAll("#drawing .sk-segbtn")].some((b) => b.textContent === 'Grueso')`), 'the stroke-width label uses the drawing-context translation');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
+test('P29 (part B): auto-lock while a modal is open does not leave the UI inert', { skip, timeout: 180000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  // Shorten the inactivity lock to its minimum (1 minute) so auto-lock fires during the test.
+  await page.click('.ribbon [data-action=settings]');
+  await page.waitFor('!!document.querySelector(".modal.settings")');
+  await page.eval('document.getElementById("st-lock").value = "1"');
+  await page.eval('document.querySelector(".modal.settings").requestSubmit()');
+  await page.waitFor('!document.querySelector(".modal.settings")');
+  // Open a modal (the command palette) and leave it open — this is the modal that auto-lock's wipe() must tear down.
+  await page.press('P', { ctrl: true });
+  await page.waitFor('!!document.querySelector(".modal.switcher")');
+  assert.ok(await page.eval('document.getElementById("app").hasAttribute("inert")'), 'the background is inert while the modal is open');
+  // No interaction now: the inactivity timer (checked every 15 s, threshold 60 s) locks the vault with the modal
+  // still open, so wipe() runs closeAllModals(). Wait for the lock screen.
+  await page.waitFor('!!document.querySelector("#pp")', 100000);
+  // The background inert and aria-hidden must be released (not stuck), and no modal left behind.
+  assert.equal(await page.eval('document.getElementById("app").hasAttribute("inert")'), false, 'inert released after the lock wipe');
+  assert.equal(await page.eval('document.getElementById("app").hasAttribute("aria-hidden")'), false);
+  assert.equal(await page.eval('document.getElementById("lock").hasAttribute("inert")'), false, 'the lock screen is usable');
+  assert.equal(await page.eval('document.getElementById("lock").hasAttribute("aria-hidden")'), false);
+  assert.equal(await page.eval('document.getElementById("modal-root").childElementCount'), 0, 'no modal left behind');
+  // The lock screen is actually operable: the passphrase field can be focused and the vault re-unlocked.
+  await page.fill('#pp', PASS);
+  await page.eval('document.querySelector(".lock-card form").requestSubmit()');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
+test('P29: a modal makes the background inert, and the note graph offers a keyboard list', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+
+  // A modal makes #app inert and hidden from assistive tech, and restores it on close.
+  await page.click('[data-action="settings"]');
+  await page.waitFor('!!document.querySelector(".modal.settings")');
+  assert.ok(await page.eval('document.getElementById("app").hasAttribute("inert")'), 'the app is inert while a modal is open');
+  assert.equal(await page.eval('document.getElementById("app").getAttribute("aria-hidden")'), 'true');
+  await page.press('Escape');
+  await page.waitFor('!document.querySelector(".modal.settings")');
+  assert.ok(!(await page.eval('document.getElementById("app").hasAttribute("inert")')), 'inert is released when the modal closes');
+  assert.ok(!(await page.eval('document.getElementById("app").hasAttribute("aria-hidden")')));
+
+  // The graph exposes a keyboard list of notes (buttons), and the canvas is hidden from assistive tech.
+  await page.press('G', { ctrl: true });
+  await page.waitFor('!!document.querySelector(".graph-list .graph-node")');
+  assert.equal(await page.eval('document.querySelector(".graph-canvas").getAttribute("aria-hidden")'), 'true');
+  assert.ok(await page.eval('document.querySelectorAll(".graph-list .graph-node").length >= 1'), 'at least one node button');
+  assert.equal(await page.eval('document.querySelector(".graph-list .graph-node").tabIndex'), 0, 'the first node is the tab stop');
+  await page.press('Escape');
+
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});

@@ -15,6 +15,11 @@
   --hover: rgba(255, 255, 255, 0.06);
   --active: rgba(142, 197, 232, 0.16);
   --danger: #f08c7a;
+  /* Danger as a filled button needs ≥4.5:1 with white text: the salmon (for error text/borders) fails, so a
+     darker red is used for the button background only. */
+  --danger-strong: #c0392b;
+  /* Form-control borders: ≥3:1 against the panel and the fill (WCAG 1.4.11); --border is only for separators. */
+  --field-border: #727680;
   --code-bg: #26282d;
   --mark-bg: rgba(240, 200, 90, 0.28);
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -23,6 +28,11 @@
   --left-w: 260px;
   --right-w: 240px;
   --line-w: 720px;
+  /* Shared safe-area insets (notch / home indicator), used across the chrome; 0 where the device has none. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   color-scheme: dark;
 }
 
@@ -41,6 +51,8 @@
     --hover: rgba(0, 0, 0, 0.05);
     --active: rgba(31, 111, 168, 0.12);
     --danger: #b42318;
+    --danger-strong: #b42318;
+    --field-border: #7c838a;
     --code-bg: #f1f3f5;
     --mark-bg: rgba(255, 210, 60, 0.45);
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
@@ -61,6 +73,8 @@
   --hover: rgba(0, 0, 0, 0.05);
   --active: rgba(31, 111, 168, 0.12);
   --danger: #b42318;
+  --danger-strong: #b42318;
+  --field-border: #7c838a;
   --code-bg: #f1f3f5;
   --mark-bg: rgba(255, 210, 60, 0.45);
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
@@ -202,7 +216,18 @@ button { cursor: pointer; }
 .graph-bar .check { margin: 0; }
 .graph-bar .graph-depth { width: auto; padding: 4px 8px; }
 .graph-info { flex: 1; font-size: 12px; color: var(--text-faint); }
-.graph-canvas { flex: 1; min-height: 0; width: 100%; border-radius: 8px; background: var(--bg-primary); border: 1px solid var(--border); touch-action: none; cursor: grab; }
+.graph-body { flex: 1; min-height: 0; display: flex; gap: 10px; }
+.graph-canvas { flex: 1; min-width: 0; min-height: 0; border-radius: 8px; background: var(--bg-primary); border: 1px solid var(--border); touch-action: none; cursor: grab; }
+/* The keyboard/screen-reader equivalent of the canvas: every note as a button, with its link count. */
+.graph-list { flex: 0 0 240px; min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px; }
+.graph-node { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; color: var(--text-normal); text-align: left; padding: 6px 8px; border-radius: 6px; font: inherit; font-size: 13px; }
+.graph-node:hover { background: var(--hover); }
+.graph-node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-node .deg { flex: none; color: var(--text-faint); font-size: 12px; }
+@media (max-width: 700px) {
+  .graph-body { flex-direction: column; }
+  .graph-list { flex-basis: auto; max-height: 34vh; }
+}
 
 /* ---------- Palette, bookmarks and preview ---------- */
 .command-item { flex-direction: row !important; justify-content: space-between; align-items: center; gap: 12px; }
@@ -279,7 +304,7 @@ button { cursor: pointer; }
 .search-input {
   margin: 10px 10px 6px;
   padding: 7px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   background: var(--bg-primary);
   color: var(--text-normal);
@@ -358,6 +383,15 @@ button { cursor: pointer; }
 .view-content:has(> .drawing:not([hidden])) { overflow: hidden; }
 .drawing { position: absolute; inset: 0; }
 .drawing-error { color: var(--danger); margin: 24px; }
+/* A persistent read-only banner over the drawing pane (does not block the pointer). */
+.drawing-banner {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; gap: 8px; align-items: baseline; max-width: min(540px, calc(100% - 24px));
+  padding: 6px 12px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--danger);
+  color: var(--text-normal); font-size: 13px; box-shadow: var(--shadow); pointer-events: none;
+}
+.drawing-banner-tag { flex: none; font-weight: 600; color: var(--danger); }
+.drawing-banner-why { min-width: 0; }
 /* The drawing editor with Snowlog's colors */
 .drawing .sk-editor {
   --sk-ui: var(--bg-elevated);
@@ -474,7 +508,7 @@ button { cursor: pointer; }
   bottom: 0;
   display: flex;
   gap: 14px;
-  padding: 4px 12px;
+  padding: 4px calc(12px + var(--safe-right)) calc(4px + var(--safe-bottom)) 12px;
   font-size: 12px;
   color: var(--text-muted);
   background: var(--bg-secondary);
@@ -483,6 +517,9 @@ button { cursor: pointer; }
   border-top-left-radius: 8px;
 }
 .status-bar .error { color: var(--danger); }
+/* While a drawing is open, hide the global status bar: it sits in the same bottom-right corner as the engine's
+   undo/redo controls. Drawing save state and errors still surface through notices and the read-only banner. */
+.workspace:has(.drawing:not([hidden])) .status-bar { display: none; }
 
 /* ---------- Reading (Markdown) ---------- */
 .markdown { font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
@@ -632,7 +669,8 @@ button { cursor: pointer; }
   text-align: left;
   font-size: 14px;
 }
-.menu-item:hover, .menu-item:focus { background: var(--hover); outline: none; }
+.menu-item:hover, .menu-item:focus { background: var(--hover); }
+.menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .menu-item.danger { color: var(--danger); }
 .menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
 
@@ -645,10 +683,19 @@ button { cursor: pointer; }
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 12vh 16px 16px;
+  /* Safe-area padding, and the backdrop itself scrolls if a dialog is taller than the viewport. */
+  padding:
+    max(12vh, var(--safe-top))
+    calc(16px + var(--safe-right))
+    calc(16px + var(--safe-bottom))
+    calc(16px + var(--safe-left));
+  overflow-y: auto;
 }
 .modal {
   width: min(520px, 100%);
+  /* Never taller than the viewport: the body scrolls inside and the actions stay reachable. */
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -657,14 +704,16 @@ button { cursor: pointer; }
 }
 .modal h2 { margin: 0 0 12px; font-size: 17px; }
 .modal p { margin: 0 0 12px; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/* The action row sticks to the bottom of the scrolling dialog so its buttons never clip off-screen. */
+.modal-actions { position: sticky; bottom: -18px; display: flex; justify-content: flex-end; gap: 8px; margin: 16px -18px -18px; padding: 14px 18px; background: var(--bg-elevated); }
+.rotate-progress { margin: 10px 0 0; font-size: 13px; color: var(--text-muted); }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .field label { font-size: 13px; color: var(--text-muted); }
 .input {
   width: 100%;
   padding: 9px 11px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 7px;
   background: var(--bg-primary);
   outline: none;
@@ -673,7 +722,7 @@ button { cursor: pointer; }
 .btn {
   padding: 8px 14px;
   border-radius: 7px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   background: var(--bg-primary);
   font-weight: 500;
   min-height: 38px;
@@ -681,7 +730,7 @@ button { cursor: pointer; }
 .btn:hover { background: var(--hover); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn.primary:hover { filter: brightness(1.08); }
-.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.danger { background: var(--danger-strong); border-color: var(--danger-strong); color: #fff; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 
 .switcher { padding: 0; overflow: hidden; }
@@ -692,7 +741,7 @@ button { cursor: pointer; }
 .switcher-item .sub { font-size: 12px; color: var(--text-muted); }
 .switcher-hint { padding: 8px 16px; font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border); }
 
-.notices { position: fixed; top: 12px; right: 12px; z-index: 60; display: flex; flex-direction: column; gap: 8px; }
+.notices { position: fixed; top: calc(12px + var(--safe-top)); right: calc(12px + var(--safe-right)); z-index: 60; display: flex; flex-direction: column; gap: 8px; }
 .notice {
   max-width: 340px;
   padding: 10px 14px;
@@ -703,6 +752,8 @@ button { cursor: pointer; }
   font-size: 14px;
 }
 .notice.error { border-color: var(--danger); }
+.notice-close { border: 0; background: none; color: var(--text-muted); cursor: pointer; padding: 0 2px; margin-left: 8px; font-size: 16px; line-height: 1; }
+.notice-close:hover { color: var(--text-normal); }
 
 /* ---------- Sign-in screens ---------- */
 .lock {
@@ -742,6 +793,8 @@ button { cursor: pointer; }
   user-select: all;
   overflow-wrap: anywhere;
 }
+.recovery-actions { display: flex; gap: 8px; margin: 0 0 12px; }
+.recovery-actions .btn { flex: 1; min-height: 34px; }
 .modal.settings { max-height: calc(88vh - 32px); overflow: auto; }
 .modal.settings h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin: 18px 0 8px; }
 .field-hint { font-size: 12px; color: var(--text-faint); }
@@ -749,12 +802,20 @@ select.input { appearance: auto; }
 .check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 12px 0; }
 .check input { margin-top: 3px; }
 
+/* ---------- Tablet (portrait): the 4-column desktop layout leaves too little workspace at ~768px, so the side
+   panes are narrowed by the available width (both stay toggleable). ---------- */
+@media (min-width: 761px) and (max-width: 1024px) {
+  :root { --left-w: 210px; --right-w: 200px; }
+}
+
 /* ---------- Mobile ---------- */
 .backdrop { display: none; }
 @media (max-width: 760px) {
   .app, .app.left-closed, .app.right-closed, .app.left-closed.right-closed { grid-template-columns: minmax(0, 1fr); }
   .ribbon { display: none; }
   .mobile-only { display: inline-flex; }
+  /* Clear the top notch for the header row. */
+  .workspace { padding-top: var(--safe-top); }
   .sidebar {
     position: fixed;
     top: 0;
@@ -763,7 +824,11 @@ select.input { appearance: auto; }
     width: min(320px, 86vw);
     visibility: visible !important;
     transition: transform 0.18s ease;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
   }
+  .sidebar-left { padding-left: var(--safe-left); }
+  .sidebar-right { padding-right: var(--safe-right); }
   .app.mobile-left .sidebar-left, .app.mobile-right .sidebar-right { box-shadow: var(--shadow); }
   .sidebar-left { left: 0; transform: translateX(-102%); }
   .sidebar-right { right: 0; transform: translateX(102%); }

@@ -1,4 +1,4 @@
-/* Copied from serbenda/bsketch (css/sketch.css, commit 00dba50). Do not edit here. */
+/* Copied from serbenda/bsketch (css/sketch.css, commit 23bee57). Do not edit here. */
 /* © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
    and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e */
 /* The sketch editor. Everything uses the sk- prefix so it can be embedded in other pages (Snowlog). */
@@ -17,6 +17,8 @@
   --sk-text: #1b1b1f;
   --sk-muted: #6b6e76;
   --sk-border: #e3e4e8;
+  /* A control border perceivable on its own (≥3:1 on the UI background); --sk-border stays for faint dividers. */
+  --sk-control-border: #8b8d94;
   --sk-accent: #3451b2;
   --sk-active: rgba(52, 81, 178, 0.12);
   --sk-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
@@ -37,6 +39,7 @@
     --sk-text: #ececf1;
     --sk-muted: #a1a1aa;
     --sk-border: #34343c;
+    --sk-control-border: #86868f;
     --sk-accent: #9db2ff;
     --sk-active: rgba(157, 178, 255, 0.18);
     --sk-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
@@ -48,6 +51,7 @@
   --sk-text: #ececf1;
   --sk-muted: #a1a1aa;
   --sk-border: #34343c;
+  --sk-control-border: #86868f;
   --sk-accent: #9db2ff;
   --sk-active: rgba(157, 178, 255, 0.18);
   --sk-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
@@ -114,6 +118,16 @@
 
 .sk-btn:hover {
   background: var(--sk-active);
+}
+
+/* Disabled (undo/redo at the ends of history): clearly not available, and no hover feedback. */
+.sk-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sk-btn:disabled:hover {
+  background: transparent;
 }
 
 .sk-btn[aria-pressed="true"] {
@@ -282,17 +296,47 @@
   cursor: grab;
 }
 
+/* The selected tool's name, shown only on a phone (above the scrolling bottom toolbar; the media query below
+   switches it on). */
+.sk-toolname {
+  position: absolute;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  display: none;
+  padding: 2px 10px;
+  background: var(--sk-ui);
+  border: 1px solid var(--sk-border);
+  border-radius: 999px;
+  box-shadow: var(--sk-shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 @media (max-width: 640px) {
   .sk-toolbar {
     top: auto;
     bottom: 60px;
     max-width: calc(100% - 12px);
-    gap: 0;
+    gap: 2px;
+    /* Comfortable 40 px targets don't all fit a phone's width, so the bar scrolls; the edge fade is the "more"
+       affordance, and the selected tool's name (.sk-toolname) shows which one is active. */
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
   }
 
-  /* 13 buttons in a phone's width (still above the 24 px a finger needs, WCAG 2.5.8). */
+  /* 40 px targets, a comfortable touch size (WCAG 2.5.8 asks 24 px; 28 px packed tight invited wrong taps). */
   .sk-toolbar .sk-btn {
-    width: 28px;
+    width: 40px;
+    height: 40px;
+    scroll-snap-align: center;
+  }
+
+  .sk-toolname {
+    display: block;
   }
 
   .sk-panel {
@@ -455,7 +499,7 @@
   width: 12rem;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--sk-border);
+  border: 1px solid var(--sk-control-border);
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -501,13 +545,19 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  opacity: 0.35;
-  transition: opacity 0.2s;
+  /* The bar is ~380 px wide (seven buttons, the slide count and the timer); at a 375 px viewport it was clipped
+     2.5 px each side. A max-width and horizontal scroll keep every control reachable. */
+  max-width: calc(100% - 12px);
+  overflow-x: auto;
+  /* The controls stay fully opaque (so their icons meet contrast at rest); only the panel behind them is subtle,
+     turning solid on hover/focus. Before, the whole bar sat at opacity 0.35 and its icons fell under 3:1. */
+  background: color-mix(in srgb, var(--sk-ui) 55%, transparent);
+  transition: background 0.2s;
 }
 
 .sk-present:hover,
 .sk-present:focus-within {
-  opacity: 1;
+  background: var(--sk-ui);
 }
 
 .sk-slidecount {
@@ -531,7 +581,7 @@
   box-sizing: border-box;
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--sk-border);
+  border: 1px solid var(--sk-control-border);
   border-radius: 6px;
   background: transparent;
   color: inherit;
@@ -576,4 +626,33 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   opacity: 0.8;
+}
+
+/* Safe-area insets (notch, home indicator) for the editor's edge-anchored UI. Scoped to .sk-safe-area, which only
+   a full-viewport host (the sketch site) adds: an embedded editor (Snowlog), which sits away from the screen edge,
+   keeps its plain offsets and is not over-padded. env(safe-area-inset-*) is 0 where there is no inset, so these are
+   harmless on ordinary screens. */
+.sk-safe-area .sk-bottom {
+  left: calc(10px + env(safe-area-inset-left));
+  right: calc(10px + env(safe-area-inset-right));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+.sk-safe-area .sk-present {
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  max-width: calc(100% - 12px - env(safe-area-inset-left) - env(safe-area-inset-right));
+}
+
+.sk-safe-area .sk-notesview {
+  bottom: calc(64px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 640px) {
+  .sk-safe-area .sk-toolbar {
+    bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+
+  .sk-safe-area .sk-toolname {
+    bottom: calc(108px + env(safe-area-inset-bottom));
+  }
 }

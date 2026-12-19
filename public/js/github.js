@@ -5,6 +5,12 @@
 
 const GITHUB_COM = { api: 'https://api.github.com', graphql: 'https://api.github.com/graphql' };
 
+// A request that never answers must not leave the UI "Connecting…"/busy for ever. Each call is aborted after a
+// bound (mirrors the service worker's AbortController); writes that can be large (commits, blobs) get a longer one.
+// On abort the caller gets a 'timeout' error it can retry.
+const REQUEST_TIMEOUT = 20000;
+const WRITE_TIMEOUT = 60000;
+
 export class GitHubError extends Error {
   constructor(status, message) {
     super(message);
@@ -31,32 +37,57 @@ export class GitHubRepo {
     return `${this.api}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
   }
 
-  async request(method, path, { body, accept = 'application/vnd.github+json', retry = true, graphql = false } = {}) {
+  async request(method, path, { body, accept = 'application/vnd.github+json', retry = true, graphql = false, timeout = REQUEST_TIMEOUT } = {}) {
     const token = await this.getToken();
-    const res = await fetch(graphql ? this.graphqlUrl : `${this.base}${path}`, {
-      method,
-      cache: 'no-store',
-      headers: {
-        Accept: accept,
-        Authorization: `Bearer ${token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (res.status === 401 && retry && this.onUnauthorized && (await this.onUnauthorized())) {
-      return this.request(method, path, { body, accept, retry: false, graphql });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    // A link that sends the headers then stalls the body would hang here forever, so the timeout has to cover the
+    // body too, not just the fetch: the timer is kept armed until the body is read, and an abort at any point —
+    // the fetch OR decoding the body — becomes the retryable 'timeout'/TimeoutError. Anything else (a real network
+    // error) stays a TypeError, which the app already treats as offline.
+    try {
+      const res = await fetch(graphql ? this.graphqlUrl : `${this.base}${path}`, {
+        method,
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          Accept: accept,
+          Authorization: `Bearer ${token}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.status === 401 && retry && this.onUnauthorized && (await this.onUnauthorized())) {
+        // The re-request runs with its own timeout; disarm ours so it can't abort the new attempt.
+        clearTimeout(timer);
+        return this.request(method, path, { body, accept, retry: false, graphql, timeout });
+      }
+      if (!res.ok) {
+        let msg = res.statusText;
+        try {
+          msg = (await res.json()).message || msg;
+        } catch (e) {
+          // A stalled error body aborted by our timer is a timeout, not a real 503/4xx: rethrow so the outer catch
+          // turns it into the retryable TimeoutError instead of a GitHubError. Any other decode error (no body,
+          // malformed JSON) just leaves the status message.
+          if (controller.signal.aborted) throw e;
+        }
+        throw new GitHubError(res.status, msg);
+      }
+      if (accept.includes('raw')) return await res.text();
+      if (res.status === 204) return null;
+      return await res.json();
+    } catch (e) {
+      // A GitHubError is a real HTTP status, not a timeout; pass it through. An abort (fetch or body decode) is the
+      // retryable timeout.
+      if (controller.signal.aborted && !(e instanceof GitHubError)) {
+        throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        msg = (await res.json()).message || msg;
-      } catch { /* no body */ }
-      throw new GitHubError(res.status, msg);
-    }
-    if (accept.includes('raw')) return res.text();
-    if (res.status === 204) return null;
-    return res.json();
   }
 
   // Checks that the token can see the repository. Returns the repository data.
@@ -107,14 +138,18 @@ export class GitHubRepo {
 
   // The GitHub login the token belongs to (null if GitHub doesn't say).
   async whoami() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
     try {
       const token = await this.getToken();
-      const res = await fetch(`${this.api}/user`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' } });
+      const res = await fetch(`${this.api}/user`, { cache: 'no-store', signal: controller.signal, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' } });
       if (!res.ok) return null;
       const login = (await res.json())?.login;
       return typeof login === 'string' && /^[A-Za-z0-9-]{1,39}$/.test(login) ? login : null;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -182,13 +217,14 @@ export class GitHubRepo {
       const worker = async () => {
         while (i < todo.length) {
           const c = todo[i++];
-          const res = await this.request('POST', '/git/blobs', { body: { content: c.content, encoding: 'utf-8' } });
+          const res = await this.request('POST', '/git/blobs', { body: { content: c.content, encoding: 'utf-8' }, timeout: WRITE_TIMEOUT });
           shas.set(c.path, res.sha);
         }
       };
       await Promise.all(Array.from({ length: 8 }, worker));
     }
     const tree = await this.request('POST', '/git/trees', {
+      timeout: WRITE_TIMEOUT,
       body: {
         base_tree: parent.tree.sha,
         tree: changes.map((c) => {
@@ -199,6 +235,7 @@ export class GitHubRepo {
       },
     });
     const commit = await this.request('POST', '/git/commits', {
+      timeout: WRITE_TIMEOUT,
       body: { message, tree: tree.sha, parents: [this.head] },
     });
     try {

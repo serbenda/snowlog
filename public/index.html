@@ -24,7 +24,7 @@
 
 <div id="app" class="app" hidden>
   <nav class="ribbon" aria-label="Actions">
-    <button class="ribbon-btn" data-action="toggle-left" aria-label="Show or hide files" title="Files"></button>
+    <button class="ribbon-btn" data-action="toggle-left" aria-label="Show or hide files" title="Files" aria-controls="left" aria-expanded="true"></button>
     <button class="ribbon-btn" data-action="switcher" aria-label="Open note (Ctrl+O)" title="Open note (Ctrl+O)"></button>
     <button class="ribbon-btn" data-action="palette" aria-label="Command palette (Ctrl+P)" title="Command palette (Ctrl+P)"></button>
     <button class="ribbon-btn" data-action="new-note" aria-label="New note (Ctrl+N)" title="New note (Ctrl+N)"></button>
@@ -73,12 +73,12 @@
   <main class="workspace">
     <h1 class="visually-hidden">Snowlog</h1>
     <header class="view-header">
-      <button class="icon-btn mobile-only" data-action="toggle-left" aria-label="Files"></button>
+      <button class="icon-btn mobile-only" data-action="toggle-left" aria-label="Files" aria-controls="left" aria-expanded="false"></button>
       <div class="breadcrumb" id="breadcrumb"></div>
       <span class="view-actions">
         <button class="icon-btn" id="mode-btn" data-action="toggle-mode" aria-label="Switch to reading (Ctrl+E)" title="Reading (Ctrl+E)"></button>
         <button class="icon-btn" data-action="note-menu" aria-label="More options" title="More options"></button>
-        <button class="icon-btn" data-action="toggle-right" aria-label="Show or hide the outline" title="Outline"></button>
+        <button class="icon-btn" data-action="toggle-right" aria-label="Show or hide the outline" title="Outline" aria-controls="right" aria-expanded="true"></button>
       </span>
     </header>
     <div class="tab-bar" id="tabs" role="tablist" aria-label="Open notes" hidden></div>
@@ -124,9 +124,9 @@
     </section>
     </div>
 
-    <footer class="status-bar" aria-live="polite">
+    <footer class="status-bar">
       <span id="st-place"></span>
-      <span id="st-sync"></span>
+      <span id="st-sync" aria-live="polite"></span>
       <span id="st-words"></span>
       <span id="st-chars"></span>
     </footer>

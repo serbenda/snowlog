@@ -4,7 +4,7 @@
 // It never stores anything from GitHub or the sign-in: offline notes come from the app's encrypted
 // cache (IndexedDB), not from here.
 
-const VERSION = 'snowlog-v29';
+const VERSION = 'snowlog-v31';
 const SHELL = [
   './',
   'index.html',
@@ -64,16 +64,37 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (ev) => {
-  ev.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // No skipWaiting: a new version waits until every page on the old one is gone, then takes over on the next
+  // navigation. This keeps a page on one generation for its whole life — the new worker never serves its (new)
+  // modules to a page that already loaded the old HTML (which would mix a new index.html with old JS/CSS).
+  ev.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)));
 });
 
 self.addEventListener('activate', (ev) => {
+  // Deletes older generations, then controls open-but-uncontrolled pages. With no skipWaiting this runs only once
+  // the old generation's pages have closed, so claim() can't switch a live page's generation.
   ev.waitUntil(caches.keys()
     .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
-// Network first (to always have the latest version); if there is none, the stored copy.
+// A fetch really abandoned after `ms` (an AbortController, not an ignored timeout promise), so a slow or captive
+// link doesn't hold a request open.
+function fetchWithTimeout(req, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(req, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+// The VERSION cache is one immutable generation of the shell: it is filled only by install's addAll(SHELL) and is
+// never written from fetch. Every request a worker serves — the page AND its modules — comes from that one
+// generation, so a page always runs HTML and modules of the same release; the fetch handler can't blend a newer
+// deploy's index.html with this generation's code. A new release ships a new VERSION whose install fills a new
+// cache and, with no skipWaiting, waits until the old pages close before activating and serving the next navigation.
+//   - navigations (the app's page) AND subresources: cache-first from this worker's generation (HTML and modules
+//     match, and the local-first app opens at once offline or on a flaky link);
+//   - anything not in the shell (or a navigation before install finished): the network, not written to the cache;
+//   - GitHub and sign-in (cross-origin) and the portable files never go through here.
 self.addEventListener('fetch', (ev) => {
   const req = ev.request;
   const url = new URL(req.url);
@@ -92,23 +113,16 @@ self.addEventListener('fetch', (ev) => {
   }
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (/\/snowlog-portable(-github)?\.html$/.test(url.pathname)) return;
+
+  // The app's own page is kept under one key ('index.html', with or without a query); any other page opened in the
+  // tab (the portable file) keeps its own, so it never replaces the app offline.
+  const scope = new URL(self.registration.scope).pathname;
+  const isApp = req.mode === 'navigate' && (url.pathname === scope || url.pathname === `${scope}index.html`);
+  const key = isApp ? 'index.html' : req;
   ev.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    try {
-      const res = await fetch(req, { signal: controller.signal });
-      // Only the app's own page is kept as the offline shell: another page on the same host never replaces it.
-      const scope = new URL(self.registration.scope).pathname;
-      const isApp = url.pathname === scope || url.pathname === `${scope}index.html`;
-      if (res.ok && res.type === 'basic' && (req.mode !== 'navigate' || isApp)) cache.put(req.mode === 'navigate' ? 'index.html' : req, res.clone());
-      return res;
-    } catch (e) {
-      const hit = await cache.match(req.mode === 'navigate' ? 'index.html' : req, { ignoreSearch: true });
-      if (hit) return hit;
-      throw e;
-    } finally {
-      clearTimeout(timer);
-    }
+    const hit = await cache.match(key, { ignoreSearch: true });
+    if (hit) return hit;
+    return fetchWithTimeout(req, 5000);
   })());
 });
