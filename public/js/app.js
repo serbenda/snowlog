@@ -17,7 +17,7 @@ import { rewriteLinks, linkChanges } from './links.js';
 import * as Ed from './editor.js';
 import { searchNotes, tagCounts, fold } from './search.js';
 import { makeBackup, openBackup, parseBackup } from './backup.js';
-import { openCache } from './cache.js';
+import { openCache, pruneCache } from './cache.js';
 import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch } from './sketch-scene.js';
@@ -480,8 +480,19 @@ async function chooseRepoAndContinue(fullName, err) {
 
 // ---------------------------------------------------------------------------
 // Local mode: a folder on the computer or the browser's storage (no network)
-// Encrypted cache of the configured repository's notes (ciphertext only, as on GitHub).
-const noteCache = () => openCache(`${CONFIG.notesRepo.owner}/${CONFIG.notesRepo.repo}`);
+// Encrypted cache of the configured repository's notes (ciphertext only, as on GitHub). One scope per repository.
+const cacheScope = () => `${CONFIG.notesRepo.owner}/${CONFIG.notesRepo.repo}`;
+const noteCache = () => openCache(cacheScope());
+
+// Records this repository as recently used and prunes old, inactive cache scopes, so switching between repositories
+// over time can't grow the offline mirror without bound. Best effort and fail-safe: it never throws, never blocks the
+// unlock it is fired from, and never evicts the active scope or any scope that still holds unsynced work (see
+// cache.js). Called on every online vault open (enterApp).
+async function maintainCache() {
+  const scope = cacheScope();
+  try { await openCache(scope).touch(); } catch { /* only a slower cache */ }
+  await pruneCache(scope);
+}
 
 const IDB_NAME = 'snowlog';
 function idb(mode, fn) {
@@ -1670,6 +1681,9 @@ async function enterApp() {
   $('lock').hidden = true;
   $('app').hidden = false;
   S.lastActivity = Date.now();
+  // Bound the offline cache across repository scopes (online vaults only; local folders don't use it). Fire-and-forget
+  // and fail-safe, so it never delays or blocks entering the app.
+  if (!S.local) maintainCache();
   S.notesIdx.clear();
   S.drawText.clear();
   S.indexReady = null;

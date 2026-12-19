@@ -1307,6 +1307,51 @@ test('P29 (part B): auto-lock while a modal is open does not leave the UI inert'
   await page.close();
 });
 
+test('P31: the real IndexedDB cache prunes old scopes but keeps the active one and a pending one', { skip, timeout: 60000 }, async () => {
+  const page = await browser.newPage();
+  await page.goto(base);
+  // Exercise the real cache.js against Chrome's IndexedDB: seed six repository scopes (one active, one with an offline
+  // outbox, four plain old ones), then prune to a bound of three and read back what survived.
+  const script = `(async () => {
+    const C = await import('./js/cache.js');
+    await new Promise((res) => { const r = indexedDB.deleteDatabase('snowlog-cache'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+    const seed = async (scope, lastUsed, outbox) => {
+      const c = C.openCache(scope);
+      await c.put('index', { content: scope });
+      await c.put('__scope__', { v: 1, lastUsed });
+      if (outbox) await c.put('outbox', { content: 'queued' });
+    };
+    await seed('me/active', 9000, false);
+    await seed('me/pending', 1, true);
+    await seed('me/o1', 500, false);
+    await seed('me/o2', 400, false);
+    await seed('me/o3', 300, false);
+    await seed('me/o4', 200, false);
+    const evicted = (await C.pruneCache('me/active', { keep: 3 })).sort();
+    const has = async (scope, k) => (await C.openCache(scope).get(k)) !== undefined;
+    return {
+      evicted,
+      active: await has('me/active', 'index'),
+      pending: await has('me/pending', 'index'),
+      pendingOutbox: await has('me/pending', 'outbox'),
+      o1: await has('me/o1', 'index'),
+      o2: await has('me/o2', 'index'),
+      o3: await has('me/o3', 'index'),
+      o4: await has('me/o4', 'index'),
+    };
+  })()`;
+  const r = await page.eval(script);
+  // keep=3: the active scope and the pending scope always survive (2); one slot is left, filled by the most-recently
+  // -used plain scope (o1); the three oldest plain scopes are evicted.
+  assert.deepEqual(r.evicted, ['me/o2', 'me/o3', 'me/o4']);
+  assert.ok(r.active, 'the active scope is never evicted');
+  assert.ok(r.pending && r.pendingOutbox, 'a scope with an offline outbox is never evicted');
+  assert.ok(r.o1, 'the most-recently-used old scope stays within the bound');
+  assert.ok(!r.o2 && !r.o3 && !r.o4, 'the oldest inactive scopes are pruned');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('P29: a modal makes the background inert, and the note graph offers a keyboard list', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

@@ -16,6 +16,37 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P31: bound the offline IndexedDB cache across repository scopes
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** `cache.js` now tracks each repository scope with a reserved meta record (`__scope__` → `{ v, lastUsed }`,
+  `CACHE_SCHEMA`) and a best-effort `openCache(scope).touch()`. A pure `scopesToEvict(scopes, { activeScope, keep,
+  now, maxAgeMs })` decides, LRU, which scopes to drop so at most `MAX_CACHE_SCOPES` (5) stay; a DB-level
+  `pruneCache(activeScope)` enumerates the shared store (`getAllKeys`), reads each scope's stamp and pending flag, and
+  deletes the evicted scopes — best-effort, swallowing any error and returning `[]`. The active scope and any scope
+  holding unsynced work (a record in `PENDING_KEYS` = `['outbox','outbox-unreadable','pending-drawing']`) are never
+  evicted, whatever their age. `vault.js` exports `PENDING_CACHE_KEYS` (the authoritative list) and a test asserts the
+  two stay in step. `app.js` fires a fail-safe `maintainCache()` (touch + prune) on every online vault open
+  (`enterApp`, `!S.local`).
+- **Why:** The 2026-12-07 audit found the cache keeps one ciphertext mirror per `owner/repo` scope in a single shared
+  IndexedDB store; rotation/logout clear only the active scope, so switching repositories over time left prior scopes
+  cached forever (unbounded growth). Pruning by LRU bounds it without ever discarding the active mirror or offline
+  work not yet uploaded.
+- **Rejected:** Clearing the old scope on every repo switch (throws away a useful offline mirror and, worse, any
+  unsynced work in it); importing vault.js into cache.js for the pending-key names (circular dependency — a
+  cross-checked exported constant instead); awaiting `maintainCache` in the unlock path (it must never block or delay
+  entering the app); a per-scope separate IndexedDB database (the shared store with scoped keys is the existing
+  design — kept).
+- **Files:** public/js/cache.js, public/js/vault.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs,
+  docs/phases/P31-bounded-offline-cache.md, docs/WORKLOG.md.
+- **Commits:** `feat(cache): bound the offline cache across repository scopes (LRU)`.
+- **Tested:** `npm test` 360/360 (9 new cache tests: policy — active never evicted, pending never evicted even past
+  the bound, LRU up to the bound, max-age; `touch` stamp; DB-level prune keeping active + pending and dropping the
+  oldest; a pre-P31 scope with no meta pruned first; best-effort swallow with no IndexedDB and with a failing
+  enumeration; and the cache↔vault pending-key sync check). `npm run test:e2e` 43/43 in Chrome (new: a real-IndexedDB
+  prune to a bound of 3 keeping the active scope and a scope with an outbox, dropping the three oldest). Semgrep
+  `p/default`, both portable builds (47 modules, 1339 KB), and the guard/records/githook self-tests: see the close.
+- **Pending:** Close the phase (Result, CHANGELOG, STATE, ROADMAP ✅); THREAT_MODEL reviewed (no control change).
+
 ## 2026-12-19 — P31: plan — bound the offline IndexedDB cache
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** Opened phase P31 (phase file, ROADMAP row under S3, STATE current-work + phase-in-progress). Plans to

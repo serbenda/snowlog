@@ -2,7 +2,56 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryCache, openCache } from '../public/js/cache.js';
+import { memoryCache, openCache, pruneCache, scopesToEvict, PENDING_KEYS, CACHE_SCHEMA } from '../public/js/cache.js';
+import { PENDING_CACHE_KEYS } from '../public/js/vault.js';
+
+// A tiny in-memory IndexedDB backing a Map of full keys, enough for openCache writes and pruneCache (getAllKeys / get
+// / delete over a key range). Installs itself on globalThis and returns a restore function.
+function fakeIdb(store, { failKeys = false } = {}) {
+  const realIdb = globalThis.indexedDB;
+  const realRange = globalThis.IDBKeyRange;
+  globalThis.IDBKeyRange = { bound: (lower, upper) => ({ lower, upper }) };
+  globalThis.indexedDB = {
+    open() {
+      const request = {};
+      const db = {
+        transaction() {
+          const tx = {};
+          const os = {
+            getAllKeys() {
+              const r = {};
+              if (failKeys) { queueMicrotask(() => r.onerror && r.onerror()); return r; }
+              r.result = [...store.keys()];
+              queueMicrotask(() => r.onsuccess && r.onsuccess());
+              return r;
+            },
+            get(k) {
+              const r = { result: store.get(k) };
+              queueMicrotask(() => r.onsuccess && r.onsuccess());
+              return r;
+            },
+            put(v, k) { store.set(k, v); },
+            delete(arg) {
+              if (arg && typeof arg === 'object' && 'lower' in arg) {
+                for (const k of [...store.keys()]) if (k >= arg.lower && k <= arg.upper) store.delete(k);
+              } else store.delete(arg);
+            },
+          };
+          tx.objectStore = () => os;
+          queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
+          return tx;
+        },
+      };
+      request.result = db;
+      queueMicrotask(() => request.onsuccess && request.onsuccess());
+      return request;
+    },
+  };
+  return () => {
+    if (realIdb === undefined) delete globalThis.indexedDB; else globalThis.indexedDB = realIdb;
+    if (realRange === undefined) delete globalThis.IDBKeyRange; else globalThis.IDBKeyRange = realRange;
+  };
+}
 
 test('the in-memory cache supports an atomic multi-put', async () => {
   const cache = memoryCache();
@@ -58,6 +107,136 @@ test('IndexedDB writes reject and multi-put resolves only when the transaction c
     assert.equal(await failing.put('x', 1), undefined);
   } finally {
     globalThis.indexedDB = real;
+  }
+});
+
+test('the cache and the vault agree on which records mean a scope has unsynced work', () => {
+  assert.deepEqual(PENDING_KEYS, PENDING_CACHE_KEYS);
+});
+
+test('scopesToEvict never evicts the active scope, even when it is the oldest', () => {
+  const scopes = [
+    { scope: 'me/active', lastUsed: 0, hasPending: false },
+    { scope: 'me/b', lastUsed: 10, hasPending: false },
+    { scope: 'me/c', lastUsed: 20, hasPending: false },
+  ];
+  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 1 });
+  assert.ok(!evicted.includes('me/active'));
+  assert.deepEqual(evicted.sort(), ['me/b', 'me/c']);
+});
+
+test('scopesToEvict never evicts a scope with pending work, however old, and even past the bound', () => {
+  const scopes = [
+    { scope: 'me/active', lastUsed: 100, hasPending: false },
+    { scope: 'me/p1', lastUsed: 1, hasPending: true },
+    { scope: 'me/p2', lastUsed: 2, hasPending: true },
+    { scope: 'me/p3', lastUsed: 3, hasPending: true },
+    { scope: 'me/old1', lastUsed: 40, hasPending: false },
+    { scope: 'me/old2', lastUsed: 50, hasPending: false },
+  ];
+  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 1 });
+  // Active + the three pending scopes survive even though that is already four, past keep=1; only the plain old
+  // inactive scopes are dropped.
+  for (const s of ['me/active', 'me/p1', 'me/p2', 'me/p3']) assert.ok(!evicted.includes(s), `${s} must survive`);
+  assert.deepEqual(evicted.sort(), ['me/old1', 'me/old2']);
+});
+
+test('scopesToEvict keeps the active scope plus the most-recently-used others up to the bound', () => {
+  const scopes = [{ scope: 'me/active', lastUsed: 1000, hasPending: false }];
+  for (let i = 1; i <= 6; i += 1) scopes.push({ scope: `me/s${i}`, lastUsed: i * 10, hasPending: false });
+  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 5 });
+  // keep=5 → active + the 4 most-recently-used (s6,s5,s4,s3) survive; the 2 oldest (s1,s2) are evicted.
+  assert.deepEqual(evicted.sort(), ['me/s1', 'me/s2']);
+});
+
+test('scopesToEvict can also drop inactive, non-pending scopes older than a max age', () => {
+  const now = 1_000_000;
+  const scopes = [
+    { scope: 'me/active', lastUsed: now, hasPending: false },
+    { scope: 'me/recent', lastUsed: now - 1000, hasPending: false },
+    { scope: 'me/stale', lastUsed: now - 999_999, hasPending: false },
+    { scope: 'me/pending-stale', lastUsed: 0, hasPending: true },
+  ];
+  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 99, now, maxAgeMs: 100_000 });
+  assert.deepEqual(evicted, ['me/stale']); // active, the recent one and the pending one all stay
+});
+
+test('touch() stamps the active scope with the schema version and a timestamp', async () => {
+  const store = new Map();
+  const restore = fakeIdb(store);
+  try {
+    const before = Date.now();
+    await openCache('me/repo').touch();
+    const meta = store.get('me/repo|__scope__');
+    assert.equal(meta.v, CACHE_SCHEMA);
+    assert.ok(meta.lastUsed >= before);
+  } finally {
+    restore();
+  }
+});
+
+test('pruneCache evicts old, inactive scopes but never the active one or a scope with unsynced work', async () => {
+  const store = new Map([
+    ['me/a|index', { content: 'x' }],
+    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
+    ['me/p|outbox', { content: 'queued' }],
+    ['me/p|__scope__', { v: 1, lastUsed: 1 }],
+    ['me/o1|index', { content: 1 }],
+    ['me/o1|__scope__', { v: 1, lastUsed: 400 }],
+    ['me/o2|index', { content: 2 }],
+    ['me/o2|__scope__', { v: 1, lastUsed: 300 }],
+    ['me/o3|index', { content: 3 }],
+    ['me/o3|__scope__', { v: 1, lastUsed: 200 }],
+  ]);
+  const restore = fakeIdb(store);
+  try {
+    const evicted = await pruneCache('me/a', { keep: 2 });
+    assert.deepEqual(evicted, ['me/o1', 'me/o2', 'me/o3']);
+    // The active scope and the scope with an outbox keep every record.
+    assert.ok(store.has('me/a|index') && store.has('me/a|__scope__'));
+    assert.ok(store.has('me/p|outbox') && store.has('me/p|__scope__'));
+    // The old inactive scopes are gone entirely.
+    for (const k of [...store.keys()]) assert.ok(!k.startsWith('me/o1|') && !k.startsWith('me/o2|') && !k.startsWith('me/o3|'), k);
+  } finally {
+    restore();
+  }
+});
+
+test('pruneCache keeps a scope whose last-used stamp is missing from being treated as newer than stamped ones', async () => {
+  // A scope written before P31 (no __scope__ meta) reads as oldest and is pruned first.
+  const store = new Map([
+    ['me/active|__scope__', { v: 1, lastUsed: 100 }],
+    ['me/legacy|index', { content: 'old version, no meta' }],
+    ['me/kept|index', { content: 'y' }],
+    ['me/kept|__scope__', { v: 1, lastUsed: 50 }],
+  ]);
+  const restore = fakeIdb(store);
+  try {
+    const evicted = await pruneCache('me/active', { keep: 2 });
+    assert.deepEqual(evicted, ['me/legacy']); // legacy (lastUsed 0) dropped; kept (50) kept within the bound
+    assert.ok(store.has('me/kept|index'));
+  } finally {
+    restore();
+  }
+});
+
+test('pruneCache is best-effort: a cleanup error is swallowed and returns [] without throwing', async () => {
+  // No IndexedDB at all.
+  const real = globalThis.indexedDB;
+  delete globalThis.indexedDB;
+  try {
+    assert.deepEqual(await pruneCache('me/a'), []);
+  } finally {
+    if (real !== undefined) globalThis.indexedDB = real;
+  }
+  // IndexedDB present, but enumerating the keys fails.
+  const store = new Map([['me/a|index', { content: 'x' }]]);
+  const restore = fakeIdb(store, { failKeys: true });
+  try {
+    assert.deepEqual(await pruneCache('me/a'), []);
+    assert.ok(store.has('me/a|index')); // nothing deleted
+  } finally {
+    restore();
   }
 });
 
