@@ -827,4 +827,8 @@ export const ZH = {
   "text": "文本",
   "{i} of {n}": "{i}/{n}",
   "{n} found": "找到 {n} 个",
+  "Insert": "插入",
+  "Item": "项目",
+  "Selected:": "已选择：",
+  "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "工具：V 选择，R 矩形，D 菱形，O 椭圆，A 箭头，L 直线，P 铅笔，T 文本，F 框架，E 橡皮擦；I 插入图片；G 显示网格。Ctrl+方向键添加下一个形状，并用箭头连接。Enter 在中心创建所选形状，或在选中的形状内书写。Tab 和 Shift+Tab 依次切换元素；方向键移动元素；Alt+方向键调整大小；[ 和 ] 旋转；Delete 删除；Esc 清除选择。",
 };

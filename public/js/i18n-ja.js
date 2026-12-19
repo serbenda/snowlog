@@ -827,4 +827,8 @@ export const JA = {
   "text": "テキスト",
   "{i} of {n}": "{i} / {n}",
   "{n} found": "{n} 件見つかりました",
+  "Insert": "挿入",
+  "Item": "項目",
+  "Selected:": "選択中：",
+  "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "ツール：V 選択、R 四角形、D ひし形、O 楕円、A 矢印、L 線、P 鉛筆、T テキスト、F フレーム、E 消しゴム。I で画像を挿入、G でグリッドを表示します。Ctrl+矢印キーで、矢印でつないだ次の図形を追加します。Enter で選択中のツールの図形を中央に作成するか、選択した図形の中に入力します。Tab と Shift+Tab で要素を順に選択し、矢印キーで移動、Alt+矢印キーでサイズ変更、[ と ] で回転、Delete で削除、Esc で選択を解除します。",
 };

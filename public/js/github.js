@@ -41,9 +41,12 @@ export class GitHubRepo {
     const token = await this.getToken();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
-    let res;
+    // A link that sends the headers then stalls the body would hang here forever, so the timeout has to cover the
+    // body too, not just the fetch: the timer is kept armed until the body is read, and an abort at any point —
+    // the fetch OR decoding the body — becomes the retryable 'timeout'/TimeoutError. Anything else (a real network
+    // error) stays a TypeError, which the app already treats as offline.
     try {
-      res = await fetch(graphql ? this.graphqlUrl : `${this.base}${path}`, {
+      const res = await fetch(graphql ? this.graphqlUrl : `${this.base}${path}`, {
         method,
         cache: 'no-store',
         signal: controller.signal,
@@ -55,27 +58,31 @@ export class GitHubRepo {
         },
         body: body ? JSON.stringify(body) : undefined,
       });
+      if (res.status === 401 && retry && this.onUnauthorized && (await this.onUnauthorized())) {
+        // The re-request runs with its own timeout; disarm ours so it can't abort the new attempt.
+        clearTimeout(timer);
+        return this.request(method, path, { body, accept, retry: false, graphql, timeout });
+      }
+      if (!res.ok) {
+        let msg = res.statusText;
+        try {
+          msg = (await res.json()).message || msg;
+        } catch { /* no body (or a stalled one, aborted by the timer) */ }
+        throw new GitHubError(res.status, msg);
+      }
+      if (accept.includes('raw')) return await res.text();
+      if (res.status === 204) return null;
+      return await res.json();
     } catch (e) {
-      // An abort from our own timeout is a 'timeout' the caller can retry; anything else (a real network error)
-      // stays a TypeError, which the app already treats as offline.
-      if (controller.signal.aborted) throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+      // A GitHubError is a real HTTP status, not a timeout; pass it through. An abort (fetch or body decode) is the
+      // retryable timeout.
+      if (controller.signal.aborted && !(e instanceof GitHubError)) {
+        throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+      }
       throw e;
     } finally {
       clearTimeout(timer);
     }
-    if (res.status === 401 && retry && this.onUnauthorized && (await this.onUnauthorized())) {
-      return this.request(method, path, { body, accept, retry: false, graphql, timeout });
-    }
-    if (!res.ok) {
-      let msg = res.statusText;
-      try {
-        msg = (await res.json()).message || msg;
-      } catch { /* no body */ }
-      throw new GitHubError(res.status, msg);
-    }
-    if (accept.includes('raw')) return res.text();
-    if (res.status === 204) return null;
-    return res.json();
   }
 
   // Checks that the token can see the repository. Returns the repository data.

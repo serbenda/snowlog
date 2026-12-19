@@ -827,4 +827,8 @@ export const DE = {
   "text": "Text",
   "{i} of {n}": "{i} von {n}",
   "{n} found": "{n} gefunden",
+  "Insert": "Einfügen",
+  "Item": "Element",
+  "Selected:": "Ausgewählt:",
+  "Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.": "Werkzeuge: V Auswählen, R Rechteck, D Raute, O Ellipse, A Pfeil, L Linie, P Stift, T Text, F Rahmen, E Radierer; I fügt ein Bild ein; G zeigt das Raster. Strg+Pfeiltasten fügt die nächste Form hinzu, mit einem Pfeil verbunden. Eingabe erstellt die gewählte Form in der Mitte oder schreibt in die ausgewählte. Tab und Umschalt+Tab gehen die Elemente durch; Pfeiltasten verschieben sie; Alt+Pfeiltasten ändern ihre Größe; [ und ] drehen sie; Entf löscht sie; Esc hebt die Auswahl auf.",
 };

@@ -988,6 +988,37 @@ test('P29: opening a drawing in a non-English locale shows a translated editor (
   await page.close();
 });
 
+test('P29 (part B): auto-lock while a modal is open does not leave the UI inert', { skip, timeout: 180000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  // Shorten the inactivity lock to its minimum (1 minute) so auto-lock fires during the test.
+  await page.click('.ribbon [data-action=settings]');
+  await page.waitFor('!!document.querySelector(".modal.settings")');
+  await page.eval('document.getElementById("st-lock").value = "1"');
+  await page.eval('document.querySelector(".modal.settings").requestSubmit()');
+  await page.waitFor('!document.querySelector(".modal.settings")');
+  // Open a modal (the command palette) and leave it open — this is the modal that auto-lock's wipe() must tear down.
+  await page.press('P', { ctrl: true });
+  await page.waitFor('!!document.querySelector(".modal.switcher")');
+  assert.ok(await page.eval('document.getElementById("app").hasAttribute("inert")'), 'the background is inert while the modal is open');
+  // No interaction now: the inactivity timer (checked every 15 s, threshold 60 s) locks the vault with the modal
+  // still open, so wipe() runs closeAllModals(). Wait for the lock screen.
+  await page.waitFor('!!document.querySelector("#pp")', 100000);
+  // The background inert and aria-hidden must be released (not stuck), and no modal left behind.
+  assert.equal(await page.eval('document.getElementById("app").hasAttribute("inert")'), false, 'inert released after the lock wipe');
+  assert.equal(await page.eval('document.getElementById("app").hasAttribute("aria-hidden")'), false);
+  assert.equal(await page.eval('document.getElementById("lock").hasAttribute("inert")'), false, 'the lock screen is usable');
+  assert.equal(await page.eval('document.getElementById("lock").hasAttribute("aria-hidden")'), false);
+  assert.equal(await page.eval('document.getElementById("modal-root").childElementCount'), 0, 'no modal left behind');
+  // The lock screen is actually operable: the passphrase field can be focused and the vault re-unlocked.
+  await page.fill('#pp', PASS);
+  await page.eval('document.querySelector(".lock-card form").requestSubmit()');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('P29: a modal makes the background inert, and the note graph offers a keyboard list', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

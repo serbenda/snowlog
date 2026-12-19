@@ -117,20 +117,39 @@ test('signing out wipes the key even if the local cache cannot be cleared', () =
 // P29 release-readiness (part A): accessibility, usability, responsive, performance in Snowlog's own code.
 
 test('P29: a modal traps Tab, makes the background inert, and releases both when the last one closes', () => {
-  const m = app.slice(app.indexOf('let modalDepth = 0;'), app.indexOf('function promptModal('));
+  const m = app.slice(app.indexOf('const modalStack = [];'), app.indexOf('function promptModal('));
   // Inert + aria-hidden on #app and #lock while a modal is open.
   assert.match(m, /setAttribute\('inert', ''\); el\.setAttribute\('aria-hidden', 'true'\)/);
   assert.match(m, /for \(const el of \[\$\('app'\), \$\('lock'\)\]\)/);
-  // Released only when the last modal closes.
-  assert.match(m, /modalDepth = Math\.max\(0, modalDepth - 1\);\s*[^]*?if \(modalDepth === 0\) setBackgroundInert\(false\);/);
-  assert.match(m, /modalDepth \+= 1;\s*setBackgroundInert\(true\);/);
+  // The background is made inert when the first modal opens, and released only when the stack empties (length 0).
+  assert.match(m, /if \(modalStack\.length === 0\) \{/);
+  assert.match(m, /document\.addEventListener\('keydown', onModalKey, true\);/);
+  assert.match(m, /setBackgroundInert\(true\);/);
+  assert.match(m, /document\.removeEventListener\('keydown', onModalKey, true\);/);
+  assert.match(m, /setBackgroundInert\(false\);/);
   // Tab cycles at the edges, and focus is pulled back in if it ever leaves.
   assert.match(m, /if \(ev\.key !== 'Tab'\) return;/);
   assert.match(m, /if \(ev\.shiftKey && active === first\) \{ ev\.preventDefault\(\); last\.focus\(\); \}/);
   assert.match(m, /else if \(!ev\.shiftKey && active === last\) \{ ev\.preventDefault\(\); first\.focus\(\); \}/);
   // Escape and focus restore stay.
-  assert.match(m, /if \(ev\.key === 'Escape'\) \{\s*ev\.stopPropagation\(\);\s*close\(null\);/);
-  assert.match(m, /if \(prevFocus && prevFocus\.focus\) prevFocus\.focus\(\);/);
+  assert.match(m, /if \(ev\.key === 'Escape'\) \{ ev\.stopPropagation\(\); topModal\(\)\.close\(null\);/);
+  assert.match(m, /if \(entry\.prevFocus && entry\.prevFocus\.focus\) entry\.prevFocus\.focus\(\);/);
+});
+
+// P29 (part B, Codex finding 1): modals share one #modal-root, so they must form a stack and never orphan the one
+// beneath. close() settles each modal exactly once and only releases the background inert at depth 0; the lock/
+// sign-out wipe tears every open modal down through closeAllModals, so no path can leave the UI permanently inert.
+test('P29: modals are a stack and the lock/sign-out wipe closes all of them (no stuck inert)', () => {
+  const m = app.slice(app.indexOf('const modalStack = [];'), app.indexOf('function promptModal('));
+  // close() settles once (guard against a double close), pops its entry, and restores the modal beneath.
+  assert.match(m, /if \(entry\.settled\) return;/);
+  assert.match(m, /entry\.settled = true;/);
+  assert.match(m, /if \(idx !== -1\) modalStack\.splice\(idx, 1\);/);
+  assert.match(m, /showTopModal\(\);/); // puts the modal beneath back in the DOM (or clears the root at depth 0)
+  // closeAllModals tears every open modal down (used by wipe), and wipe() calls it.
+  assert.match(m, /while \(modalStack\.length\) topModal\(\)\.close\(null\);/);
+  const wipe = app.slice(app.indexOf('function wipe()'), app.indexOf('const LOCK_SAVE_WAIT'));
+  assert.match(wipe, /closeAllModals\(\);/);
 });
 
 test('P29: a closed sidebar is made inert (leaves the tab order and the a11y tree) and its toggle says so', () => {
@@ -227,8 +246,17 @@ test('P29: a stalled connect offers Retry and keeps the credentials, and github.
   assert.ok(after.indexOf("tr('Retry')") < after.indexOf('S.cred = null;'));
   const gh = readFileSync(new URL('../public/js/github.js', import.meta.url), 'utf8');
   assert.match(gh, /const timer = setTimeout\(\(\) => controller\.abort\(\), timeout\);/);
-  assert.match(gh, /if \(controller\.signal\.aborted\) throw Object\.assign\(new Error\('timeout'\), \{ name: 'TimeoutError' \}\);/);
+  // Codex finding 2: the timer covers the body too — the body is awaited inside the timer's try, and the timer is
+  // cleared only in finally (after the body read), never right after fetch() resolves the headers.
+  assert.match(gh, /if \(accept\.includes\('raw'\)\) return await res\.text\(\);/);
+  assert.match(gh, /return await res\.json\(\);/);
+  // An abort during the fetch OR the body decode maps to the retryable TimeoutError; a real HTTP status does not.
+  assert.match(gh, /if \(controller\.signal\.aborted && !\(e instanceof GitHubError\)\) \{\s*throw Object\.assign\(new Error\('timeout'\), \{ name: 'TimeoutError' \}\);/);
   assert.match(gh, /\} finally \{\s*clearTimeout\(timer\);/);
+  // Within request(), the only clearTimeout calls are the finally and the one before the 401 re-request (which has
+  // its own timer) — never one right after fetch() that would leave the body read unbounded.
+  const reqMethod = gh.slice(gh.indexOf('async request('), gh.indexOf('async check()'));
+  assert.ok((reqMethod.match(/clearTimeout\(timer\)/g) || []).length === 2, 'request() clears the timer only in finally and before the 401 re-request');
   assert.match(app, /timeout: 'GitHub did not answer in time\./);
 });
 

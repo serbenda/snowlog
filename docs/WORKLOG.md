@@ -16,6 +16,35 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P29 part B: cross-review (Codex) fixes
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** fixed the four findings of the adversarial review pass, each with a regression test. (1) Modals now
+  form a real stack over the single `#modal-root`: a modal opened over another is kept and restored instead of
+  orphaned, `close()` settles once and releases the background `inert`/`aria-hidden` only at depth 0, and the
+  lock/sign-out `wipe()` calls a new `closeAllModals()` — so auto-lock with a modal open can't leave the UI
+  permanently inert. (2) `github.js` keeps its abort timer armed until the response body is read and maps an abort
+  during fetch *or* body decode to the retryable `TimeoutError`, so a link that sends headers then stalls the body
+  no longer hangs. (3) `sw.js` serves navigations cache-first from one immutable generation and drops
+  `skipWaiting` (SW v30→v31), so an old worker can't mix a new `index.html` with its old modules. (4) Four engine
+  seam strings reached through template interpolations / a concatenated child ("Insert", "Item", "Selected:", the
+  keyboard-help text) were added to all 7 dictionaries, and the i18n test now checks every seam string has a
+  translation. Also fixed a wrong `[ADR 0003]` citation in the phase file.
+- **Why:** two were HIGH (a stuck-inert unusable screen; GitHub reads/saves hanging forever with no retry UI); the
+  SW one could serve a new page with old code after a deploy; the i18n gap left those labels English for non-English
+  users.
+- **Rejected:** serialized single-modal ownership (would drop the modal beneath instead of restoring it); clearing
+  the GitHub timer right after headers (the body-stall bug); keeping navigations network-first (the generation mix).
+- **Files:** public/js/app.js, public/js/github.js, public/sw.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js,
+  tests/app-robustness.test.mjs, tests/github.test.mjs, tests/sw.test.mjs, tests/i18n.test.mjs,
+  tests/e2e/flows.e2e.mjs, docs/phases/P29-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `npm test` 341/341; `npm run test:e2e` (Chrome) incl. a new auto-lock-with-open-modal flow and the
+  Spanish-editor flow; Semgrep `p/default` 0; `check-records`, `test-check-records`, `test-guard` (1316 ok),
+  `test-githooks` pass; both portable builds (47 modules, 1303 KB). CDP at 375/768/1280 light+dark: editor
+  translated, no presentation-bar overflow at 375, no console errors.
+- **Pending:** the deferred bsketch follow-ups already recorded (accessible scene model, cache budgets, sub-24px
+  library-delete target, parse-once once `sceneFrom` is exported).
+
 ## 2026-12-19 — P29 closed: part B recorded and verified
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** Added WORKLOG entries for the part-B commits, closed P29 (Status ✅, Result covers part A + B), and

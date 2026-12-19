@@ -45,3 +45,30 @@ test('a prompt answer clears the timer and returns normally', async () => {
     globalThis.fetch = orig;
   }
 });
+
+// Codex finding 2: a proxy/degraded link can send the response headers and then stall the body. The timeout has to
+// cover the body too — if the timer were cleared when fetch() resolves (headers), the body read would hang forever
+// and the retry UI would never show. A body stalled past the bound must become the same retryable TimeoutError.
+test('a response whose body stalls after the headers is aborted as a timeout, not left hanging', async () => {
+  const orig = globalThis.fetch;
+  let bodyAborted = false;
+  // fetch() resolves (headers) at once; json()/text() only settle when our AbortController fires (a stalled body).
+  const stalled = (signal) => new Promise((_res, rej) => signal.addEventListener('abort', () => {
+    bodyAborted = true;
+    rej(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+  }));
+  globalThis.fetch = (_url, opts) => Promise.resolve({
+    ok: true, status: 200, type: 'basic', statusText: 'OK',
+    json: () => stalled(opts.signal),
+    text: () => stalled(opts.signal),
+  });
+  try {
+    const repo = repoOf();
+    const started = Date.now();
+    await assert.rejects(() => repo.request('GET', '', { timeout: 40 }), (e) => e.message === 'timeout' && e.name === 'TimeoutError');
+    assert.ok(bodyAborted, 'the stalled body read was aborted by the timer');
+    assert.ok(Date.now() - started < 2000, 'it failed within the bound instead of hanging');
+  } finally {
+    globalThis.fetch = orig;
+  }
+});

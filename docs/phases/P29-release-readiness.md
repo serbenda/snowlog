@@ -9,7 +9,7 @@
   question).
 
 > **Why part A and part B.** `public/js/sketch-*.js` and `public/css/sketch.css` are copies of the bsketch engine
-> ([ADR 0003], AGENTS.md): they are changed in bsketch and re-copied with `scripts/update-sketch.mjs`, never edited
+> (AGENTS.md and [ARCHITECTURE](../ARCHITECTURE.md) code conventions): they are changed in bsketch and re-copied with `scripts/update-sketch.mjs`, never edited
 > here. This phase (part A) fixes only Snowlog's own code. The engine-owned findings and the engine-dependent work
 > (editor i18n seam, presentation-bar overflow, mobile drawing palette, drawing a11y outline, image/undo cache
 > budgets, sub-24px engine targets) wait for **part B**, after bsketch PR #60 merges and the engine is re-copied.
@@ -155,13 +155,34 @@ strings (not note content), kept out of any URL. Changes to `markdown.js` ship w
   338/338 (one agent run reported a single failure that was the host sleeping mid-suite; the test passes in 7.7 s
   run alone and the full suite is green with the host kept awake); Semgrep `p/default` 0 findings; `check-records`,
   `test-check-records`, `test-guard` (1316 ok), `test-githooks` all pass; the engine re-copy verified a faithful
-  copy of 23bee57. The full Chrome e2e suite (incl. the new Spanish-editor flow) and the translated-editor CDP
-  interface check at 375/768/1280 light+dark are confirmed in the cross-review pass and CI before merge. shellcheck
-  is not installed locally (CI runs it).
+  copy of 23bee57. `npm run test:e2e` 31/31 (Chrome), incl. the new Spanish-editor flow; the translated-editor CDP
+  interface check at 375/768/1280 light+dark passed (editor in Spanish, no presentation-bar overflow at 375, no
+  console errors). shellcheck is not installed locally (CI runs it).
 - **Interface check** (CDP on the e2e harness + fake GitHub, 2026-12-17; 375×812 / 768×1024 / 1280×800, light and
   dark): no horizontal overflow at any size/theme; dark danger button 5.44:1 and light 6.57:1 (≥4.5); form-control
   borders 3.71:1 dark / 3.84:1 light (≥3); a modal sets `inert`+`aria-hidden` on `#app` and releases both on close;
   the graph canvas is `aria-hidden` with a keyboard node list (first node the tab stop); on mobile the closed left
   sidebar is `inert` and becomes reachable when opened; Quick capture is in the ⋯ menu; the recovery screen shows
   Copy and Download. Only benign fake-GitHub 409 network logs, no JS errors.
+- **Part-B cross-review fixes (2026-12-19, from the Codex adversarial pass; phase stays ✅):** four findings fixed,
+  each with a regression test.
+  - Modals are now a real stack over the one `#modal-root`: a modal opened over another no longer orphans it, and
+    `close()` settles each modal once and releases the background `inert`/`aria-hidden` only at depth 0. The
+    lock/sign-out wipe calls `closeAllModals()`, so auto-lock with a modal open can no longer leave the UI
+    permanently inert (new e2e drives auto-lock with the command palette open and asserts the lock screen is
+    usable).
+  - The GitHub client's timeout now covers the response body: the abort timer is cleared only after the body is
+    read, and an abort during the fetch *or* the body decode maps to the retryable `TimeoutError` — a link that
+    sends headers then stalls the body no longer hangs reads/saves (new unit test with a stalled body).
+  - The service worker serves navigations cache-first from one immutable generation (no `skipWaiting`), like
+    bsketch 23bee57, so an old worker can't mix a new deployment's `index.html` with its old modules (SW v30→v31;
+    new unit test).
+  - Four runtime engine seam strings reached through template interpolations / a concatenated child ("Insert",
+    "Item", "Selected:" and the keyboard-help `aria-describedby`) were missing from the dictionaries; added in all
+    7 languages, and the i18n test now extracts every seam string (tr-args, translated `title`/`aria-label`,
+    concatenations) and requires each to be translated.
+  - Doc: the phase's "engine is a copy, never edited in place" rule now cites AGENTS.md and ARCHITECTURE (not the
+    wrong, undefined `[ADR 0003]`).
+  Re-verified after these fixes: `npm test` 341/341; Semgrep `p/default` 0 findings; the record/guard/githook
+  self-tests and both portable builds (47 modules, 1303 KB) pass.
 - **PR:** —

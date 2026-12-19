@@ -1352,6 +1352,7 @@ function wipe() {
   clearTimeout(D.timer);
   $('drawing').replaceChildren();
   $('drawing').hidden = true;
+  closeAllModals(); // settle and tear down every open modal, releasing the background inert (never leave it stuck)
   $('modal-root').replaceChildren();
   $('menu').hidden = true;
   $('menu').replaceChildren();
@@ -1897,9 +1898,13 @@ function closeMenu() {
 }
 
 // --- Modals ---
-// How many modals are open: the background (#app/#lock) is made inert while any is, and the focus trap and the
-// inert are only released when the last one closes.
-let modalDepth = 0;
+// Modals share one #modal-root, so they form a stack: the top one is in the DOM; any opened over it are kept
+// detached and put back as each top closes (so a modal opened over another — e.g. a token prompt over a key
+// change — does not orphan the one beneath it). The background (#app/#lock) is made inert while any modal is open;
+// the focus trap and the inert are released only when the stack is empty. Every teardown path — a normal close,
+// Escape, a backdrop click, and the wipe on lock/sign-out (closeAllModals) — settles each modal's promise exactly
+// once and releases the background only at depth 0, so no path can leave the UI permanently inert.
+const modalStack = [];
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 function setBackgroundInert(on) {
   for (const el of [$('app'), $('lock')]) {
@@ -1908,52 +1913,81 @@ function setBackgroundInert(on) {
     else { el.removeAttribute('inert'); el.removeAttribute('aria-hidden'); }
   }
 }
+const topModal = () => modalStack[modalStack.length - 1] || null;
+function focusInModal(box) {
+  (box.querySelector('input') || box.querySelector('button.primary, button.danger'))?.focus();
+}
+// Puts the current top modal's box into the root (with its dialog role/label), or clears the root when none is left.
+function showTopModal() {
+  const root = $('modal-root');
+  for (const a of ['role', 'aria-modal', 'aria-label']) root.removeAttribute(a);
+  const top = topModal();
+  if (!top) { root.replaceChildren(); return; }
+  if (top.rootRole) {
+    root.setAttribute('role', top.rootRole);
+    root.setAttribute('aria-modal', 'true');
+    if (top.rootAriaLabel != null) root.setAttribute('aria-label', top.rootAriaLabel);
+  }
+  root.replaceChildren(top.box);
+}
+// One shared key handler, acting on whatever modal is on top: Escape closes it, Tab is trapped (WCAG 2.4.3 / 2.1.2).
+function onModalKey(ev) {
+  if (!topModal()) return;
+  if (ev.key === 'Escape') { ev.stopPropagation(); topModal().close(null); return; }
+  if (ev.key !== 'Tab') return;
+  const root = $('modal-root');
+  const items = [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
+  if (!items.length) { ev.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!root.contains(active)) { ev.preventDefault(); first.focus(); }
+  else if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+}
 function modal(build) {
   return new Promise((resolve) => {
     const root = $('modal-root');
-    const prevFocus = document.activeElement;
-    const close = (value) => {
-      root.replaceChildren();
-      for (const a of ['role', 'aria-modal', 'aria-label']) root.removeAttribute(a);
-      document.removeEventListener('keydown', onKey, true);
-      modalDepth = Math.max(0, modalDepth - 1);
-      // The background becomes usable again only when the last modal is gone.
-      if (modalDepth === 0) setBackgroundInert(false);
-      if (prevFocus && prevFocus.focus) prevFocus.focus();
+    const entry = { prevFocus: document.activeElement, settled: false, box: null, rootRole: null, rootAriaLabel: null };
+    entry.close = (value) => {
+      const idx = modalStack.indexOf(entry);
+      if (idx !== -1) modalStack.splice(idx, 1);
+      if (entry.settled) return; // a second close (submit then force-close, etc.) does nothing
+      entry.settled = true;
       resolve(value);
-    };
-    // Keeps Tab inside the modal (WCAG 2.4.3 / 2.1.2): the background is inert, and focus cycles at the edges.
-    const onKey = (ev) => {
-      if (ev.key === 'Escape') {
-        ev.stopPropagation();
-        close(null);
-        return;
+      if (modalStack.length === 0) {
+        document.removeEventListener('keydown', onModalKey, true);
+        showTopModal(); // clears the root and the dialog attributes
+        setBackgroundInert(false);
+        if (entry.prevFocus && entry.prevFocus.focus) entry.prevFocus.focus();
+      } else {
+        showTopModal(); // put the modal beneath back in the DOM
+        focusInModal(topModal().box);
       }
-      if (ev.key !== 'Tab') return;
-      const items = [...root.querySelectorAll(FOCUSABLE)].filter((el) => el.getClientRects().length);
-      if (!items.length) { ev.preventDefault(); return; }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      if (!root.contains(active)) { ev.preventDefault(); first.focus(); }
-      else if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
-      else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
     };
-    document.addEventListener('keydown', onKey, true);
-    modalDepth += 1;
-    setBackgroundInert(true);
-    const box = build(close);
-    // A form can't be a dialog itself (its role is form): the dialog is the layer around it.
+    if (modalStack.length === 0) {
+      document.addEventListener('keydown', onModalKey, true);
+      setBackgroundInert(true);
+    }
+    const box = build(entry.close);
+    // A form can't be a dialog itself (its role is form): the dialog is the layer around it, so the role/label move
+    // onto the root. Kept on the entry so they can be restored when this modal becomes the top again.
     if (box.tagName === 'FORM' && box.getAttribute('role') === 'dialog') {
-      root.setAttribute('role', 'dialog');
-      root.setAttribute('aria-modal', 'true');
-      if (box.hasAttribute('aria-label')) root.setAttribute('aria-label', box.getAttribute('aria-label'));
+      entry.rootRole = 'dialog';
+      entry.rootAriaLabel = box.hasAttribute('aria-label') ? box.getAttribute('aria-label') : null;
       for (const a of ['role', 'aria-modal']) box.removeAttribute(a);
     }
-    root.replaceChildren(box);
-    root.onclick = (ev) => { if (ev.target === root) close(null); };
-    (box.querySelector('input') || box.querySelector('button.primary, button.danger'))?.focus();
+    entry.box = box;
+    modalStack.push(entry);
+    showTopModal();
+    root.onclick = (ev) => { if (ev.target === root) topModal()?.close(null); };
+    focusInModal(box);
   });
+}
+// Tears down every open modal (cancel), used by the lock/sign-out wipe so no modal is left with the background
+// inert. Each close settles its promise once; the inert and focus trap are released when the last one goes.
+function closeAllModals() {
+  while (modalStack.length) topModal().close(null);
 }
 
 function promptModal(title, label, value = '', okText = 'OK', hint = '') {

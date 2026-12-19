@@ -14,7 +14,8 @@ and versions follow [SemVer](https://semver.org/).
 - Folder deletion now lists every kind of item it will remove (notes, drawings, images, PDFs, subfolders).
 - A stalled GitHub request times out and offers Retry instead of a permanent "busy" state; a read-only or
   conflicted drawing shows a durable indicator, not just a passing toast.
-- The app starts from its cached shell first (faster offline/flaky-network start).
+- The app starts from its cached shell first (faster offline/flaky-network start); each open serves one consistent
+  version (a new deployment is picked up on a later open, never mixing a new page with old code).
 
 ### Added
 - **The drawing editor speaks your language**: its tools, style controls, help, status and screen-reader labels
