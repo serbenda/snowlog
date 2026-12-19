@@ -150,4 +150,14 @@ surfaced, not retried silently. Nothing destructive is auto-accepted.
     returning device opens the cached vault but refuses to sync when the repo is public on reconnect (zero writes).
   Re-verified: `npm test` 351/351; `npm run test:e2e` 37/37 (Chrome); Semgrep `p/default` 0 findings;
   check-records/guard/githook self-tests and both portable builds (47 modules, ~1329 KB) pass.
+- **Third cross-review fix (2026-12-19, MED; phase stays ✅):** an ordering bug introduced with the guard. Solo
+  recovery (`showRecover`) persisted the new, higher epoch (`Auth.rememberEpoch`) BEFORE the private-repo guard and
+  the vault.json write, so a recovery rejected (public) or reported offline left vault.json unwritten but the epoch
+  bumped — and the unchanged cached vault was then refused as `rolled_back` on the next unlock, locking the user
+  out. Fixed by moving `rememberEpoch` to run only after `writeVaultFile` succeeds. `showRecoverShared` already
+  persisted the epoch after its write (and after the guard), so it needed no change. Tests: an offline recovery
+  writes nothing, does not bump the epoch, and the cached vault still unlocks with the original passphrase (no
+  lock-out); a recovery refused because the repo is public writes nothing and does not bump the epoch.
+  Re-verified: `npm test` 351/351; `npm run test:e2e` 39/39 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, ~1330 KB) pass.
 - **PR:** —

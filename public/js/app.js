@@ -1140,7 +1140,6 @@ function showRecover(vaultFile, fresh) {
     const done = busy(btn, tr('Recovering…'));
     try {
       const { vault: updated, dek, epoch } = await C.recoverVault(vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch() });
-      Auth.rememberEpoch(epoch);
       S.dek = dek;
       if (!fresh) {
         S.cred = await Auth.loadCred(dek);
@@ -1152,6 +1151,10 @@ function showRecover(vaultFile, fresh) {
       if ((await repoVisibility()) !== 'private') throw new Error('offline');
       S.vault = new Vault(S.repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       await S.vault.writeVaultFile(updated);
+      // Persist the new (higher) epoch ONLY after the write lands: if the guard rejects or the write fails, the
+      // stored vault.json still has the old epoch, so bumping knownEpoch here would wrongly reject the unchanged
+      // cached vault as rolled_back on the next unlock and lock the user out.
+      Auth.rememberEpoch(epoch);
       await keepVaultFile(updated);
       await Auth.saveCred(dek, S.cred);
       await S.vault.loadIndex();

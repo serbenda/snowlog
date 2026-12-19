@@ -222,6 +222,74 @@ test('a truly-offline returning device opens the cached vault but refuses to syn
   await page.close();
 });
 
+// Capture the recovery code during a fresh create, then enter.
+async function newVaultWithCode(page) {
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor('!!document.querySelector("#p1")');
+  await page.fill('#p1', PASS);
+  await page.fill('#p2', PASS);
+  await page.click('button', 'Create encrypted vault');
+  await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+  const code = await page.eval('document.querySelector(".recovery-code").textContent.trim()');
+  await page.click('#saved');
+  await page.click('button', 'Enter Snowlog');
+  await page.waitFor('!document.querySelector("#note").hidden');
+  return code;
+}
+
+test('an offline recovery attempt writes nothing, does not bump the epoch, and leaves the cached vault unlockable', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  const code = await newVaultWithCode(page);
+  await page.click('.ribbon [data-action=lock]');
+  await unlock(page); // one online unlock caches the encrypted index for the later offline open
+  const epochBefore = await page.eval('localStorage.getItem("snowlog.epoch")');
+  await page.click('.ribbon [data-action=lock]');
+  // Recovery with no connection: the guard reports offline, so no write happens and the epoch must NOT be bumped.
+  fake.setNetworkDown(true);
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'a different new passphrase');
+  await page.fill('#n2', 'a different new passphrase');
+  fake.resetCalls();
+  await page.click('button', 'Change the passphrase and enter');
+  await page.waitFor('document.querySelector(".error-text") && document.querySelector(".error-text").hidden === false', 30000);
+  assert.equal(fake.calls().write, 0, 'a failed recovery wrote nothing');
+  assert.equal(await page.eval('localStorage.getItem("snowlog.epoch")'), epochBefore, 'the epoch was not bumped by the failed recovery');
+  // The unchanged cached vault still opens with the ORIGINAL passphrase — no rolled_back lock-out.
+  await page.click('button.link-btn', 'Back');
+  await page.waitFor('!!document.querySelector("#pp")');
+  await page.fill('#pp', PASS);
+  await page.click('button', 'Unlock');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  await page.close();
+});
+
+test('a recovery refused because the repo is public writes nothing and does not bump the epoch', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  const code = await newVaultWithCode(page);
+  const epochBefore = await page.eval('localStorage.getItem("snowlog.epoch")');
+  await page.click('.ribbon [data-action=lock]');
+  fake.setPrivate(false); // made public while away
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'a different new passphrase');
+  await page.fill('#n2', 'a different new passphrase');
+  fake.resetCalls();
+  await page.click('button', 'Change the passphrase and enter');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  assert.equal(fake.calls().write, 0, 'a refused recovery wrote nothing');
+  assert.equal(await page.eval('localStorage.getItem("snowlog.epoch")'), epochBefore, 'the epoch was not bumped by the refused recovery');
+  await page.close();
+});
+
 test('safe reading: a note\'s HTML does not run and the CSP does not complain', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

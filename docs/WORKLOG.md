@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: don't bump the epoch when recovery is rejected before the write
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** solo recovery (`showRecover`) called `Auth.rememberEpoch(epoch)` right after the local
+  `C.recoverVault`, BEFORE the new private-repo guard and the `writeVaultFile`. If the guard then rejected (public)
+  or reported offline, vault.json was never written but the higher epoch was already stored, so the unchanged
+  cached vault (older epoch) was wrongly rejected as `rolled_back` on the next unlock — locking the user out until
+  they redid recovery or forgot+re-authed the device. Moved `rememberEpoch(epoch)` to run only AFTER
+  `writeVaultFile(updated)` succeeds. Checked `showRecoverShared`: it already persists the epoch after
+  `Share.recoverShared` (which performs the write) and after the guard, so no reorder was needed there.
+- **Why:** persisting the rollback-protection epoch before the write is observable, not idempotent, and strands the
+  user's own unchanged vault on any pre-write failure (public, offline, HTTP error).
+- **Rejected:** persisting the epoch and rolling it back on failure (fragile — a crash between would still strand
+  the vault); the simple fix is to persist only after the write lands.
+- **Files:** public/js/app.js, tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 351/351; `npm run test:e2e` 39/39 in Chrome (new: an offline recovery writes nothing,
+  does not bump the epoch, and the cached vault still unlocks with the original passphrase afterward — no
+  rolled_back lock-out; a recovery refused because the repo is public writes nothing and does not bump the epoch).
+  Semgrep `p/default` 0; record/guard/githook self-tests and both portable builds (47 modules, ~1330 KB).
+- **Pending:** open the `development → main` PR (owner merges).
+
 ## 2026-12-19 — P30: close two more private-repo invariant bypasses (HIGH + MED)
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** a second Codex pass found the private-repo guard was only on first-run `afterAuth`. Added a single
