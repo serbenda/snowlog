@@ -290,6 +290,67 @@ test('a recovery refused because the repo is public writes nothing and does not 
   await page.close();
 });
 
+test('recovery whose remote readback fails after the write still leaves the cached vault unlockable (no rolled_back)', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  // Let the recovery commit (ref PATCH) succeed, then make ONLY the post-write readback (GET /git/ref) fail — the
+  // old-cache-behind-a-higher-epoch lockout we are guarding against.
+  let armed = false; // only start watching once recovery begins (newVault's own commits also PATCH the ref)
+  let sawPatch = false;
+  const intercept = async (url, opts) => {
+    const u = new URL(url);
+    if (armed && (opts.method || 'GET') === 'PATCH' && u.pathname.includes('/git/refs/')) { const r = await fake.fetch(url, opts); sawPatch = true; return r; }
+    if (armed && sawPatch && (opts.method || 'GET') === 'GET' && u.pathname.endsWith('/git/ref/heads/main')) throw new TypeError('Failed to fetch');
+    return fake.fetch(url, opts);
+  };
+  const page = await browser.newPage({ intercept });
+  const code = await newVaultWithCode(page);
+  await page.click('.ribbon [data-action=lock]');
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'another brand new passphrase');
+  await page.fill('#n2', 'another brand new passphrase');
+  armed = true; // from here: let the recovery commit through, then fail only the post-write readback (GET /git/ref)
+  await page.click('button', 'Change the passphrase and enter');
+  // Recovery still succeeds and enters the app: the write landed and the local cache + epoch were set before the
+  // (now-failing) readback, which is only reconciliation.
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  // Lock and unlock with the NEW passphrase: the cached vault opens — no rolled_back lock-out.
+  armed = false;
+  await page.click('.ribbon [data-action=lock]');
+  await page.waitFor('!!document.querySelector("#pp")');
+  await page.fill('#pp', 'another brand new passphrase');
+  await page.click('button', 'Unlock');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  await page.close();
+});
+
+test('a failed recovery leaves no live vault: a reconnect loads no index or outbox and pushes nothing', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  const code = await newVaultWithCode(page);
+  await page.click('.ribbon [data-action=lock]');
+  fake.setPrivate(false); // recovery will be refused (public) — a failure before any state is published
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'yet another passphrase');
+  await page.fill('#n2', 'yet another passphrase');
+  await page.click('button', 'Change the passphrase and enter');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  // No decrypted vault was published: a reconnect must not load an index/outbox or push anything behind the screen.
+  fake.resetCalls();
+  await page.eval('window.dispatchEvent(new Event("online"))');
+  await page.eval('new Promise((r) => setTimeout(r, 500))');
+  const calls = fake.calls();
+  assert.equal(calls.read, 0, 'no index/outbox read happened on reconnect');
+  assert.equal(calls.write, 0, 'nothing was pushed on reconnect');
+  assert.ok(await page.eval('document.querySelector("#app").hidden'), 'the app was never entered');
+  await page.close();
+});
+
 test('safe reading: a note\'s HTML does not run and the CSP does not complain', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

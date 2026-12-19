@@ -160,4 +160,24 @@ surfaced, not retried silently. Nothing destructive is auto-accepted.
   lock-out); a recovery refused because the repo is public writes nothing and does not bump the epoch.
   Re-verified: `npm test` 351/351; `npm run test:e2e` 39/39 (Chrome); Semgrep `p/default` 0 findings;
   check-records/guard/githook self-tests and both portable builds (47 modules, ~1330 KB) pass.
+- **Fourth cross-review fixes (2026-12-19, two MED; phase stays ✅):** hardened the recovery path against partial
+  state and a readback-induced lock-out.
+  - **A successful write could still strand the cached vault.** The local cache replacement went through
+    `keepVaultFile`, which reads the remote back and swallows a failed readback — so a drop during readback left the
+    old cache behind an already-advanced epoch, and the unchanged vault was rejected as `rolled_back`. Now the
+    acknowledged `updated` vault.json is written to the local cache and CONFIRMED (`cachedVault()` deep-equals it)
+    BEFORE `rememberEpoch`; the remote readback is reconciliation only. Applied the same cache-before-epoch + confirm
+    ordering to `showRecoverShared`.
+  - **A failed recovery left decrypted state live.** The credential, repo, DEK and Vault are now kept in LOCAL
+    variables and published to `S.*` only after recovery fully succeeds (guard + write + confirmed cache + epoch +
+    index load); any earlier failure (public, offline, write error) leaves `S.*` untouched, so nothing decrypted
+    lingers behind the recovery screen and reconnect handling has no live vault to load. `repoVisibility(repo)` took
+    an optional repo argument so the guard runs against the local repo without publishing it.
+  - Tests: recovery whose remote readback fails after the write still leaves the cached vault unlockable with the
+    new passphrase (no rolled_back); a failed (public) recovery leaves no live vault — a reconnect loads no
+    index/outbox and pushes nothing, and the app is never entered.
+  - Noted follow-up (not required here): the solo and shared recovery handlers could share one "open the recovered
+    vault" helper; kept separate for now.
+  Re-verified: `npm test` 351/351; `npm run test:e2e` 41/41 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, ~1331 KB) pass.
 - **PR:** —

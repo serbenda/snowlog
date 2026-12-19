@@ -16,6 +16,35 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: recovery leaves no partial state and can't lock out the cached vault
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** closed two more recovery-path MEDIUMs. (1) A successful write could still strand the cached vault:
+  solo recovery advanced `knownEpoch` while the local cache replacement went through `keepVaultFile`, which reads
+  the remote back and SWALLOWS a failed readback — so a connectivity drop during readback left the old cache behind
+  a higher epoch and `showUnlock` rejected the unchanged vault as `rolled_back`. Now, after the acknowledged write,
+  the authoritative `updated` vault.json is written to the LOCAL cache and that is CONFIRMED (`cachedVault()` deep
+  equals `updated`) BEFORE `rememberEpoch`; the remote readback (`keepVaultFile`) is reconciliation only and never
+  gates the epoch. Same cache-before-epoch + confirm ordering applied to `showRecoverShared`. (2) A failed recovery
+  left decrypted state live: `S.cred`/`S.repo` were set and a DEK-bearing `S.vault` built before the guard/write, so
+  a public/offline/write failure retained the decrypted credential and a live vault that reconnect handling could
+  load behind the screen. Now the credential, repo, DEK and Vault are kept in LOCAL variables and published to `S.*`
+  only after recovery FULLY succeeds (guard + write + confirmed cache + epoch + index load); any earlier failure
+  leaves `S.*` exactly as it was — nothing decrypted lingers. `repoVisibility(repo)` gained an optional repo
+  argument so the guard can run against the local repo without publishing it.
+- **Why:** the epoch/cache ordering reintroduced the rolled_back lock-out on a readback failure; the eager `S.*`
+  writes broke the no-partial-decrypted-state invariant on any recovery failure.
+- **Rejected:** a full recovery state-machine rework (solo and shared could share one "open the recovered vault"
+  helper) — noted as a possible follow-up, not needed to fix these two; keeping `S.*` snapshot/restore in the catch
+  (unnecessary once nothing is published before success).
+- **Files:** public/js/app.js, tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 351/351; `npm run test:e2e` in Chrome (new: recovery whose remote readback fails after the
+  write still leaves the cached vault unlockable with the new passphrase — no rolled_back; a failed (public)
+  recovery leaves no live vault — a reconnect loads no index/outbox and pushes nothing, app never entered). Semgrep
+  `p/default` 0; record/guard/githook self-tests and both portable builds (47 modules, ~1331 KB). (Counts in the
+  Result.)
+- **Pending:** open the `development → main` PR (owner merges); possible follow-up to unify the solo/shared recovery
+  open path.
+
 ## 2026-12-19 — P30: don't bump the epoch when recovery is rejected before the write
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** solo recovery (`showRecover`) called `Auth.rememberEpoch(epoch)` right after the local

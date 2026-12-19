@@ -853,10 +853,10 @@ async function afterAuth(errEl, button) {
 //   - returns 'offline' when check() could not run for lack of network, so the caller can decide (a returning
 //     device keeps working on its cached vault, but a write/sync is refused until it can confirm private again);
 //   - lets any other error (a 404 for a missing/renamed repo, a 401/403) bubble up to the caller.
-async function repoVisibility() {
+async function repoVisibility(repo = S.repo) {
   let info;
   try {
-    info = await S.repo.check();
+    info = await repo.check();
   } catch (e) {
     if (isNetworkError(e)) return 'offline';
     throw e;
@@ -1140,29 +1140,41 @@ function showRecover(vaultFile, fresh) {
     const done = busy(btn, tr('Recovering…'));
     try {
       const { vault: updated, dek, epoch } = await C.recoverVault(vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch() });
-      S.dek = dek;
+      // Keep ALL decrypted state (credential, repo, DEK, vault) in LOCAL variables until recovery FULLY succeeds
+      // (guard + write + confirmed local cache + epoch). On any failure before that, S.* is left exactly as it was,
+      // so a rejected/offline/failed recovery leaves nothing decrypted live behind the recovery screen.
+      let cred = S.cred;
+      let repo = S.repo;
       if (!fresh) {
-        S.cred = await Auth.loadCred(dek);
-        if (!S.cred) throw new Error('session_expired');
-        S.repo = makeRepo();
+        cred = await Auth.loadCred(dek);
+        if (!cred) throw new Error('session_expired');
+        repo = new GitHubRepo(CONFIG.notesRepo, async () => cred.token, async () => (S.dek && S.vault ? changeToken(tr('GitHub refused the token: it has expired or was revoked. Create a new one.')) : false), CONFIG.github);
       }
+      const vault = new Vault(repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       // Recovery rewrites vault.json — a push. Require a confirmed private repo first (fail closed: a public repo is
       // refused, and recovery cannot run offline).
-      if ((await repoVisibility()) !== 'private') throw new Error('offline');
-      S.vault = new Vault(S.repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
-      await S.vault.writeVaultFile(updated);
-      // Persist the new (higher) epoch ONLY after the write lands: if the guard rejects or the write fails, the
-      // stored vault.json still has the old epoch, so bumping knownEpoch here would wrongly reject the unchanged
-      // cached vault as rolled_back on the next unlock and lock the user out.
+      if ((await repoVisibility(repo)) !== 'private') throw new Error('offline');
+      await vault.writeVaultFile(updated);
+      // The write is acknowledged: `updated` is now the authoritative vault.json. Replace the LOCAL cache with it and
+      // CONFIRM it stuck BEFORE advancing the rollback epoch — a dropped remote readback (keepVaultFile below swallows
+      // failures) must never leave the old cache behind a higher knownEpoch, which would reject the unchanged vault as
+      // rolled_back on the next unlock and lock the user out. The remote readback is only for reconciliation.
+      Auth.cacheVault(updated);
+      if (JSON.stringify(Auth.cachedVault()) !== JSON.stringify(updated)) throw new Error('offline_not_stored');
       Auth.rememberEpoch(epoch);
-      await keepVaultFile(updated);
-      await Auth.saveCred(dek, S.cred);
-      await S.vault.loadIndex();
+      await vault.loadIndex();
+      // Fully recovered and consistent locally: publish the decrypted state now.
+      S.cred = cred;
+      S.repo = repo;
+      S.dek = dek;
+      S.vault = vault;
+      S.vaultFile = updated;
+      await Auth.saveCred(dek, cred);
+      await keepVaultFile(updated); // reconcile with GitHub's copy; harmless if the readback fails
       notice(tr('Passphrase changed.'));
       enterApp();
       afterVaultOpened();
     } catch (e) {
-      S.dek = null;
       done();
       showError(err, e);
     }
@@ -1289,11 +1301,14 @@ function showRecoverShared(vaultFile, fresh) {
       const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       p1.value = '';
       p2.value = '';
+      // Replace the local cache with the written vault.json and CONFIRM it stuck BEFORE advancing the epoch, so a
+      // dropped local write never leaves the old cache behind a higher knownEpoch (rolled_back lock-out).
+      Auth.cacheVault(res.vaultFile);
+      if (JSON.stringify(Auth.cachedVault()) !== JSON.stringify(res.vaultFile)) throw new Error('offline_not_stored');
       Auth.rememberEpoch(res.epoch);
       S.vault = res.vault;
       S.dek = res.vault.dek;
       S.vaultFile = res.vaultFile;
-      Auth.cacheVault(res.vaultFile);
       rememberIdentity(res.identity);
       await Auth.saveCred(S.dek, S.cred);
       notice(tr('Passphrase changed.'));
