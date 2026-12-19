@@ -2,11 +2,17 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryCache, openCache, pruneCache, scopesToEvict, PENDING_KEYS, CACHE_SCHEMA } from '../public/js/cache.js';
+import { memoryCache, openCache, pruneCache, scopesToEvict, holdActiveScope, PENDING_KEYS, CACHE_SCHEMA } from '../public/js/cache.js';
 import { PENDING_CACHE_KEYS } from '../public/js/vault.js';
 
 // A tiny in-memory IndexedDB backing a Map of full keys, enough for openCache writes and pruneCache (getAllKeys / get
-// / delete over a key range). Installs itself on globalThis and returns a restore function.
+// / delete over a key range). It emulates the transaction lifecycle that pruneScopeIfIdle relies on: each request
+// settles on a microtask and the transaction's `oncomplete` fires only once no request is outstanding — including a
+// request (the range delete) issued synchronously inside an earlier request's onsuccess. Installs itself on
+// globalThis and returns a restore function. `grantAll` is the claim gate the app uses in a browser; node has no Web
+// Locks, so tests pass their own claim to pruneCache.
+const grantAll = async () => () => {};
+
 function fakeIdb(store, { failKeys = false } = {}) {
   const realIdb = globalThis.indexedDB;
   const realRange = globalThis.IDBKeyRange;
@@ -17,28 +23,45 @@ function fakeIdb(store, { failKeys = false } = {}) {
       const db = {
         transaction() {
           const tx = {};
+          let outstanding = 0;
+          let done = false;
+          const run = (r, fn) => {
+            outstanding += 1;
+            queueMicrotask(() => {
+              try { fn(); } catch { /* ignore */ }
+              outstanding -= 1;
+              queueMicrotask(() => { if (outstanding === 0 && !done) { done = true; tx.oncomplete && tx.oncomplete(); } });
+            });
+            return r;
+          };
           const os = {
             getAllKeys() {
               const r = {};
-              if (failKeys) { queueMicrotask(() => r.onerror && r.onerror()); return r; }
-              r.result = [...store.keys()];
-              queueMicrotask(() => r.onsuccess && r.onsuccess());
-              return r;
+              return run(r, () => {
+                if (failKeys) { r.onerror && r.onerror(); return; }
+                r.result = [...store.keys()];
+                r.onsuccess && r.onsuccess();
+              });
             },
             get(k) {
-              const r = { result: store.get(k) };
-              queueMicrotask(() => r.onsuccess && r.onsuccess());
-              return r;
+              const r = {};
+              return run(r, () => { r.result = store.get(k); r.onsuccess && r.onsuccess(); });
             },
-            put(v, k) { store.set(k, v); },
+            put(v, k) {
+              const r = {};
+              return run(r, () => { store.set(k, v); r.onsuccess && r.onsuccess(); });
+            },
             delete(arg) {
-              if (arg && typeof arg === 'object' && 'lower' in arg) {
-                for (const k of [...store.keys()]) if (k >= arg.lower && k <= arg.upper) store.delete(k);
-              } else store.delete(arg);
+              const r = {};
+              return run(r, () => {
+                if (arg && typeof arg === 'object' && 'lower' in arg) {
+                  for (const k of [...store.keys()]) if (k >= arg.lower && k <= arg.upper) store.delete(k);
+                } else store.delete(arg);
+                r.onsuccess && r.onsuccess();
+              });
             },
           };
           tx.objectStore = () => os;
-          queueMicrotask(() => { if (tx.oncomplete) tx.oncomplete(); });
           return tx;
         },
       };
@@ -190,7 +213,7 @@ test('pruneCache evicts old, inactive scopes but never the active one or a scope
   ]);
   const restore = fakeIdb(store);
   try {
-    const evicted = await pruneCache('me/a', { keep: 2 });
+    const evicted = await pruneCache('me/a', { keep: 2, claim: grantAll });
     assert.deepEqual(evicted, ['me/o1', 'me/o2', 'me/o3']);
     // The active scope and the scope with an outbox keep every record.
     assert.ok(store.has('me/a|index') && store.has('me/a|__scope__'));
@@ -198,6 +221,90 @@ test('pruneCache evicts old, inactive scopes but never the active one or a scope
     // The old inactive scopes are gone entirely.
     for (const k of [...store.keys()]) assert.ok(!k.startsWith('me/o1|') && !k.startsWith('me/o2|') && !k.startsWith('me/o3|'), k);
   } finally {
+    restore();
+  }
+});
+
+test('pruneCache will not delete a scope if a pending write lands between enumeration and the delete (TOCTOU)', async () => {
+  // o1 looks evictable at enumeration (no outbox). The claim gate fires just before the atomic recheck+delete; here a
+  // concurrent tab commits an outbox to o1 inside it. Because the recheck and the delete are one transaction, the
+  // scope is seen pending and is NOT deleted — the just-committed work is not lost.
+  const store = new Map([
+    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
+    ['me/o1|index', { content: 1 }],
+    ['me/o1|__scope__', { v: 1, lastUsed: 400 }],
+    ['me/o2|index', { content: 2 }],
+    ['me/o2|__scope__', { v: 1, lastUsed: 300 }],
+  ]);
+  const restore = fakeIdb(store);
+  try {
+    const claim = async (scope) => {
+      if (scope === 'me/o1') store.set('me/o1|outbox', { content: 'queued concurrently' }); // the racing write lands
+      return () => {};
+    };
+    const evicted = await pruneCache('me/a', { keep: 1, claim });
+    assert.ok(!evicted.includes('me/o1'), 'o1 must not be evicted: its pending write raced in before the delete');
+    assert.ok(store.has('me/o1|index') && store.has('me/o1|outbox'), 'o1 and its queued work survive');
+    assert.deepEqual(evicted, ['me/o2'], 'o2, which stayed idle, is still evicted');
+  } finally {
+    restore();
+  }
+});
+
+test('pruneCache skips a scope that another tab holds active (the cross-tab claim gate returns null)', async () => {
+  const store = new Map([
+    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
+    ['me/busy|index', { content: 'open in another tab' }],
+    ['me/busy|__scope__', { v: 1, lastUsed: 100 }],
+    ['me/idle|index', { content: 'nobody has this open' }],
+    ['me/idle|__scope__', { v: 1, lastUsed: 50 }],
+  ]);
+  const restore = fakeIdb(store);
+  try {
+    const claim = async (scope) => (scope === 'me/busy' ? null : () => {}); // busy is active elsewhere
+    const evicted = await pruneCache('me/a', { keep: 1, claim });
+    assert.deepEqual(evicted, ['me/idle']);
+    assert.ok(store.has('me/busy|index'), 'a scope active in another tab is never pruned');
+  } finally {
+    restore();
+  }
+});
+
+test('pruneCache without Web Locks skips pruning rather than risk deleting an active scope (best effort)', async () => {
+  const store = new Map([
+    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
+    ['me/o1|index', { content: 1 }],
+    ['me/o1|__scope__', { v: 1, lastUsed: 1 }],
+  ]);
+  // With Web Locks unavailable the default claim gate returns null for every candidate (skip, don't delete).
+  Object.defineProperty(globalThis.navigator, 'locks', { value: undefined, configurable: true });
+  const restore = fakeIdb(store);
+  try {
+    const evicted = await pruneCache('me/a', { keep: 1 }); // default claim (no override)
+    assert.deepEqual(evicted, []);
+    assert.ok(store.has('me/o1|index'), 'nothing is pruned when cross-tab safety cannot be established');
+  } finally {
+    restore();
+    delete globalThis.navigator.locks; // drop the shadow, restoring the prototype's LockManager
+  }
+});
+
+test('a scope another tab holds active (a real shared Web Lock) is skipped by the default claim gate', async () => {
+  const store = new Map([
+    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
+    ['me/busy|index', { content: 'open in another tab' }],
+    ['me/busy|__scope__', { v: 1, lastUsed: 100 }],
+    ['me/idle|index', { content: 'nobody has this open' }],
+    ['me/idle|__scope__', { v: 1, lastUsed: 50 }],
+  ]);
+  const restore = fakeIdb(store);
+  const release = await holdActiveScope('me/busy'); // another "tab" holds the shared active lock on me/busy
+  try {
+    const evicted = await pruneCache('me/a', { keep: 1 }); // default gate uses the process-wide LockManager
+    assert.deepEqual(evicted, ['me/idle']);
+    assert.ok(store.has('me/busy|index'), 'the actively-held scope is not pruned');
+  } finally {
+    release();
     restore();
   }
 });
@@ -212,7 +319,7 @@ test('pruneCache keeps a scope whose last-used stamp is missing from being treat
   ]);
   const restore = fakeIdb(store);
   try {
-    const evicted = await pruneCache('me/active', { keep: 2 });
+    const evicted = await pruneCache('me/active', { keep: 2, claim: grantAll });
     assert.deepEqual(evicted, ['me/legacy']); // legacy (lastUsed 0) dropped; kept (50) kept within the bound
     assert.ok(store.has('me/kept|index'));
   } finally {

@@ -127,22 +127,86 @@ function getKey(database, k) {
   });
 }
 
-function deleteScope(database, scope) {
+// Re-reads a scope's pending-work records and deletes the whole scope in ONE readwrite transaction. IndexedDB
+// serialises overlapping readwrite transactions (within a tab and across tabs on the same database), so a concurrent
+// commit of pending work (another tab's strict putMany) either lands BEFORE this recheck — seen as pending, so the
+// scope is NOT deleted — or AFTER the delete, so it survives. There is no window between "no pending" and "deleted",
+// which closes the earlier TOCTOU race where a pending write committed between enumeration and deletion was lost.
+// Resolves true if it deleted the scope, false if it found pending work or the transaction failed (best effort).
+function pruneScopeIfIdle(database, scope) {
   return new Promise((resolve) => {
+    let deleted = false;
     try {
       const tx = database.transaction(STORE, 'readwrite');
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-      tx.objectStore(STORE).delete(IDBKeyRange.bound(`${scope}|`, `${scope}|\uffff`));
-    } catch { resolve(); }
+      const os = tx.objectStore(STORE);
+      tx.oncomplete = () => resolve(deleted);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+      let pending = false;
+      let remaining = PENDING_KEYS.length;
+      const decide = () => {
+        // Only delete when the recheck, done in THIS same transaction, found no pending record.
+        if (!pending) { os.delete(IDBKeyRange.bound(`${scope}|`, `${scope}|\uffff`)); deleted = true; }
+      };
+      if (remaining === 0) { decide(); return; }
+      for (const pk of PENDING_KEYS) {
+        const r = os.get(`${scope}|${pk}`);
+        r.onsuccess = () => {
+          if (r.result !== undefined) pending = true;
+          remaining -= 1;
+          if (remaining === 0) decide();
+        };
+        r.onerror = () => {
+          pending = true; // a failed read: never risk deleting
+          remaining -= 1;
+          if (remaining === 0) decide();
+        };
+      }
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+// Web Locks name space for "this scope is the active vault in some tab".
+const ACTIVE_LOCK = 'snowlog-cache-active';
+
+// Cross-tab gate for pruning a candidate scope. Tries to take it EXCLUSIVELY: an exclusive lock is granted only when
+// no tab holds the scope's SHARED lock (see holdActiveScope), i.e. no tab has it open as its active vault. Resolves to
+// a release function when the scope is free to prune, or null when a tab has it active OR Web Locks are unavailable —
+// in which case that scope is skipped rather than risk deleting an active scope's cache from under another tab.
+function claimScope(scope) {
+  const locks = globalThis.navigator?.locks;
+  if (!locks?.request) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let granted = false;
+    locks.request(`${ACTIVE_LOCK}:${scope}`, { mode: 'exclusive', ifAvailable: true }, (lock) => {
+      if (!lock) { resolve(null); return undefined; }
+      return new Promise((release) => { granted = true; resolve(() => release()); });
+    }).catch(() => { if (!granted) resolve(null); });
+  });
+}
+
+// Holds a SHARED lock on the active scope for as long as the vault is open here, so a prune in another tab can't claim
+// it exclusively and delete its cache. Several tabs on the same vault share the lock. Resolves to a release function
+// once the lock is held (call it on lock/logout). Falls back to a no-op where Web Locks are unavailable.
+export function holdActiveScope(scope) {
+  const locks = globalThis.navigator?.locks;
+  if (!locks?.request) return Promise.resolve(() => {});
+  return new Promise((resolve) => {
+    let held = false;
+    locks.request(`${ACTIVE_LOCK}:${scope}`, { mode: 'shared' }, () => new Promise((release) => {
+      held = true;
+      resolve(() => release());
+    })).catch(() => { if (!held) resolve(() => {}); });
   });
 }
 
 // Reads the cached scopes and evicts the old, inactive ones past the bound. Best-effort and fail-safe: any error (no
 // IndexedDB, a failed read or delete) is swallowed and returns [], so pruning never blocks unlock or loses the active
-// vault. Returns the scopes it evicted (for tests). `activeScope` is never evicted.
-export async function pruneCache(activeScope, { keep = MAX_CACHE_SCOPES, now = Date.now(), maxAgeMs = null } = {}) {
+// vault. `activeScope` is never evicted; a scope with pending work is never evicted (rechecked atomically at delete
+// time); a scope active in another tab is skipped (the cross-tab `claim` gate). Returns the scopes actually deleted.
+export async function pruneCache(activeScope, { keep = MAX_CACHE_SCOPES, now = Date.now(), maxAgeMs = null, claim = claimScope } = {}) {
   try {
     const database = await openDb();
     const keys = await new Promise((resolve, reject) => {
@@ -165,8 +229,17 @@ export async function pruneCache(activeScope, { keep = MAX_CACHE_SCOPES, now = D
       const meta = await getKey(database, `${s.scope}|${META_KEY}`);
       if (meta && Number.isFinite(meta.lastUsed)) s.lastUsed = meta.lastUsed;
     }));
-    const evicted = scopesToEvict([...byScope.values()], { activeScope, keep, now, maxAgeMs });
-    for (const scope of evicted) await deleteScope(database, scope);
+    const candidates = scopesToEvict([...byScope.values()], { activeScope, keep, now, maxAgeMs });
+    const evicted = [];
+    for (const scope of candidates) {
+      const release = await claim(scope); // null => active in another tab, or no Web Locks: skip this scope
+      if (!release) continue;
+      try {
+        if (await pruneScopeIfIdle(database, scope)) evicted.push(scope);
+      } finally {
+        release();
+      }
+    }
     return evicted;
   } catch {
     return []; // best effort: pruning never blocks unlock or loses the active vault

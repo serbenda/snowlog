@@ -116,4 +116,24 @@ and logout clearing are unchanged. No change expected to the threat model's cont
   (`StorageManager.estimate`), and the separate deferred items (worker offload, incremental indexing) — all out of
   scope. Age-based eviction (`maxAgeMs`) is implemented in the policy and tested but not wired into the app (the count
   bound suffices for now; a device-aware budget can turn it on later).
+- **Cross-review fix (2026-12-19, from the Codex adversarial pass; phase stays ✅):** one HIGH data-loss race fixed,
+  with a concurrency regression test.
+  - **TOCTOU in `pruneCache`.** `hasPending` came from the initial `getAllKeys()` snapshot, but each eviction deleted
+    the scope in a SEPARATE later transaction, so in Snowlog's multi-tab setup a concurrent `putMany` committing an
+    `outbox`/`outbox-unreadable`/`pending-drawing` to a candidate scope AFTER enumeration but BEFORE deletion was
+    silently range-deleted — lost work whose write had already landed. Fixed by (1) **atomic recheck+delete**:
+    `pruneScopeIfIdle` re-reads the scope's pending keys and deletes its range in ONE readwrite transaction (IndexedDB
+    serialises overlapping readwrite transactions within and across tabs, so a racing pending commit is either seen
+    pending → not deleted, or lands after the delete → survives; no window); and (2) a **cross-tab gate**: an open
+    vault holds a SHARED Web Lock `snowlog-cache-active:<scope>` (`holdActiveScope`, taken in `maintainCache`, released
+    in `wipe`), and `pruneCache` claims each candidate EXCLUSIVELY with `ifAvailable` before deleting, so a scope
+    active in another tab (or any case where Web Locks are unavailable) is skipped, not deleted. Still fully
+    best-effort/fail-safe — a prune error returns `[]` and never blocks unlock, and the active/pending scopes are
+    never evicted.
+  - Tests: unit — a pending write landing (via the claim seam) between enumeration and the delete leaves the scope and
+    its outbox intact; a scope another tab holds active is skipped (stub gate and a real shared Web Lock held by
+    `holdActiveScope`); the Web-Locks-unavailable fallback prunes nothing. e2e (real Chrome IndexedDB) — a race where
+    an outbox is committed just before the atomic recheck+delete, and the scope keeps its queued work.
+  Re-verified: `npm test` 364/364; `npm run test:e2e` 44/44 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, 1343 KB) pass.
 - **PR:** —

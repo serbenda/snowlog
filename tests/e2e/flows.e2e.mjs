@@ -1352,6 +1352,39 @@ test('P31: the real IndexedDB cache prunes old scopes but keeps the active one a
   await page.close();
 });
 
+test('P31: a pending write that races the prune (between enumeration and deletion) is not lost', { skip, timeout: 60000 }, async () => {
+  const page = await browser.newPage();
+  await page.goto(base);
+  // Real Chrome IndexedDB. The candidate scope me/o1 looks idle at enumeration; the claim gate (which fires just
+  // before the per-scope atomic recheck+delete) commits an outbox to it, standing in for a concurrent tab's write
+  // landing in that window. Because the recheck and the delete are one transaction, o1 must survive with its work.
+  const script = `(async () => {
+    const C = await import('./js/cache.js');
+    await new Promise((res) => { const r = indexedDB.deleteDatabase('snowlog-cache'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+    const seed = async (scope, lastUsed) => {
+      const c = C.openCache(scope);
+      await c.put('index', { content: scope });
+      await c.put('__scope__', { v: 1, lastUsed });
+    };
+    await seed('me/active', 9000);
+    await seed('me/o1', 400);
+    await seed('me/o2', 300);
+    const claim = async (scope) => {
+      if (scope === 'me/o1') await C.openCache('me/o1').put('outbox', { content: 'queued concurrently' });
+      return () => {};
+    };
+    const evicted = (await C.pruneCache('me/active', { keep: 1, claim })).sort();
+    const has = async (scope, k) => (await C.openCache(scope).get(k)) !== undefined;
+    return { evicted, o1index: await has('me/o1', 'index'), o1outbox: await has('me/o1', 'outbox'), o2index: await has('me/o2', 'index') };
+  })()`;
+  const r = await page.eval(script);
+  assert.ok(!r.evicted.includes('me/o1'), 'o1 is not evicted: its pending write raced in before the delete');
+  assert.ok(r.o1index && r.o1outbox, 'o1 and its queued offline work both survive');
+  assert.deepEqual(r.evicted, ['me/o2'], 'the scope that stayed idle is still pruned');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('P29: a modal makes the background inert, and the note graph offers a keyboard list', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

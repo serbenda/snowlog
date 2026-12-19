@@ -16,6 +16,38 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P31: close a prune TOCTOU race that could lose a pending write (cross-review HIGH)
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** The Codex adversarial pass found a TOCTOU race in `pruneCache`: `hasPending` was captured from the
+  initial `getAllKeys()` snapshot, but each eviction deleted the scope's key range in a SEPARATE later transaction. In
+  Snowlog's multi-tab setup another tab could commit a strict `putMany` with `outbox`/`outbox-unreadable`/
+  `pending-drawing` to a candidate scope AFTER enumeration but BEFORE deletion — the prune still saw it idle and
+  range-deleted it, losing work whose write had already succeeded. Fixed two ways: (1) **atomic recheck+delete** —
+  `pruneScopeIfIdle(database, scope)` re-reads the scope's `PENDING_KEYS` and issues the range delete in ONE readwrite
+  transaction, so a racing pending commit either lands before the recheck (seen pending → not deleted) or after the
+  delete (survives); IndexedDB serialises overlapping readwrite transactions within and across tabs, so there is no
+  window. (2) **cross-tab gate** — an open vault now holds a SHARED Web Lock `snowlog-cache-active:<scope>`
+  (`holdActiveScope`, acquired in `maintainCache`, released in `wipe`); `pruneCache` claims each candidate EXCLUSIVELY
+  with `ifAvailable` before deleting, so a scope another tab has active (or Web Locks being unavailable) is skipped
+  rather than deleted. Both stay best-effort: any error still returns `[]` and never blocks unlock. `pruneCache` now
+  returns the scopes actually deleted and takes an injectable `claim` (default = the Web Lock gate).
+- **Why:** Silent loss of already-committed offline work is a data-loss HIGH; deleting a scope another tab is actively
+  using would also break that tab's offline session.
+- **Rejected:** Making writers hold a lock around `putMany` (would change the strict outbox path's semantics and risk
+  its atomicity guarantee); a single global prune lock (doesn't stop deleting a scope active elsewhere, and the atomic
+  recheck is still needed for the same-tab/started-elsewhere window); re-snapshotting pending before the delete in a
+  separate transaction (still leaves a window — the delete must be in the same transaction as the recheck).
+- **Files:** public/js/cache.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs,
+  docs/phases/P31-bounded-offline-cache.md, docs/WORKLOG.md.
+- **Commits:** `fix(cache): recheck pending work atomically at delete and gate prune across tabs`.
+- **Tested:** `npm test` 364/364 (4 new cache tests: a pending write landing via the claim seam between enumeration
+  and the delete → scope survives with its outbox; a scope another tab holds active via the stub gate → skipped; the
+  Web-Locks-unavailable fallback → nothing pruned; and a REAL shared Web Lock held by `holdActiveScope` → the default
+  gate skips that scope). `npm run test:e2e` 44/44 in Chrome (new: a real-IndexedDB race where the claim seam commits
+  an outbox just before the atomic recheck+delete and the scope keeps its queued work). Semgrep `p/default` 0
+  findings; both portable builds (47 modules, 1343 KB); guard/records/githook self-tests pass.
+- **Pending:** —
+
 ## 2026-12-19 — P31: bound the offline IndexedDB cache across repository scopes
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** `cache.js` now tracks each repository scope with a reserved meta record (`__scope__` → `{ v, lastUsed }`,

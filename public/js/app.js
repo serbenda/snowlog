@@ -17,7 +17,7 @@ import { rewriteLinks, linkChanges } from './links.js';
 import * as Ed from './editor.js';
 import { searchNotes, tagCounts, fold } from './search.js';
 import { makeBackup, openBackup, parseBackup } from './backup.js';
-import { openCache, pruneCache } from './cache.js';
+import { openCache, pruneCache, holdActiveScope } from './cache.js';
 import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch } from './sketch-scene.js';
@@ -157,6 +157,7 @@ const S = {
   drawText: new Map(), // drawing id -> { ver, note } with its text, for search (memory only)
   indexReady: null,
   calMonth: null,
+  cacheLock: null, // { scope, release }: the shared Web Lock marking this scope active, so another tab won't prune it
 };
 // Settings in force: config.js as the base, the vault's own ("Settings" in the app) on top.
 const DEFAULTS = { ...(CONFIG.workspace || {}), lockAfterMinutes: CONFIG.lockAfterMinutes, backupReminderDays: CONFIG.backupReminderDays };
@@ -490,6 +491,17 @@ const noteCache = () => openCache(cacheScope());
 // cache.js). Called on every online vault open (enterApp).
 async function maintainCache() {
   const scope = cacheScope();
+  // Hold a shared lock on the active scope so a prune in another tab can't claim it exclusively and delete its cache
+  // while it is open here (released on lock/logout in wipe()). Several tabs on the same vault share it.
+  if (S.cacheLock?.scope !== scope) {
+    S.cacheLock?.release?.();
+    const lock = { scope, release: null };
+    S.cacheLock = lock;
+    try {
+      const release = await holdActiveScope(scope);
+      if (S.cacheLock === lock) lock.release = release; else release();
+    } catch { /* best effort: without the lock, the atomic pending recheck still protects unsynced work */ }
+  }
   try { await openCache(scope).touch(); } catch { /* only a slower cache */ }
   await pruneCache(scope);
 }
@@ -1512,6 +1524,9 @@ async function forgetAndLogin() {
 // Locking
 function wipe() {
   clearTimeout(S.saveTimer);
+  // Release the active-scope cache lock so other tabs can prune this scope once it is no longer open here.
+  S.cacheLock?.release?.();
+  S.cacheLock = null;
   S.cred = null;
   S.dek = null;
   S.repo = null;
