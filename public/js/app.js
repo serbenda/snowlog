@@ -7,7 +7,7 @@ import { WELCOMES } from './welcome.js';
 import * as C from './crypto.js';
 import * as Auth from './auth.js';
 import { GitHubRepo, isMissingRepo } from './github.js';
-import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName, conflictName } from './vault.js';
+import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName, conflictName, isNetworkError } from './vault.js';
 import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
 import { planImport, formatBytes, readImportFiles } from './import.js';
 import { exampleSpace } from './examples.js';
@@ -808,11 +808,10 @@ async function afterAuth(errEl, button) {
   const done = button ? busy(button, tr('Connecting…')) : () => {};
   try {
     S.repo = makeRepo();
-    const info = await S.repo.check();
-    // The notes repository MUST be private: anything written to a public one (ciphertext, vault metadata, history,
-    // file sizes and commit times) would be world-readable. Refuse it here, before any vault read or write, whether
-    // it was typed, picked or created, and even if it was made public after the device last opened it.
-    if (info && info.private === false) throw new Error('repo_public');
+    // Require a confirmed PRIVATE repository before any vault read or write (typed, picked or created). A network
+    // failure at first sign-in is retryable (there is no cached vault to fall back to yet); a public repo throws
+    // repo_public and is handled below.
+    if ((await repoVisibility()) !== 'private') throw new TypeError('no connection');
     const vaultFile = await Vault.fetchVaultFile(S.repo);
     done();
     if (!vaultFile) showCreate();
@@ -843,6 +842,27 @@ async function afterAuth(errEl, button) {
     if (errEl) showError(errEl, e);
     else showLogin(errText(e));
   }
+}
+
+// Fail-closed private-repo guard, shared by every path that reads from, writes to, or syncs the notes repository.
+// The repository MUST be private: anything written to a public one (ciphertext, vault metadata, history, file
+// sizes and commit times) would be world-readable. check() is the source of truth:
+//   - returns 'private' ONLY when check() confirms `private === true` (a strict boolean);
+//   - THROWS Error('repo_public') for any confirmed non-private answer — `private === false`, missing, null or a
+//     non-boolean (e.g. the string "false"): never trust a non-boolean as private;
+//   - returns 'offline' when check() could not run for lack of network, so the caller can decide (a returning
+//     device keeps working on its cached vault, but a write/sync is refused until it can confirm private again);
+//   - lets any other error (a 404 for a missing/renamed repo, a 401/403) bubble up to the caller.
+async function repoVisibility() {
+  let info;
+  try {
+    info = await S.repo.check();
+  } catch (e) {
+    if (isNetworkError(e)) return 'offline';
+    throw e;
+  }
+  if (info?.private === true) return 'private';
+  throw new Error('repo_public');
 }
 
 function makeRepo() {
@@ -1017,6 +1037,10 @@ function showUnlock(vaultFile, { fresh = false, message = '' } = {}) {
 
 // With the DEK already decrypted: recover the stored credentials if needed, and open.
 async function afterUnlock(fresh, pass = null) {
+  // Whether this repository has been confirmed PRIVATE this unlock. A fresh unlock came through afterAuth, which
+  // already confirmed it; a returning device confirms it below. If it could not be confirmed (genuinely offline),
+  // the vault is forced offline so saves only queue and no direct push lands until a guarded sync confirms private.
+  let confirmedPrivate = fresh;
   if (!fresh) {
     S.cred = await Auth.loadCred(S.dek);
     if (!S.cred) {
@@ -1029,8 +1053,18 @@ async function afterUnlock(fresh, pass = null) {
       return showLogin(errText(new Error('session_expired')));
     }
     S.repo = makeRepo();
-    // Updates the local copy of vault.json in case it changed on another device.
+    // Fail-closed private-repo guard BEFORE any returning-device read, write or sync: a repository made public
+    // since the last session must not be read, indexed or synced. If the device is genuinely offline we carry on
+    // with the cached vault (loadIndex falls back to the cache) and re-check before any later sync/push.
     try {
+      confirmedPrivate = (await repoVisibility()) === 'private';
+    } catch (e) {
+      if (e?.message === 'repo_public') { S.dek = null; return showUnlock(S.vaultFile, { message: errText(e) }); }
+      if (isMissingRepo(e)) { S.dek = null; return showRepoSetup(); }
+      confirmedPrivate = false; // any other error: treat as offline and open the cached vault
+    }
+    // Updates the local copy of vault.json in case it changed on another device (only when confirmed private+online).
+    if (confirmedPrivate) try {
       const remote = await Vault.fetchVaultFile(S.repo);
       if (remote) {
         // If the passphrase was changed or the key rotated on another device, it opens with the new vault.json.
@@ -1075,6 +1109,9 @@ async function afterUnlock(fresh, pass = null) {
   await Auth.saveCred(S.dek, S.cred);
   S.vault = new Vault(S.repo, S.dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
   await S.vault.loadIndex();
+  // Private not confirmed (the check could not run): keep the vault offline even if the index happened to load from
+  // the network, so saves only queue and the guarded sync (which re-confirms private) is the only thing that pushes.
+  if (!confirmedPrivate) S.vault.offline = true;
   enterApp();
   afterVaultOpened();
   if (S.vault.outbox.size && !S.vault.offline) trySync();
@@ -1110,6 +1147,9 @@ function showRecover(vaultFile, fresh) {
         if (!S.cred) throw new Error('session_expired');
         S.repo = makeRepo();
       }
+      // Recovery rewrites vault.json — a push. Require a confirmed private repo first (fail closed: a public repo is
+      // refused, and recovery cannot run offline).
+      if ((await repoVisibility()) !== 'private') throw new Error('offline');
       S.vault = new Vault(S.repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       await S.vault.writeVaultFile(updated);
       await keepVaultFile(updated);
@@ -1241,6 +1281,8 @@ function showRecoverShared(vaultFile, fresh) {
     if (p1.value !== p2.value) return showError(err, tr('The two passphrases do not match.'));
     const done = busy(btn, tr('Recovering…'));
     try {
+      // Shared recovery rewrites vault.json too — a push. Require a confirmed private repo first (fail closed).
+      if ((await repoVisibility()) !== 'private') throw new Error('offline');
       const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       p1.value = '';
       p2.value = '';
@@ -2707,6 +2749,9 @@ function trySync() {
   const vault = S.vault;
   syncing = (async () => {
     try {
+      // Never push to a non-private repo. repoVisibility() throws repo_public for a confirmed public one; a network
+      // failure means we are really offline, so defer (the usual 'offline' handling) and retry on the next reconnect.
+      if ((await repoVisibility()) !== 'private') throw new Error('offline');
       await saveNow();
       const res = await vault.sync();
       if (S.vault !== vault) return;
@@ -2726,6 +2771,7 @@ function trySync() {
       ensureIndex().catch(() => {});
     } catch (e) {
       if (e.message === 'key_changed') keyChanged();
+      else if (e.message === 'repo_public') notice(errText(e), 'error');
       else if (e.message !== 'offline') notice(trf('Could not sync: {error}', { error: errText(e) }), 'error');
     } finally {
       syncing = null;

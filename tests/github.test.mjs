@@ -209,6 +209,31 @@ test('the 401-refresh retry of listRepos/createRepo keeps the API-root URL (repo
   }
 });
 
+// P30 confirmation finding 2: listRepos must treat `private` as a STRICT boolean — missing, null, "false", 0 or 1
+// are NOT private (fail closed), so the picker can never offer a public repo as if it were private.
+test('listRepos marks a repo private only for an exact boolean true', async () => {
+  const prev = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve(new Response(JSON.stringify([
+    { full_name: 'o/is-true', private: true },
+    { full_name: 'o/is-false', private: false },
+    { full_name: 'o/missing' },
+    { full_name: 'o/null', private: null },
+    { full_name: 'o/string', private: 'false' },
+    { full_name: 'o/zero', private: 0 },
+    { full_name: 'o/one', private: 1 },
+  ]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  try {
+    const list = await new GitHubRepo({ owner: 'o', repo: 'r', branch: 'main' }, async () => 't', null).listRepos();
+    const priv = Object.fromEntries(list.map((r) => [r.full_name, r.private]));
+    assert.equal(priv['o/is-true'], true);
+    for (const n of ['o/is-false', 'o/missing', 'o/null', 'o/string', 'o/zero', 'o/one']) {
+      assert.equal(priv[n], false, `${n} must not read as private`);
+    }
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
 // A non-ok response whose body reads promptly (not aborted) stays a real GitHubError with the status.
 test('a non-ok response with a prompt body stays a GitHubError (not a timeout)', async () => {
   const orig = globalThis.fetch;

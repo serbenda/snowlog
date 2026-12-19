@@ -133,4 +133,21 @@ surfaced, not retried silently. Nothing destructive is auto-accepted.
   - Nit: `docs/STATE.md` "Last updated" bumped to 2026-12-19.
   Re-verified: `npm test` 350/350; `npm run test:e2e` 35/35 (Chrome); Semgrep `p/default` 0 findings;
   check-records/guard/githook self-tests and both portable builds (47 modules, 1326 KB) pass.
+- **Second cross-review fixes (2026-12-19, HIGH + MED; phase stays ✅):** the private-repo guard was only on
+  first-run `afterAuth`, so returning devices bypassed it.
+  - A single shared **fail-closed** `repoVisibility()` guard now backs every path: it returns `'private'` only for a
+    strict boolean `private === true`, throws `repo_public` for any confirmed non-private answer (false, missing,
+    null, non-boolean), and returns `'offline'` when `check()` can't run (no network). Wired into the
+    returning-device unlock (`afterUnlock`, before any vault fetch/index load), the recovery writes (`showRecover`,
+    `showRecoverShared`, before the push) and the sync/push (`trySync`, before `saveNow`/`sync`).
+  - A repo made public since last session is refused at unlock (dek cleared, repo_public message, no read, index,
+    recovery write or sync). A genuinely offline returning device still opens its cached vault but is forced
+    `offline` so saves only queue; the guarded sync re-confirms private on reconnect and refuses to push to a
+    now-public repo. `listRepos` maps `private` as `r.private === true`, and `afterAuth` requires a strict
+    `private === true`, so a non-boolean never reads as private.
+  - Tests: `listRepos` strict-boolean (missing/null/"false"/0/1/true/false); e2e — a returning device refuses a
+    repo made public (asserting zero reads and zero writes via the fake's call counters) and a truly-offline
+    returning device opens the cached vault but refuses to sync when the repo is public on reconnect (zero writes).
+  Re-verified: `npm test` 351/351; `npm run test:e2e` 37/37 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, ~1329 KB) pass.
 - **PR:** —

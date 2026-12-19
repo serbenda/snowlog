@@ -178,6 +178,50 @@ test('a public notes repository is refused before any vault read or write', { sk
   await page.close();
 });
 
+test('a returning device refuses a repository made public since last session (no read, index, write or sync)', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.click('.ribbon [data-action=lock]'); // keep the cached vault; come back as a returning device
+  // The repository is made public while we were away.
+  fake.setPrivate(false);
+  fake.resetCalls();
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.fill('#pp', PASS);
+  await page.click('button', 'Unlock');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  const calls = fake.calls();
+  assert.equal(calls.read, 0, 'no vault/index read happened');
+  assert.equal(calls.write, 0, 'no recovery/sync write happened');
+  assert.ok(await page.eval('document.querySelector("#app").hidden'), 'the vault was not opened');
+  await page.close();
+});
+
+test('a truly-offline returning device opens the cached vault but refuses to sync when the repo is public on reconnect', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.click('.ribbon [data-action=lock]');
+  await unlock(page); // one online unlock first, so the encrypted index is cached for the offline open
+  await page.click('.ribbon [data-action=lock]');
+  // Come back with no connection: the cached vault must still open (offline), without confirming visibility.
+  fake.setNetworkDown(true);
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.fill('#pp', PASS);
+  await page.click('button', 'Unlock');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  // Back online, but the repository is now public: the guarded sync must refuse to push.
+  fake.setNetworkDown(false);
+  fake.setPrivate(false);
+  fake.resetCalls();
+  await page.eval('window.dispatchEvent(new Event("online"))');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => n.textContent.includes("private repository"))', 30000);
+  assert.equal(fake.calls().write, 0, 'nothing was pushed to the now-public repository');
+  await page.close();
+});
+
 test('safe reading: a note\'s HTML does not run and the CSP does not complain', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

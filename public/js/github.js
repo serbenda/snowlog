@@ -114,7 +114,9 @@ export class GitHubRepo {
   // A fine-grained token returns only the repositories it is scoped to; a classic one, everything it can reach.
   async listRepos() {
     const list = await this.request('GET', '/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member', { repoScoped: false });
-    return Array.isArray(list) ? list.map((r) => ({ full_name: r.full_name, private: !!r.private })).filter((r) => typeof r.full_name === 'string') : [];
+    // `private` is kept STRICTLY: only an exact boolean true is private. A missing, null or non-boolean value (e.g.
+    // the string "false") must never read as private — the picker and the vault guard fail closed on it.
+    return Array.isArray(list) ? list.map((r) => ({ full_name: r.full_name, private: r.private === true })).filter((r) => typeof r.full_name === 'string') : [];
   }
 
   // sha of the branch's last commit, or null if the repository is empty.

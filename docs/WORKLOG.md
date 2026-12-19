@@ -16,6 +16,37 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: close two more private-repo invariant bypasses (HIGH + MED)
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** a second Codex pass found the private-repo guard was only on first-run `afterAuth`. Added a single
+  shared, fail-closed `repoVisibility()` guard (reads `check()`): returns `'private'` only for a strict boolean
+  `private === true`, throws `repo_public` for any confirmed non-private answer (false, missing, null or a
+  non-boolean such as the string "false"), and returns `'offline'` when `check()` can't run for lack of network.
+  Wired it into every path that reads, writes or syncs the notes repo — not just first run:
+  (1) returning-device unlock (`afterUnlock`, before any vault fetch/index load): a repo made public since last
+  session is refused (dek cleared, repo_public message, no read/index/sync); genuinely offline, the cached vault
+  still opens but is forced `offline` so saves only queue and no direct push lands until a guarded sync re-confirms
+  private; (2) recovery writes (`showRecover` and `showRecoverShared`, before `writeVaultFile`/`recoverShared`);
+  (3) sync/push (`trySync`, before `saveNow`/`sync`): public → surfaced, offline → deferred. Also hardened the
+  strict-boolean check in `afterAuth` and made `listRepos` map `private` as `r.private === true` so the picker can
+  never treat a non-boolean as private.
+- **Why:** HIGH — a returning device (and the cached-vault recovery path) opened the vault and could receive queued
+  sync WITHOUT any visibility check, so a repo made public between sessions would get its ciphertext, metadata,
+  history, sizes and timing pushed to a world-readable repo. MED — the guard accepted null/missing/non-boolean
+  `private` and `listRepos` coerced with `!!`, both failing OPEN. The invariant must hold on every path and fail
+  closed, while still allowing legitimate offline use of a cached vault.
+- **Rejected:** checking visibility inside every `vault.commit` (an extra GET per save; unnecessary once the session
+  is forced offline-until-confirmed, so only the guarded sync pushes); re-checking on every cached unlock when
+  offline (can't — no network; we force offline and re-check at sync instead); trusting `navigator.onLine`.
+- **Files:** public/js/app.js, public/js/github.js, tests/github.test.mjs, tests/fake-github.mjs,
+  tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` (new: `listRepos` strict-boolean for private=missing/null/"false"/0/1/true/false);
+  `npm run test:e2e` in Chrome (new: a returning device refuses a repo made public — no read/index/write/sync and
+  the message shows; a truly-offline returning device opens the cached vault but refuses to sync when the repo is
+  public on reconnect — nothing pushed). Semgrep `p/default` 0; record/guard/githook self-tests and both portable
+  builds. (Counts recorded in the Result.)
+- **Pending:** open the `development → main` PR (owner merges).
+
 ## 2026-12-19 — P30: cross-review fixes (two MEDIUM)
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** fixed the two MEDIUM findings from the Codex adversarial pass. (1) Privacy invariant: the create-or-pick

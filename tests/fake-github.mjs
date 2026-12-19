@@ -15,7 +15,10 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, c
   const commits = new Map(); // sha -> { parent, files: Map }
   const trees = new Map(); // sha -> Map
   let repoExists = exists;
+  let isPrivate = privateRepo;
+  let networkDown = false; // simulate a device with no connection (every request rejects, as fetch would)
   const created = []; // names created through POST .../repos
+  const calls = { check: 0, read: 0, write: 0 }; // repo visibility checks, vault/index reads, and writes/pushes
   let head = null;
   let n = 0;
   let graphqlCalls = 0;
@@ -33,8 +36,16 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, c
   }
 
   async function fetchImpl(url, opts = {}) {
+    if (networkDown) throw new TypeError('Failed to fetch'); // no connection: the browser sees a network error
     const u = new URL(url);
     const method = opts.method || 'GET';
+    // Count what matters for the privacy-invariant tests: repo visibility checks, vault/index reads, and writes.
+    if (u.href.startsWith(base)) {
+      const p = u.pathname.slice(new URL(base).pathname.length);
+      if (p === '' && method === 'GET') calls.check += 1;
+      else if (method !== 'GET') calls.write += 1;
+      else if (p.startsWith('/contents/') || p.startsWith('/git/ref') || p.startsWith('/commits') || p.startsWith('/git/commits')) calls.read += 1;
+    } else if (u.href === 'https://api.github.com/graphql') calls.read += 1;
     if (u.href === 'https://api.github.com/user' && method === 'GET') return json(200, { login: owner });
     // Account-level endpoints (not scoped to one repository): list and create repositories (P30).
     if (u.pathname === '/user/repos' && method === 'GET') {
@@ -53,7 +64,7 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, c
     const body = opts.body ? JSON.parse(opts.body) : null;
 
     if (!repoExists) return json(404, { message: 'Not Found' }); // the repository does not exist yet (first run)
-    if (path === '' && method === 'GET') return json(200, { full_name: `${owner}/${repo}`, private: privateRepo });
+    if (path === '' && method === 'GET') return json(200, { full_name: `${owner}/${repo}`, private: isPrivate });
     if (u.href === 'https://api.github.com/graphql' && method === 'POST') {
       graphqlCalls += 1;
       const data = {};
@@ -151,6 +162,11 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, c
     // The repository names created through POST .../repos, and whether the configured one now exists (P30).
     createdRepos: () => [...created],
     repoExists: () => repoExists,
+    // P30 privacy-invariant controls: flip visibility, cut the network, and count checks/reads/writes.
+    setPrivate: (v) => { isPrivate = !!v; },
+    setNetworkDown: (v) => { networkDown = !!v; },
+    calls: () => ({ ...calls }),
+    resetCalls: () => { calls.check = 0; calls.read = 0; calls.write = 0; },
     graphqlCalls: () => graphqlCalls,
     // Simulates another device writing a file.
     externalWrite(path, content) {
