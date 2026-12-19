@@ -37,7 +37,10 @@ export class GitHubRepo {
     return `${this.api}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
   }
 
-  async request(method, path, { body, accept = 'application/vnd.github+json', retry = true, graphql = false, timeout = REQUEST_TIMEOUT } = {}) {
+  // repoScoped true (the default) addresses this repository (`…/repos/owner/repo{path}`); false addresses the API
+  // root (`…{path}`), for account-level calls that are not about one repository yet (listing/creating repositories
+  // at sign-in). Same token, same bounded timeout and 401-refresh as every other call.
+  async request(method, path, { body, accept = 'application/vnd.github+json', retry = true, graphql = false, timeout = REQUEST_TIMEOUT, repoScoped = true } = {}) {
     const token = await this.getToken();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
@@ -46,7 +49,7 @@ export class GitHubRepo {
     // the fetch OR decoding the body — becomes the retryable 'timeout'/TimeoutError. Anything else (a real network
     // error) stays a TypeError, which the app already treats as offline.
     try {
-      const res = await fetch(graphql ? this.graphqlUrl : `${this.base}${path}`, {
+      const res = await fetch(graphql ? this.graphqlUrl : `${repoScoped ? this.base : this.api}${path}`, {
         method,
         cache: 'no-store',
         signal: controller.signal,
@@ -93,6 +96,23 @@ export class GitHubRepo {
   // Checks that the token can see the repository. Returns the repository data.
   async check() {
     return this.request('GET', '');
+  }
+
+  // Creates this repository (first run, when it does not exist yet). PRIVATE, and NOT auto-initialised: GitHub's
+  // auto_init writes a plaintext README/LICENSE, and nothing in plaintext may ever reach the notes repository
+  // (AGENTS.md) — the vault's first commit (Vault.create → createFirstFile) is the only initialiser. `org` names an
+  // organization to create it under; null creates it under the authenticated user. A token without the scope to
+  // create repositories gets 403, which the caller surfaces (it does not retry).
+  async createRepo(name, { org = null } = {}) {
+    const path = org ? `/orgs/${encodeURIComponent(org)}/repos` : '/user/repos';
+    return this.request('POST', path, { repoScoped: false, timeout: WRITE_TIMEOUT, body: { name, private: true, auto_init: false } });
+  }
+
+  // The repositories the token can see (to pick an existing one at sign-in), newest first: [{ full_name, private }].
+  // A fine-grained token returns only the repositories it is scoped to; a classic one, everything it can reach.
+  async listRepos() {
+    const list = await this.request('GET', '/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member', { repoScoped: false });
+    return Array.isArray(list) ? list.map((r) => ({ full_name: r.full_name, private: !!r.private })).filter((r) => typeof r.full_name === 'string') : [];
   }
 
   // sha of the branch's last commit, or null if the repository is empty.
@@ -254,3 +274,8 @@ export class GitHubRepo {
 function encodePath(path) {
   return path.split('/').map(encodeURIComponent).join('/');
 }
+
+// The notes repository is missing at sign-in: GitHub answers 404 for a repository that does not exist AND for one the
+// token cannot see (it does not leak which), so both lead to the create-or-pick step. Not a timeout (retryable) nor a
+// 401/403 (token problem, handled apart).
+export const isMissingRepo = (e) => e?.status === 404;

@@ -3,9 +3,16 @@
 // Fake in-memory GitHub to test the vault without a network.
 // It implements only the endpoints that js/github.js uses.
 
-export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
+// exists: the repository is already there (the usual case). false starts with it MISSING — check() 404s until a
+//   POST .../repos creates it (P30 first run); then it is an empty repository (no head), as GitHub leaves it.
+// canCreate: false makes every create POST answer 403 (a token without the scope to create repositories).
+// visibleRepos: the full_names GET /user/repos returns (to pick an existing one); null = just this repository when it
+//   exists.
+export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, canCreate = true, visibleRepos = null } = {}) {
   const commits = new Map(); // sha -> { parent, files: Map }
   const trees = new Map(); // sha -> Map
+  let repoExists = exists;
+  const created = []; // names created through POST .../repos
   let head = null;
   let n = 0;
   let graphqlCalls = 0;
@@ -26,10 +33,23 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
     const u = new URL(url);
     const method = opts.method || 'GET';
     if (u.href === 'https://api.github.com/user' && method === 'GET') return json(200, { login: owner });
+    // Account-level endpoints (not scoped to one repository): list and create repositories (P30).
+    if (u.pathname === '/user/repos' && method === 'GET') {
+      const names = visibleRepos || (repoExists ? [`${owner}/${repo}`] : []);
+      return json(200, names.map((full) => ({ full_name: full, private: true })));
+    }
+    if ((u.pathname === '/user/repos' || /^\/orgs\/[^/]+\/repos$/.test(u.pathname)) && method === 'POST') {
+      if (!canCreate) return json(403, { message: 'Resource not accessible by personal access token' });
+      const made = JSON.parse(opts.body);
+      created.push(made.name);
+      if (made.name === repo) repoExists = true; // creating THIS repo makes it exist (empty)
+      return json(201, { full_name: `${u.pathname.startsWith('/orgs/') ? decodeURIComponent(u.pathname.split('/')[2]) : owner}/${made.name}`, private: !!made.private });
+    }
     if (!u.href.startsWith(base) && u.href !== 'https://api.github.com/graphql') return json(404, { message: 'Not Found' });
     const path = decodeURIComponent(u.pathname.slice(new URL(base).pathname.length));
     const body = opts.body ? JSON.parse(opts.body) : null;
 
+    if (!repoExists) return json(404, { message: 'Not Found' }); // the repository does not exist yet (first run)
     if (path === '' && method === 'GET') return json(200, { full_name: `${owner}/${repo}`, private: true });
     if (u.href === 'https://api.github.com/graphql' && method === 'POST') {
       graphqlCalls += 1;
@@ -125,6 +145,9 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes' } = {}) {
     fetch: fetchImpl,
     files: () => new Map(head ? commits.get(head).files : []),
     commitCount: () => commits.size,
+    // The repository names created through POST .../repos, and whether the configured one now exists (P30).
+    createdRepos: () => [...created],
+    repoExists: () => repoExists,
     graphqlCalls: () => graphqlCalls,
     // Simulates another device writing a file.
     externalWrite(path, content) {

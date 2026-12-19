@@ -3,7 +3,8 @@
 // P29: the GitHub client bounds every request, so a stalled connection cannot leave the UI busy for ever.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GitHubRepo } from '../public/js/github.js';
+import { GitHubRepo, isMissingRepo } from '../public/js/github.js';
+import { createFakeGitHub } from './fake-github.mjs';
 
 const repoOf = () => new GitHubRepo({ owner: 'o', repo: 'r', branch: 'main' }, async () => 'token', null);
 
@@ -93,6 +94,85 @@ test('a non-ok response whose error body stalls is a timeout, not a GitHubError'
     assert.ok(Date.now() - started < 2000, 'it failed within the bound instead of hanging');
   } finally {
     globalThis.fetch = orig;
+  }
+});
+
+// P30: the first-run create-or-pick notes repository. The client can detect a missing repository, create a private
+// one (no plaintext README), and list the repositories the token can see — all over the same single-repo client.
+const clientOn = (fake, { owner = 'serbenda', repo = 'snowlog-notes' } = {}) => new GitHubRepo({ owner, repo, branch: 'main' }, async () => 'token', null);
+
+test('a missing repository is detected: check() 404s and isMissingRepo is true (not a timeout or token error)', async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false });
+  const prev = globalThis.fetch;
+  globalThis.fetch = fake.fetch;
+  try {
+    const repo = clientOn(fake);
+    await assert.rejects(() => repo.check(), (e) => e.status === 404 && isMissingRepo(e));
+  } finally {
+    globalThis.fetch = prev;
+  }
+  assert.equal(isMissingRepo({ status: 404 }), true);
+  for (const e of [{ status: 403 }, { status: 401 }, { name: 'TimeoutError', message: 'timeout' }, new TypeError('x'), null]) {
+    assert.equal(isMissingRepo(e), false);
+  }
+});
+
+test('createRepo makes a PRIVATE, non-auto-initialised repository under the user, and then check() finds it empty', async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false });
+  const bodies = [];
+  const prev = globalThis.fetch;
+  globalThis.fetch = (url, opts) => { if (opts?.method === 'POST' && new URL(url).pathname.endsWith('/repos')) bodies.push(JSON.parse(opts.body)); return fake.fetch(url, opts); };
+  try {
+    const repo = clientOn(fake);
+    await assert.rejects(() => repo.check(), (e) => isMissingRepo(e));
+    await repo.createRepo('snowlog-notes'); // no org → under the user (/user/repos)
+    assert.deepEqual(bodies, [{ name: 'snowlog-notes', private: true, auto_init: false }], 'private, no auto_init (no plaintext README)');
+    assert.deepEqual(fake.createdRepos(), ['snowlog-notes']);
+    assert.equal(fake.repoExists(), true);
+    const data = await repo.check(); // now it exists
+    assert.equal(data.private, true);
+    assert.equal(await repo.fetchHead(), null, 'the created repository is empty (the vault commit initialises it)');
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test('createRepo under an organization posts to /orgs/{org}/repos', async () => {
+  const fake = createFakeGitHub({ owner: 'acme', repo: 'notes', exists: false });
+  const paths = [];
+  const prev = globalThis.fetch;
+  globalThis.fetch = (url, opts) => { if (opts?.method === 'POST') paths.push(new URL(url).pathname); return fake.fetch(url, opts); };
+  try {
+    await clientOn(fake, { owner: 'acme', repo: 'notes' }).createRepo('notes', { org: 'acme' });
+    assert.deepEqual(paths, ['/orgs/acme/repos']);
+    assert.equal(fake.repoExists(), true);
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test('a token without the scope to create repositories gets a 403 (surfaced, not retried)', async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false, canCreate: false });
+  const prev = globalThis.fetch;
+  globalThis.fetch = fake.fetch;
+  try {
+    await assert.rejects(() => clientOn(fake).createRepo('snowlog-notes'), (e) => e.status === 403);
+    assert.equal(fake.repoExists(), false, 'nothing was created');
+  } finally {
+    globalThis.fetch = prev;
+  }
+});
+
+test('listRepos returns the repositories the token can see, as { full_name, private }', async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', visibleRepos: ['serbenda/snowlog-notes', 'serbenda/diary', 'acme/team-notes'] });
+  const prev = globalThis.fetch;
+  globalThis.fetch = fake.fetch;
+  try {
+    const list = await clientOn(fake).listRepos();
+    assert.deepEqual(list.map((r) => r.full_name), ['serbenda/snowlog-notes', 'serbenda/diary', 'acme/team-notes']);
+    assert.ok(list.every((r) => r.private === true));
+  } finally {
+    globalThis.fetch = prev;
   }
 });
 

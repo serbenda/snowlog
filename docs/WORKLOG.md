@@ -16,6 +16,29 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: create/list the notes repository over the existing client
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** added to the GitHub client (`public/js/github.js`) the account-level calls the first-run step needs:
+  `createRepo(name, { org })` (POST `/user/repos` or `/orgs/{org}/repos`, `private: true`, `auto_init: false`),
+  `listRepos()` (GET `/user/repos`, newest first, mapped to `{ full_name, private }`), and an `isMissingRepo(e)`
+  helper (a 404 from `check()`). `request()` grew a `repoScoped` option (default true) so these account-level calls
+  hit the API root instead of `…/repos/owner/repo` while keeping the same token, the P29 bounded timeout
+  (`WRITE_TIMEOUT` for the create write) and the 401-refresh. Extended the fake GitHub (`tests/fake-github.mjs`)
+  with `exists`/`canCreate`/`visibleRepos` options and the two account endpoints, exposing `createdRepos()` and
+  `repoExists()`.
+- **Why:** so the onboarding step can detect a missing repository, create a private one or list the repositories the
+  token can see, reusing the one hardened client rather than a second fetch path with its own (missing) timeout and
+  refresh. `auto_init: false` keeps the notes repository free of any plaintext file (AGENTS.md).
+- **Rejected:** `auto_init: true` (writes a plaintext README/LICENSE); a separate bare-`fetch` helper (would bypass
+  the P29 timeout/retry work); a search API for the pick list (an extra scope and more surface than listing the
+  token's own repositories).
+- **Files:** public/js/github.js, tests/github.test.mjs, tests/fake-github.mjs.
+- **Commits:** this one.
+- **Tested:** `node --test tests/github.test.mjs` — 11/11, incl. missing-repo detection, create under user vs org
+  (asserting `private`/no-`auto_init`), the 403 no-scope case (nothing created) and the list; the fake-GitHub
+  consumers (`vault`, `cache`, `shared`) stay green (68/68).
+- **Pending:** the onboarding step (`showRepoSetup`), the 404 routing, i18n and the e2e walkthrough.
+
 ## 2026-12-19 — P30: plan the first-run create-or-pick notes repository
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** opened P30 — the deferred first-run usability item from P29. Wrote the phase file (goal, In/Out, the
