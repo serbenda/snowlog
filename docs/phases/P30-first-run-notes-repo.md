@@ -1,0 +1,90 @@
+# P30 — First run: create or pick the private notes repository
+
+- **Stage:** S3
+- **Status:** ⏳ in progress
+- **Issue:** —
+- **Dates:** 2026-12-19 → 2026-12-19
+- **Owner approvals:** 2026-12-19 the owner asked to keep working through the audit's deferred follow-ups; this is
+  the first-run usability item ("First run assumes the private notes repo already exists", recorded in P29 Scope as
+  "The first-run 'create & pick the notes repo' step").
+
+## Goal
+A brand-new user who signs in with a token but has no notes repository yet is guided, right after the token step, to
+**create** a new private notes repository or **pick** an existing one — instead of the app assuming `…-notes` already
+exists and dead-ending on a 404 ("… cannot be found").
+
+## Scope
+**In (Snowlog's own code: `public/js/app.js`, `public/js/github.js`, the 7 non-English dictionaries, tests):**
+- Detect the missing/empty/unseeable notes repository at sign-in: when `check()` 404s (the repo does not exist, or
+  the token cannot see it), route to the new step instead of the dead-end error. (The already-handled empty-repo
+  case — the repo exists but has no `vault.json` — still flows to "Create your vault".)
+- A resumable onboarding step (`showRepoSetup`) reached with the token already entered, offering:
+  - (a) **Create** a new **private** repository via the GitHub API (default name = the typed `…-notes` convention;
+    `private: true`, `auto_init: false` so no plaintext README/LICENSE is ever written — the vault's first commit
+    initialises it through the existing `createFirstFile` path). Confirmed in-UI before anything is created.
+  - (b) **Pick** an existing repository the token can see (`GET /user/repos`), filtered by the company policy's
+    allowed owners.
+  - A way back to the sign-in screen to type a different name, and a link to create the repository by hand on
+    GitHub, then try again.
+- The token must have the scope to create a repository; if it does not (**403**), explain clearly and let the user
+  create it themselves or pick one — do **not** loop.
+- Persist the chosen/created repository (`Auth.chooseRepo`) and continue the existing unlock/vault-init flow cleanly
+  (first vault file, recovery code, keyring — exactly as the normal path expects).
+- Localize every new string in all 8 dictionaries; keep the step accessible (lock-screen focus handling + P29's
+  focus-trapped/inert confirm modal) and responsive (safe-area, scrollable), with save-state/error surfacing
+  consistent with P29 (keep the credentials and offer Retry on a timeout).
+- Reuse P29's bounded-timeout/retry GitHub client (`WRITE_TIMEOUT` for the create write).
+
+**Out:**
+- Full repository management (rename, delete, transfer, visibility change) — not built; the user manages the
+  repository on GitHub.
+- Any change to the P28/P29 engine contract or the copied engine files.
+- Any new network destination, CSP change, dependency or stored-data shape (creating a repository is a write over
+  the existing client with the existing token).
+
+## Acceptance criteria
+- [ ] Signing in with a token against a repository that does not exist reaches the create-or-pick step, not the
+      "… cannot be found" dead-end.
+- [ ] "Create" makes a **private** repository (no plaintext README), after an explicit in-UI confirmation, then
+      continues to "Create your vault" and an unlocked vault.
+- [ ] A token without repo-creation scope (403) shows a clear explanation and the pick / create-it-yourself paths,
+      and does not loop.
+- [ ] "Pick" lists the repositories the token can see (policy-filtered) and continues to unlock/create for the
+      chosen one.
+- [ ] The empty-repo case (repo exists, no vault) still flows to "Create your vault".
+- [ ] Every new string is translated in all 8 dictionaries; the i18n tests stay green.
+- [ ] `npm test`, `npm run test:e2e`, Semgrep `p/default`, `test-guard.sh`, `test-check-records.sh`,
+      `test-githooks.sh`, both portable builds and a live CDP interface check at 375/768/1280 light+dark all pass.
+
+## Plan
+1. `docs: plan P30` (this file, ROADMAP row, STATE, WORKLOG).
+2. `feat(github)`: `createRepo` and `listRepos` on the client (non-repo-scoped request path, P29 timeouts) and an
+   `isMissingRepo` helper; unit tests incl. user vs org, the 403 no-scope case and the list.
+3. `feat(onboarding)`: `showRepoSetup`, the 404 routing in `afterAuth`, persistence and continuation; strings in all
+   8 dictionaries; unit test for the detection/empty-repo case and an e2e walkthrough of first-run reaching the step
+   and continuing to an unlocked vault (fake-GitHub harness, incl. the 403 and empty-repo cases).
+4. `npm test` + e2e + scanners + builds + CDP check at 375/768/1280 light+dark; then `/close-phase`.
+
+## Security impact
+Touches THREAT_MODEL's "GitHub API responses" entry point and the GitHub token asset. No new entry point, network
+destination, CSP change or stored-data shape: creating a repository is a `POST /user/repos` (or `/orgs/{org}/repos`)
+over the **existing** client and the user's **existing** token, to the already-allowed GitHub API origin. The repo is
+created **private** with **no** `auto_init`, so no plaintext file is ever written to the notes repository (AGENTS.md
+"never upload anything in plaintext"); the vault's first commit is the only initialiser. No new secret handling, the
+token is never logged, and the step confirms in-UI before the only write it makes (creating the repository). A 403 is
+surfaced, not retried silently. Nothing destructive is auto-accepted.
+
+## Risks and open questions
+- `GET /user/repos` with a fine-grained token returns the repositories the token is scoped to; a token scoped to a
+  single not-yet-existing repo may list nothing — the create path and the "type a different name" path cover that.
+- Creating in an organisation needs org permission; handled as a 403 like any other missing scope.
+
+---
+
+## Result
+<!-- Filled in with /close-phase. -->
+- **What was done:**
+- **How it was tested:**
+- **What was left out and why:**
+- **Lessons learned:**
+- **PR:** #

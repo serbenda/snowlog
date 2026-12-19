@@ -16,6 +16,23 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: plan the first-run create-or-pick notes repository
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** opened P30 — the deferred first-run usability item from P29. Wrote the phase file (goal, In/Out, the
+  acceptance criteria, the plan and the security impact), added the ROADMAP row under S3 and a Current-work note in
+  STATE. No code yet.
+- **Why:** a brand-new user who signs in with a token but has no notes repository yet hits a 404
+  ("… cannot be found") with no way forward, because the app assumes the `…-notes` repository already exists. The
+  plan records that the fix is Snowlog-only (the copied engine is untouched), adds no new network/CSP/stored-data,
+  creates the repository private with no plaintext README, and confirms in-UI before the one write it makes.
+- **Rejected:** building full repository management (rename/delete/transfer) — out of scope, recorded as such;
+  auto-creating the repo silently (never create without an in-UI confirm); `auto_init: true` (it would write a
+  plaintext README/LICENSE into the notes repo, against AGENTS.md).
+- **Files:** docs/phases/P30-first-run-notes-repo.md, docs/ROADMAP.md, docs/STATE.md.
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh` (STATE 81/150 lines).
+- **Pending:** the github.js client additions, the onboarding step, i18n and tests.
+
 ## 2026-12-19 — P29 part B: i18n seam test made exhaustive (test-only)
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** replaced the hand-maintained indirect-seam list in `tests/i18n.test.mjs` with a structural extractor
