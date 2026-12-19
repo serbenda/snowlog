@@ -38,14 +38,15 @@
   design — kept).
 - **Files:** public/js/cache.js, public/js/vault.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs,
   docs/phases/P31-bounded-offline-cache.md, docs/WORKLOG.md.
-- **Commits:** `feat(cache): bound the offline cache across repository scopes (LRU)`.
+- **Commits:** `feat(cache): bound the offline cache across repository scopes (LRU)`; close in `docs: close P31`.
 - **Tested:** `npm test` 360/360 (9 new cache tests: policy — active never evicted, pending never evicted even past
   the bound, LRU up to the bound, max-age; `touch` stamp; DB-level prune keeping active + pending and dropping the
   oldest; a pre-P31 scope with no meta pruned first; best-effort swallow with no IndexedDB and with a failing
   enumeration; and the cache↔vault pending-key sync check). `npm run test:e2e` 43/43 in Chrome (new: a real-IndexedDB
   prune to a bound of 3 keeping the active scope and a scope with an outbox, dropping the three oldest). Semgrep
-  `p/default`, both portable builds (47 modules, 1339 KB), and the guard/records/githook self-tests: see the close.
-- **Pending:** Close the phase (Result, CHANGELOG, STATE, ROADMAP ✅); THREAT_MODEL reviewed (no control change).
+  `p/default` 0 findings; both portable builds (47 modules, 1339 KB); `check-records.sh`, `test-check-records.sh`,
+  `test-guard.sh` and `test-githooks.sh` pass. (`shellcheck` not installed here; no shell scripts changed.)
+- **Pending:** —
 
 ## 2026-12-19 — P31: plan — bound the offline IndexedDB cache
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)

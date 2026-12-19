@@ -1,9 +1,9 @@
 # P31 — Bound the offline IndexedDB cache across repository scopes
 
 - **Stage:** S3
-- **Status:** 🏗️ in progress
+- **Status:** ✅ done
 - **Issue:** —
-- **Dates:** 2026-12-19 → —
+- **Dates:** 2026-12-19 → 2026-12-19
 - **Owner approvals:** 2026-12-19 the owner asked to keep working through the audit's deferred backlog; this is the
   cache-cleanup item recorded in the 2026-12-07 audit as *"No quota/eviction for old IndexedDB cache scopes —
   switching repos leaves prior ciphertext caches indefinitely; intentional offline mirror cleared on rotation/logout,
@@ -81,5 +81,39 @@ and logout clearing are unchanged. No change expected to the threat model's cont
 ---
 
 ## Result
-_(filled in at close)_
+- **Eviction policy and its bound:** LRU. A named constant `MAX_CACHE_SCOPES = 5` (in `cache.js`) caps how many
+  repository scopes stay cached — the active scope plus the four most-recently-used others. On every online vault open
+  the app stamps the active scope's last-used time and prunes the least-recently-used **inactive, non-pending** scopes
+  past the bound. The policy is a pure function, `scopesToEvict(scopes, { activeScope, keep, now, maxAgeMs })`, so it
+  is fully unit-tested; an optional `maxAgeMs` threshold is supported (evicts anything older than the age) but is off
+  by default — only the count bound is used in the app.
+- **What is never evicted, and how "pending/unsynced" is detected:** the **active** scope is always excluded, and so
+  is any scope that still holds unsynced work — detected by the **presence** of any record whose key suffix is in
+  `PENDING_KEYS = ['outbox', 'outbox-unreadable', 'pending-drawing']` (the offline outbox, a retained outbox no key
+  could open, or a drawing pending since a lock). These are the records `vault.js` writes only locally; the
+  authoritative list is `vault.js`'s exported `PENDING_CACHE_KEYS`, and a unit test asserts the two stay in step. A
+  pending scope stays regardless of age or the bound (presence-based detection is fail-safe: a lingering empty record
+  would only keep a scope, never drop one with work). Scopes from before P31 have no meta record and read as oldest
+  (`lastUsed = 0`), so they are pruned first — this also clears accumulated pre-P31 scopes.
+- **Best-effort / fail-safe:** `pruneCache` and `touch()` never throw; any error (no IndexedDB, a failed enumeration
+  or delete) is swallowed and `pruneCache` returns `[]`. `maintainCache()` is fired without `await` on `enterApp`
+  (online vaults only, `!S.local`), so it never blocks or delays entering the app, and the strict `putMany` outbox
+  path is untouched. Rotation/logout clearing is unchanged; the active offline mirror still works fully offline.
+- **How it was tested:** `npm test` 360/360 (9 new cache tests — the policy's active/pending/LRU/max-age cases, the
+  `touch` stamp, DB-level prune keeping active + pending and dropping the oldest, a pre-P31 (no-meta) scope pruned
+  first, the best-effort swallow with no IndexedDB and with a failing enumeration, and the cache↔vault pending-key
+  sync check). `npm run test:e2e` 43/43 in Chrome (new: a real-IndexedDB prune to a bound of 3 that keeps the active
+  scope and a scope with an offline outbox and drops the three oldest inactive scopes, asserting both the returned
+  eviction list and the surviving/removed records). Semgrep `p/default` over `public` + `tests`: 0 findings.
+  `check-records.sh`, `test-check-records.sh`, `test-guard.sh` and `test-githooks.sh` pass; both portable builds
+  (47 modules, 1339 KB). (`shellcheck` not run here — not installed in this environment; no shell scripts changed.)
+- **Security impact (reviewed at close):** no change to THREAT_MODEL's controls. The change only **deletes** locally
+  cached ciphertext already covered by the "What stays on the device" / IndexedDB rows and makes the device retain
+  **less** stale ciphertext; the never-evict rule for pending/unsynced scopes preserves the "offline work is never
+  silently lost" invariant, and the best-effort handling preserves "a cache failure never undoes a commit or a
+  rotation". No new entry point, network destination, CSP change, dependency or stored-data shape.
+- **What was left out and why:** a user-facing cache manager/UI, browser quota negotiation / a quota UI
+  (`StorageManager.estimate`), and the separate deferred items (worker offload, incremental indexing) — all out of
+  scope. Age-based eviction (`maxAgeMs`) is implemented in the policy and tested but not wired into the app (the count
+  bound suffices for now; a device-aware budget can turn it on later).
 - **PR:** —

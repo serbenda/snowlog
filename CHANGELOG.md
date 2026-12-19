@@ -6,6 +6,10 @@ and versions follow [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **The offline cache no longer grows without bound** (P31): if you use Snowlog with several notes repositories over
+  time, it now keeps the offline copy of only the most recently used ones and prunes older, inactive ones. The
+  repository you are using and any repository with changes not yet uploaded (or a drawing still pending) are never
+  pruned. This happens quietly and can never block unlocking or lose unsynced work.
 - **Accessibility and mobile pass** (P29): modal dialogs trap focus and make the background inert; closed mobile
   sidebars leave the keyboard/screen-reader order; the note graph is keyboard-navigable, exposes a list and
   honours reduced motion; the tree, tabs and menus have full keyboard models; dark "delete" buttons and form
