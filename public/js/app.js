@@ -1301,15 +1301,21 @@ function showRecoverShared(vaultFile, fresh) {
       const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       p1.value = '';
       p2.value = '';
-      // Replace the local cache with the written vault.json and CONFIRM it stuck BEFORE advancing the epoch, so a
-      // dropped local write never leaves the old cache behind a higher knownEpoch (rolled_back lock-out).
+      // Persist the NEW identity (this device's private key, re-wrapped by recovery) and CONFIRM it stuck FIRST: the
+      // recovered vault.json references the new public key, so if the identity write were silently lost (saveIdentity
+      // swallows storage failures) the new passphrase could never unlock offline. Fail closed if it did not store.
+      Auth.saveIdentity(res.identity);
+      if (JSON.stringify(Auth.identity()) !== JSON.stringify(res.identity)) throw new Error('offline_not_stored');
+      // Then replace the local cache with the written vault.json and CONFIRM that stuck too, BEFORE advancing the
+      // epoch, so a dropped local write never leaves the old cache behind a higher knownEpoch (rolled_back lock-out).
       Auth.cacheVault(res.vaultFile);
       if (JSON.stringify(Auth.cachedVault()) !== JSON.stringify(res.vaultFile)) throw new Error('offline_not_stored');
       Auth.rememberEpoch(res.epoch);
+      // Both the identity and the vault are durably stored: publish the recovered state.
+      S.identity = res.identity;
       S.vault = res.vault;
       S.dek = res.vault.dek;
       S.vaultFile = res.vaultFile;
-      rememberIdentity(res.identity);
       await Auth.saveCred(S.dek, S.cred);
       notice(tr('Passphrase changed.'));
       enterApp();

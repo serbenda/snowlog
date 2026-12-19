@@ -1102,6 +1102,41 @@ test('shared vault: share, a colleague asks to join, a member lets them in after
   await b.close();
 });
 
+test('shared recovery reports failure if the new identity cannot be stored (no success, no epoch bump)', { skip, timeout: 300000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const a = await browser.newPage({ intercept: fake.fetch });
+  await newVault(a);
+  // Share the vault (it becomes a shared vault with a recovery code for the creator).
+  await a.click('.view-actions [data-action=note-menu]');
+  await a.click('.menu-item', 'Shared vault');
+  await a.fill('#sh-name', 'Ana');
+  await a.fill('#sh-pass', PASS);
+  await a.click('.modal button', 'Share');
+  await a.waitFor('!!document.querySelector(".modal .recovery-code")', 60000);
+  const code = await a.eval('document.querySelector(".modal .recovery-code").textContent.trim()');
+  await a.click('#saved2');
+  await a.click('.modal button', 'Done');
+  await a.close();
+
+  // A signed-in device reaches shared recovery (afterAuth sets S.repo, so no sign-in gate), but the identity write
+  // is made to fail (as a storage-quota failure would — saveIdentity swallows it silently).
+  const b = await otherDevice(fake);
+  await b.eval("(() => { const p = Storage.prototype, orig = p.setItem; p.setItem = function (k, v) { if (k === 'snowlog.identity') throw new DOMException('quota', 'QuotaExceededError'); return orig.call(this, k, v); }; })()");
+  await b.click('button.link-btn', 'I forgot the passphrase');
+  await b.waitFor('!!document.querySelector("#rc")', 30000);
+  const epochBefore = await b.eval('localStorage.getItem("snowlog.epoch")');
+  await b.fill('#rc', code);
+  await b.fill('#n1', 'a recovered passphrase');
+  await b.fill('#n2', 'a recovered passphrase');
+  await b.click('button', 'Change the passphrase and enter');
+  // Recovery must report FAILURE (not success): the identity could not be stored, so the new passphrase could not
+  // unlock offline. Nothing is published and the epoch is not bumped.
+  await b.waitFor('document.querySelector(".error-text") && document.querySelector(".error-text").hidden === false', 60000);
+  assert.ok(await b.eval('document.querySelector("#app").hidden'), 'the app was not entered');
+  assert.equal(await b.eval('localStorage.getItem("snowlog.epoch")'), epochBefore, 'the epoch was not bumped by the failed recovery');
+  await b.close();
+});
+
 test('a drawing change past the format\'s limits is not done, with a notice, and the drawing is kept; such an import is refused', { skip, timeout: 180000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

@@ -180,4 +180,14 @@ surfaced, not retried silently. Nothing destructive is auto-accepted.
     vault" helper; kept separate for now.
   Re-verified: `npm test` 351/351; `npm run test:e2e` 41/41 (Chrome); Semgrep `p/default` 0 findings;
   check-records/guard/githook self-tests and both portable builds (47 modules, ~1331 KB) pass.
+- **Fifth cross-review fix (2026-12-19, MED; phase stays ✅):** shared recovery confirmed only the vault cache, not
+  the new identity. `Auth.saveIdentity` swallows storage failures, so a vault-cache-OK / identity-write-FAILED case
+  reported success while the cached vault referenced the new public key the device couldn't produce offline. Now
+  `showRecoverShared` writes and read-back-confirms the new identity FIRST (before the vault cache, the epoch and
+  publishing `S.*`); a failed identity write throws `offline_not_stored` (fail closed) — recovery reports failure,
+  publishes nothing, doesn't bump the epoch, and leaves the prior state consistent. Test: shared recovery with the
+  identity write forced to fail reports failure (app not entered, epoch unchanged); it would (incorrectly) enter the
+  app without the confirm.
+  Re-verified: `npm test` 351/351; `npm run test:e2e` 42/42 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, ~1332 KB) pass.
 - **PR:** —

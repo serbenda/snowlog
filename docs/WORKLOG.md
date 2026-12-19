@@ -16,6 +16,28 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: shared recovery confirms the new identity is stored before reporting success
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** mirror of the vault-cache confirm, for the shared path. `showRecoverShared` persisted the new identity
+  with `Auth.saveIdentity`, which swallows storage failures, and confirmed only the vault.json cache — so if the
+  vault cache stuck but the identity write failed (e.g. localStorage quota), recovery still reported success; after
+  lock/reload the cached vault referenced the new public key while the device had the old/no identity, and the new
+  passphrase could not unlock offline (only a reconnect + refetch would fix it). Now the new identity is written and
+  read-back-CONFIRMED (`Auth.identity()` deep-equals `res.identity`) FIRST — before the vault cache, the epoch and
+  publishing `S.*` — and a failed identity write throws `offline_not_stored` (fail closed), so recovery reports
+  failure, publishes nothing, does not bump the epoch, and leaves the vault cache untouched.
+- **Why:** reporting success while the identity wasn't durably stored strands a shared-vault device: its cached
+  vault wants the new key but the device can't produce it offline.
+- **Rejected:** keeping `rememberIdentity` (it can't signal a storage failure); confirming identity AFTER the vault
+  cache (would leave the new vault.json cached when identity failed — identity-first keeps the prior state fully
+  consistent on failure).
+- **Files:** public/js/app.js, tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 351/351; `npm run test:e2e` in Chrome (new: shared recovery where the identity write is
+  forced to fail reports failure — the app is not entered and the epoch is not bumped; without the confirm the app
+  would be entered). Semgrep `p/default` 0; record/guard/githook self-tests and both portable builds (47 modules,
+  ~1332 KB). (Counts in the Result.)
+- **Pending:** owner pushes and opens the `development → main` PR (no more review rounds expected).
+
 ## 2026-12-19 — P30: recovery leaves no partial state and can't lock out the cached vault
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** closed two more recovery-path MEDIUMs. (1) A successful write could still strand the cached vault:
