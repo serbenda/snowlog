@@ -8,11 +8,10 @@ Last updated: 2026-12-10
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** [P29](phases/P29-release-readiness.md) — release-readiness fixes (usability, a11y,
-  responsive, performance). **Part A** (Snowlog's own code) implemented on `development` and verified (npm test
-  339, e2e 29, Semgrep clean, both portable builds, CDP at 375/768/1280 light+dark); phase stays open for
-  **part B** (engine re-copy + editor i18n and engine-inherited fixes) after bsketch PR #60. Last closed:
-  [P28](phases/P28-sketch-engine-update.md), the drawing engine updated
+- **Phase in progress:** none. Last closed: [P29](phases/P29-release-readiness.md) — release-readiness (a11y,
+  usability, responsive, performance): part A (Snowlog's own code) + part B (engine re-copied from bsketch main
+  23bee57 and the drawing editor translated into the session language via the engine's i18n seam); on
+  `development` for the next PR to `main`. Before it [P28](phases/P28-sketch-engine-update.md), the drawing engine updated
   to bsketch's main 76bb516 (bsketch PR #58 merged: main 1fb29a3 plus the decode-ceiling fix), merged in #46; before
   it [P27](phases/P27-audit-fixes.md), merged in #45. S4 done (P08–P12); S5: P13, P14 (shared vaults, ADR 0012) and P16 done, P15
   blocked (no signing); S6: [P26](phases/P26-assistant-care.md) done
@@ -25,6 +24,14 @@ Last updated: 2026-12-10
 - **Snowlog 1.2.0 is out** (Chinese and Japanese): https://github.com/serbenda/snowlog/releases/tag/v1.2.0 (tag on
   `46bed97`); 1.1.0 (German and Italian) on `31131c4`, 1.0.0 on `908b42b`. The web at https://snowlog.bendi.dev, the
   three executables and both portable files with signed provenance.
+- **P29 done** (2026-12-19), on `development` for the next PR: release-readiness across usability, accessibility,
+  responsive/mobile and performance from a four-dimension audit — modals trap focus and go inert, dark danger and
+  form-border contrast raised, closed mobile sidebars leave the tab order, the note graph is keyboard-navigable
+  and respects reduced motion, the Markdown property block and the last raw strings are localized, folder-delete
+  counts every kind, GitHub calls time out, drawing read-only/conflict states are durable, long modals scroll,
+  the service worker serves the shell cache-first; and (part B) the engine re-copied from bsketch main 23bee57 so
+  the drawing editor follows the session language. Deferred: the drawing a11y scene model, device-aware cache
+  budgets, worker offload, incremental indexing.
 - **P27 done** (2026-12-08) and merged in #45: recovery renewal rotates the key, durable offline work and drawings,
   writes authorized and checked at commit time, honest key and assistant texts, bounded memory.
 - **P28 done** (2026-12-10) and merged in #46: the drawing engine from bsketch's main 76bb516 (the

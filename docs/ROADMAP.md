@@ -32,7 +32,7 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 | P06 | [Fuzzing and a big vault (5,000 notes)](phases/P06-fuzz-and-performance.md) | ✅ |
 | P27 | [Fix every finding from the 2026-12-07 security and robustness audit](phases/P27-audit-fixes.md) | ✅ |
 | P28 | [The drawing engine updated to bsketch's main](phases/P28-sketch-engine-update.md), as amended by the review: copied from bsketch development 00dba50 (bsketch PR #58), then main's merge commit 76bb516 once it merged; the presentation pen and bsketch's audit fixes; nothing past the format's limits is written | ✅ |
-| P29 | [Release-readiness fixes: usability, accessibility, responsive/mobile and performance](phases/P29-release-readiness.md) — part A (Snowlog's own code); part B (engine re-copy + editor i18n and engine-inherited fixes) follows bsketch PR #60 | 🚧 |
+| P29 | [Release-readiness fixes: usability, accessibility, responsive/mobile and performance](phases/P29-release-readiness.md) — part A (Snowlog's own code) + part B (engine re-copied from bsketch main 23bee57; the drawing editor follows the session language) | ✅ |
 
 ## S4 — Day to day, better than desktop notes apps
 

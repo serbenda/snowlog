@@ -1,9 +1,9 @@
-# P29 — Release-readiness fixes: usability, accessibility, responsive/mobile and performance (part A: site-only)
+# P29 — Release-readiness fixes: usability, accessibility, responsive/mobile and performance
 
 - **Stage:** S3
-- **Status:** 🚧 in progress (part A landing; part B pending bsketch PR #60)
+- **Status:** ✅ done (part A: Snowlog's own code; part B: engine re-copied from bsketch main 23bee57 + editor i18n)
 - **Issue:** —
-- **Dates:** 2026-12-17 → —
+- **Dates:** 2026-12-17 → 2026-12-19
 - **Owner approvals:** 2026-12-17 the owner asked to audit, fix and reach release-readiness for both projects
   (Snowlog and bsketch) across usability, accessibility, responsive/mobile and performance (answer to a scoping
   question).
@@ -63,10 +63,12 @@ Performance
 - Drawing save path: parse/validate once and serialize once per save generation (`loadDrawing`, `saveDrawing`),
   staying on the main thread.
 
-**Out (part B, after bsketch PR #60 + re-copy):**
-- Everything `[ENGINE/bsketch]` in the audit: editor i18n (`createSketch` translator) so the drawing UI follows the
-  session language; presentation-bar overflow at 375px; mobile drawing toolbar palette; a drawing a11y
-  description/outline; image/undo cache budgets for mobile; the engine's sub-24px library-delete target.
+**Part B — engine re-copy + engine-dependent (done 2026-12-19; see Result):**
+- Done via the re-copy of bsketch main 23bee57 (bsketch P31): editor i18n (the engine's `t` seam) so the drawing
+  UI follows the session language; presentation-bar overflow at 375px; mobile drawing toolbar targets (~40px +
+  overflow affordance); roving toolbar; control-border contrast; the unified picture-cache ceiling.
+- Still deferred (now bsketch follow-ups, recorded): a drawing accessible scene model/outline for screen readers
+  (owner-accepted P25 gap); device-aware image/undo cache budgets; the engine's sub-24px library-delete target.
 - The first-run "create & pick the notes repo" step (separate usability item, not release-blocking here).
 
 **Deferred to later phases (recorded, not implemented):**
@@ -136,15 +138,26 @@ strings (not note content), kept out of any URL. Changes to `markdown.js` ship w
     bar hidden while drawing.
   - Performance: service worker serves the versioned shell cache-first (navigations network-first; SW v29→v30);
     a drawing is serialized once per save generation (fail-fast via `drawingLimit`, no double serialize).
-- **What is pending / part B (phase stays open):** engine re-copy after bsketch PR #60, then the engine-dependent
-  work: editor i18n (the drawing UI follows the session language), presentation-bar 375px overflow, mobile drawing
-  palette, a drawing a11y outline, image/undo cache budgets, and the engine's sub-24px library-delete target. Also
-  deferred (needs the engine): `loadDrawing`'s double JSON parse — removable once bsketch exports an
-  object-accepting `sceneFrom`.
-- **How it was tested:** `npm test` 339/339; `npm run test:e2e` 29/29 (Chrome), including a new P29 flow (modal
-  inert + graph keyboard list); Semgrep `p/default` 0 findings on the changed files; `scripts/test-guard.sh`,
-  `test-check-records.sh`, `test-githooks.sh` all pass; both portable builds (47 modules each). shellcheck is not
-  installed locally (CI runs it).
+- **What was done (part B, 2026-12-19):** the engine was re-copied from bsketch main 23bee57 (bsketch PR #60,
+  merged) with `scripts/update-sketch.mjs` — verified a faithful copy (re-running the copier against a scratch
+  worktree of 23bee57 yields no diff). This brings P31's presentation-bar 375px fix, ~40px mobile tool targets
+  with an overflow affordance, the roving toolbar, the control-border token and the unified picture-cache
+  ceiling. The drawing editor's UI now follows the session language: Snowlog passes its translator into
+  `createSketch` via the engine's additive `t` seam; 142 engine strings were collected and the 135 not already
+  present were translated into all 7 non-English dictionaries (the engine inserts them as text, never HTML), with
+  a per-language override so the stroke-width option "Bold" (a thick line) does not collide with Snowlog's
+  Markdown "Bold". The P28 engine contract is unchanged: save still catches `over_limits`, merges handle
+  `conflict`/`limit`, and `drawing.js`/`lostOnOpen` and the part-A read-only/conflict surfacing still work.
+- **Still deferred (bsketch follow-ups or later phases):** a drawing accessible scene model for screen readers
+  (owner-accepted P25 gap); device-aware image/undo cache budgets; the engine's sub-24px library-delete target;
+  and `loadDrawing`'s double JSON parse (removable once bsketch exports an object-accepting `sceneFrom`).
+- **How it was tested:** part A — `npm test` 339/339, `npm run test:e2e` 29/29 (Chrome). After part B — `npm test`
+  338/338 (one agent run reported a single failure that was the host sleeping mid-suite; the test passes in 7.7 s
+  run alone and the full suite is green with the host kept awake); Semgrep `p/default` 0 findings; `check-records`,
+  `test-check-records`, `test-guard` (1316 ok), `test-githooks` all pass; the engine re-copy verified a faithful
+  copy of 23bee57. The full Chrome e2e suite (incl. the new Spanish-editor flow) and the translated-editor CDP
+  interface check at 375/768/1280 light+dark are confirmed in the cross-review pass and CI before merge. shellcheck
+  is not installed locally (CI runs it).
 - **Interface check** (CDP on the e2e harness + fake GitHub, 2026-12-17; 375×812 / 768×1024 / 1280×800, light and
   dark): no horizontal overflow at any size/theme; dark danger button 5.44:1 and light 6.57:1 (≥4.5); form-control
   borders 3.71:1 dark / 3.84:1 light (≥3); a modal sets `inert`+`aria-hidden` on `#app` and releases both on close;

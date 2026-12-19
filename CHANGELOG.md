@@ -5,7 +5,20 @@ and versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Accessibility and mobile pass** (P29): modal dialogs trap focus and make the background inert; closed mobile
+  sidebars leave the keyboard/screen-reader order; the note graph is keyboard-navigable, exposes a list and
+  honours reduced motion; the tree, tabs and menus have full keyboard models; dark "delete" buttons and form
+  borders meet contrast; long dialogs scroll on small screens with safe-area padding; the drawing editor's
+  presentation bar no longer clips at 375px.
+- Folder deletion now lists every kind of item it will remove (notes, drawings, images, PDFs, subfolders).
+- A stalled GitHub request times out and offers Retry instead of a permanent "busy" state; a read-only or
+  conflicted drawing shows a durable indicator, not just a passing toast.
+- The app starts from its cached shell first (faster offline/flaky-network start).
+
 ### Added
+- **The drawing editor speaks your language**: its tools, style controls, help, status and screen-reader labels
+  now follow the app's language (also in es/fr/pt/de/it/zh/ja), not only English.
 - **Passwords and tokens never reach an AI assistant** (P26): the agent server hands it `[secret hidden #N]` in their
   place (token shapes, the value after "Password:" or "API key:", private keys, and what you mark with
   `%%secret …%%` or a ```secret block), and puts them back when it writes the note. On by default; Settings →

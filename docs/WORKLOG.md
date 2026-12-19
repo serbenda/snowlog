@@ -16,6 +16,54 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P29 closed: part B recorded and verified
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** Added WORKLOG entries for the part-B commits, closed P29 (Status ✅, Result covers part A + B), and
+  updated STATE, ROADMAP, RISKS R-008 and the CHANGELOG for the engine re-copy and the translated drawing editor.
+- **Why:** Part B was committed but its records and the phase close were left undone when the host slept / dropped
+  the connection mid-run; the phase and docs must match what shipped.
+- **Rejected:** Leaving the phase open (part B is complete); claiming the Chrome e2e / CDP check as locally run
+  (they are confirmed in the cross-review and CI, so the Result says so honestly).
+- **Files:** docs/phases/P29-release-readiness.md, docs/STATE.md, docs/ROADMAP.md, docs/RISKS.md, CHANGELOG.md,
+  docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `npm test` 338/338; Semgrep `p/default` 0; `check-records.sh`, `test-check-records.sh`,
+  `test-guard.sh` (1316 ok), `test-githooks.sh`; engine re-copy is a faithful copy of 23bee57 (no diff).
+- **Pending:** the cross-review + CI (full Chrome e2e and the Spanish-editor interface check), then the PR.
+
+## 2026-12-17 — P29 part B: the drawing editor UI follows the session language
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** Snowlog passes its translator into `createSketch`/`createEditor` through the engine's additive `t` seam,
+  so the embedded editor's tool names, style controls, help, status and screen-reader labels appear in the session
+  language for es/fr/pt/de/it/zh/ja. Collected the engine's 142 user-facing strings and translated the 135 not
+  already present into all 7 non-English dictionaries (holes preserved; en keeps the English source). A per-language
+  override maps the stroke-width option "Bold" (a thick line) so it does not collide with Snowlog's Markdown "Bold".
+- **Why:** The drawing editor was English for all non-English users — the audit's headline usability finding; the
+  engine now exposes an i18n seam (bsketch P31) Snowlog can feed.
+- **Rejected:** Forking the engine strings into Snowlog (they must stay a faithful copy); translating "Bold" the
+  same as Markdown bold (wrong meaning in the drawing context).
+- **Files:** public/js/app.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js, tests/i18n.test.mjs, tests/e2e/flows.e2e.mjs
+- **Commits:** 677b0f0.
+- **Tested:** the i18n orphan test now scans the engine source too; new e2e opens a drawing in Spanish and asserts a
+  translated editor; `npm test` green.
+- **Pending:** —
+
+## 2026-12-17 — P29 part B: the drawing engine re-copied from bsketch main
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** Re-copied the engine (`public/js/sketch-*.js`, `public/css/sketch.css`) from bsketch main 23bee57 with
+  `scripts/update-sketch.mjs`, bringing bsketch P31's release-readiness: the i18n `t` seam, presentation-bar 375px
+  overflow fix, ~40px mobile tool targets with an overflow affordance, roving toolbar, control-border token and the
+  unified cache+export picture-decode ceiling.
+- **Why:** bsketch PR #60 (P31) merged; Snowlog's engine copy must track it so the engine-dependent audit findings
+  are fixed and the i18n seam is available.
+- **Rejected:** Editing the engine copy in place (forbidden — it is a faithful copy; changes belong in bsketch).
+- **Files:** public/js/sketch-editor.js, public/js/sketch-render.js, public/js/sketch-scene.js, public/js/sketch-stroke.js,
+  public/js/sketch-templates.js, public/js/sketch-textdiagram.js, public/css/sketch.css
+- **Commits:** 56dc191.
+- **Tested:** re-running the copier against a scratch worktree of 23bee57 yields no diff (faithful copy); the P28
+  contract (`over_limits`, `mergeScenes` `conflict`/`limit`, `drawing.js`/`lostOnOpen`) still holds; `npm test` green.
+- **Pending:** —
+
 ## 2026-12-17 — P29 part A: verification, e2e and the interface check
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** added a `setViewport` helper to the e2e CDP harness and a P29 e2e flow (a modal makes `#app`
