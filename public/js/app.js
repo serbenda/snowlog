@@ -199,6 +199,7 @@ function errText(e) {
     timeout: 'GitHub did not answer in time. Check your connection and try again.',
     session_expired: 'The access to GitHub has expired. Create a new token and paste it here.',
     vault_exists: 'There is already a vault in the repository.',
+    repo_public: 'Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.',
     key_changed: 'The encryption key was changed on another device. Unlock again with your passphrase.',
     pending: 'There are changes not uploaded yet. Wait until you are online and they are uploaded before changing the key.',
     busy: 'Another device saved in the meantime. Nothing was changed: try again.',
@@ -432,11 +433,14 @@ function showRepoSetup() {
     err.hidden = true;
     const done = busy(pickBtn, tr('Loading your repositories…'));
     try {
-      const repos = (await S.repo.listRepos()).filter((r) => ownerAllowed(POLICY, Auth.parseRepo(r.full_name)?.owner || ''));
+      // Only PRIVATE repositories: a public one would expose the ciphertext, the vault metadata and the history to
+      // the world (THREAT_MODEL). Non-private entries are left out of the list, and visibility is re-checked again
+      // before any vault operation (afterAuth) in case one is or becomes public.
+      const repos = (await S.repo.listRepos()).filter((r) => r.private && ownerAllowed(POLICY, Auth.parseRepo(r.full_name)?.owner || ''));
       done();
       list.replaceChildren();
       if (!repos.length) {
-        list.append(h('p', { class: 'hint' }, tr('This token cannot see any repository you can use here. Type a different name or create one.')));
+        list.append(h('p', { class: 'hint' }, tr('This token cannot see any private repository you can use here. Type a different name or create one.')));
         return;
       }
       list.append(h('p', { class: 'hint' }, tr('Choose one of your repositories:')));
@@ -804,7 +808,11 @@ async function afterAuth(errEl, button) {
   const done = button ? busy(button, tr('Connecting…')) : () => {};
   try {
     S.repo = makeRepo();
-    await S.repo.check();
+    const info = await S.repo.check();
+    // The notes repository MUST be private: anything written to a public one (ciphertext, vault metadata, history,
+    // file sizes and commit times) would be world-readable. Refuse it here, before any vault read or write, whether
+    // it was typed, picked or created, and even if it was made public after the device last opened it.
+    if (info && info.private === false) throw new Error('repo_public');
     const vaultFile = await Vault.fetchVaultFile(S.repo);
     done();
     if (!vaultFile) showCreate();
@@ -822,6 +830,13 @@ async function afterAuth(errEl, button) {
     // The token is good (it got as far as a 404, not a 401/403), so keep it and guide them to create or pick a repo.
     if (isMissingRepo(e)) {
       showRepoSetup();
+      return;
+    }
+    // A public repository is a bad choice, not a bad token: keep the credentials and show why in place (on the
+    // sign-in or the create-or-pick screen) so another repository can be chosen without re-entering the token.
+    if (e?.message === 'repo_public') {
+      if (errEl) { showError(errEl, e); return; }
+      showLogin(errText(e));
       return;
     }
     S.cred = null;

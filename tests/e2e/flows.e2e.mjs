@@ -148,6 +148,36 @@ test('first run: a token that cannot create repositories is told clearly, withou
   await page.close();
 });
 
+test('first run: the picker never offers a public repository', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false,
+    visibleRepos: [{ full_name: 'serbenda/private-notes', private: true }, { full_name: 'serbenda/public-blog', private: false }] });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor(onSetupStep, 30000);
+  await page.click('button', 'Choose an existing repository instead');
+  await page.waitFor('[...document.querySelectorAll("#lock-card button")].some((b) => b.textContent === "serbenda/private-notes")', 30000);
+  // The public repository is excluded from the list, so it cannot be selected or persisted.
+  assert.ok(await page.eval('![...document.querySelectorAll("#lock-card button, #lock-card a")].some((b) => b.textContent.includes("public-blog"))'), 'the public repo is not offered');
+  assert.equal(await page.eval('localStorage.getItem("snowlog.repo")'), null, 'nothing public was persisted');
+  await page.close();
+});
+
+test('a public notes repository is refused before any vault read or write', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: true, privateRepo: false });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  // The app was never entered and no vault file was written to the public repository.
+  assert.ok(await page.eval('document.querySelector("#app").hidden'), 'the app stayed closed');
+  assert.ok(!await page.eval('!!document.querySelector("#p1") || !!document.querySelector("#pp")'), 'no create/unlock screen was reached');
+  assert.equal(fake.files().size, 0, 'nothing was written to the public repository');
+  await page.close();
+});
+
 test('safe reading: a note\'s HTML does not run and the CSP does not complain', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

@@ -115,4 +115,22 @@ surfaced, not retried silently. Nothing destructive is auto-accepted.
 - **Lessons learned:** the empty-repo case was already handled (it flows to "Create your vault"); the real
   dead-end was only the non-existent/unseeable repo (`check()` 404). Reusing the one hardened client for the new
   account-level calls (a `repoScoped` flag) kept the P29 timeout/retry guarantees instead of a second fetch path.
+- **Cross-review fixes (2026-12-19, from the Codex adversarial pass; phase stays ✅):** two MEDIUM findings fixed,
+  each with a regression test.
+  - **Privacy invariant — the picker could select a PUBLIC repository.** `listRepos` keeps each repo's `private`
+    flag, but the picker filter only checked owner policy and the click handler dropped visibility, so a public
+    repo could be chosen and persisted, and Snowlog would then write ciphertext, vault metadata, history, sizes and
+    timing to a world-readable repo. Fixed in two places: the picker now lists **only private** repositories, and
+    `afterAuth` re-enforces visibility from `check()` (`info.private === false → repo_public`) **before any vault
+    read or write**, for every path (typed, picked, created) and even if a repo became public since the device last
+    opened it — surfaced as "Snowlog needs a private repository…", keeping the token. New e2e: the picker never
+    offers a public repo (mixed public/private list) and a public repo is refused before any vault op (nothing
+    written). (The empty-list message became "…any private repository…".)
+  - **Routing — the 401-refresh retry dropped `repoScoped`.** `request()`'s recursive retry after a successful token
+    refresh omitted `repoScoped`, so a refreshed `createRepo`/`listRepos` fell back to `…/repos/owner/repo/user/repos`
+    (404), breaking the P29 refresh guarantee. Fixed by forwarding `repoScoped` in the retry. New unit test: a 401
+    once, refresh succeeds, and both the retried list and create hit the API-root URL with the create body unchanged.
+  - Nit: `docs/STATE.md` "Last updated" bumped to 2026-12-19.
+  Re-verified: `npm test` 350/350; `npm run test:e2e` 35/35 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, 1326 KB) pass.
 - **PR:** —

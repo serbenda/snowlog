@@ -8,7 +8,10 @@
 // canCreate: false makes every create POST answer 403 (a token without the scope to create repositories).
 // visibleRepos: the full_names GET /user/repos returns (to pick an existing one); null = just this repository when it
 //   exists.
-export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, canCreate = true, visibleRepos = null } = {}) {
+// privateRepo: whether GET of the repository reports it private (true by default). false lets a test prove a public
+//   repository is refused before any vault operation (P30 privacy invariant).
+// visibleRepos: full_name strings (reported private), or { full_name, private } objects to mix public and private.
+export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, canCreate = true, visibleRepos = null, privateRepo = true } = {}) {
   const commits = new Map(); // sha -> { parent, files: Map }
   const trees = new Map(); // sha -> Map
   let repoExists = exists;
@@ -36,7 +39,7 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, c
     // Account-level endpoints (not scoped to one repository): list and create repositories (P30).
     if (u.pathname === '/user/repos' && method === 'GET') {
       const names = visibleRepos || (repoExists ? [`${owner}/${repo}`] : []);
-      return json(200, names.map((full) => ({ full_name: full, private: true })));
+      return json(200, names.map((e) => (typeof e === 'string' ? { full_name: e, private: true } : { full_name: e.full_name, private: !!e.private })));
     }
     if ((u.pathname === '/user/repos' || /^\/orgs\/[^/]+\/repos$/.test(u.pathname)) && method === 'POST') {
       if (!canCreate) return json(403, { message: 'Resource not accessible by personal access token' });
@@ -50,7 +53,7 @@ export function createFakeGitHub({ owner = 'u', repo = 'notes', exists = true, c
     const body = opts.body ? JSON.parse(opts.body) : null;
 
     if (!repoExists) return json(404, { message: 'Not Found' }); // the repository does not exist yet (first run)
-    if (path === '' && method === 'GET') return json(200, { full_name: `${owner}/${repo}`, private: true });
+    if (path === '' && method === 'GET') return json(200, { full_name: `${owner}/${repo}`, private: privateRepo });
     if (u.href === 'https://api.github.com/graphql' && method === 'POST') {
       graphqlCalls += 1;
       const data = {};

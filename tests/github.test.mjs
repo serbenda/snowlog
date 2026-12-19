@@ -176,6 +176,39 @@ test('listRepos returns the repositories the token can see, as { full_name, priv
   }
 });
 
+// P30 review finding 2: the 401-refresh retry must forward repoScoped, or an account-level call retried after a
+// token refresh falls back to the repo path (…/repos/o/r/user/repos → 404), breaking the P29 refresh guarantee.
+test('the 401-refresh retry of listRepos/createRepo keeps the API-root URL (repoScoped forwarded)', async () => {
+  const orig = globalThis.fetch;
+  const urls = [];
+  const bodies = [];
+  const seen = new Set();
+  // 401 the first time each (method, path) is seen, then 200 — so the refresh path is exercised for both calls.
+  globalThis.fetch = (url, opts) => {
+    urls.push(url);
+    if (opts?.body) bodies.push(opts.body);
+    const key = `${opts?.method || 'GET'} ${new URL(url).pathname}`;
+    if (!seen.has(key)) { seen.add(key); return Promise.resolve(new Response('unauth', { status: 401 })); }
+    const isListGet = new URL(url).pathname === '/user/repos' && (opts?.method || 'GET') === 'GET';
+    const body = isListGet ? [{ full_name: 'o/notes', private: true }] : { full_name: 'o/notes', private: true };
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  };
+  let refreshes = 0;
+  const repo = new GitHubRepo({ owner: 'o', repo: 'r', branch: 'main' }, async () => 't', async () => { refreshes += 1; return true; });
+  try {
+    await repo.listRepos();
+    await repo.createRepo('notes');
+    // Every account-level request (and its refreshed retry) hit the API root, never the repo path.
+    assert.ok(urls.every((u) => !u.includes('/repos/o/r/')), `a request hit the repo path:\n${urls.join('\n')}`);
+    assert.ok(urls.includes('https://api.github.com/user/repos'), 'the create POST uses /user/repos');
+    assert.equal(refreshes, 2, 'both calls refreshed once');
+    // The create body survives the retry unchanged.
+    assert.ok(bodies.length >= 1 && bodies.every((b) => { const j = JSON.parse(b); return j.name === 'notes' && j.private === true && j.auto_init === false; }), bodies.join('\n'));
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
 // A non-ok response whose body reads promptly (not aborted) stays a real GitHubError with the status.
 test('a non-ok response with a prompt body stays a GitHubError (not a timeout)', async () => {
   const orig = globalThis.fetch;

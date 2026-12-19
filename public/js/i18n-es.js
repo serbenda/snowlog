@@ -841,10 +841,11 @@ export const ES = {
   "This token cannot create repositories. Create it yourself on GitHub (make it private), then try again — or choose a repository you already have.": "Este token no puede crear repositorios. Créalo tú mismo en GitHub (hazlo privado) y vuelve a intentarlo, o elige un repositorio que ya tengas.",
   "Choose an existing repository instead": "Elegir un repositorio existente",
   "Loading your repositories…": "Cargando tus repositorios…",
-  "This token cannot see any repository you can use here. Type a different name or create one.": "Este token no ve ningún repositorio que puedas usar aquí. Escribe otro nombre o crea uno.",
   "Choose one of your repositories:": "Elige uno de tus repositorios:",
   "Use a different repository name": "Usar otro nombre de repositorio",
   "Create it on GitHub yourself": "Créalo tú mismo en GitHub",
   "I have created it — try again": "Ya lo he creado: volver a intentarlo",
   "That repository cannot be used here.": "Ese repositorio no se puede usar aquí.",
+  "This token cannot see any private repository you can use here. Type a different name or create one.": "Este token no ve ningún repositorio privado que puedas usar aquí. Escribe otro nombre o crea uno.",
+  "Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.": "Snowlog necesita un repositorio privado: este es público, así que cualquiera podría leer tus notas. Elige o crea un repositorio privado.",
 };

@@ -841,10 +841,11 @@ export const ZH = {
   "This token cannot create repositories. Create it yourself on GitHub (make it private), then try again — or choose a repository you already have.": "此令牌无法创建仓库。请在 GitHub 上自行创建（设为私有）后重试，或选择一个你已有的仓库。",
   "Choose an existing repository instead": "改为选择现有仓库",
   "Loading your repositories…": "正在加载你的仓库…",
-  "This token cannot see any repository you can use here. Type a different name or create one.": "此令牌看不到任何可在此使用的仓库。请输入其他名称或创建一个。",
   "Choose one of your repositories:": "选择你的一个仓库：",
   "Use a different repository name": "使用其他仓库名称",
   "Create it on GitHub yourself": "自己在 GitHub 上创建",
   "I have created it — try again": "我已创建 — 重试",
   "That repository cannot be used here.": "该仓库无法在此使用。",
+  "This token cannot see any private repository you can use here. Type a different name or create one.": "此令牌看不到任何可在此使用的私有仓库。请输入其他名称或创建一个。",
+  "Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.": "Snowlog 需要一个私有仓库：这个是公开的，任何人都能读取你的笔记。请选择或创建一个私有仓库。",
 };

@@ -64,7 +64,9 @@ export class GitHubRepo {
       if (res.status === 401 && retry && this.onUnauthorized && (await this.onUnauthorized())) {
         // The re-request runs with its own timeout; disarm ours so it can't abort the new attempt.
         clearTimeout(timer);
-        return this.request(method, path, { body, accept, retry: false, graphql, timeout });
+        // repoScoped MUST be forwarded: an account-level call (createRepo/listRepos, repoScoped:false) retried after
+        // a token refresh would otherwise default back to the repo path (…/repos/owner/repo/user/repos → 404).
+        return this.request(method, path, { body, accept, retry: false, graphql, timeout, repoScoped });
       }
       if (!res.ok) {
         let msg = res.statusText;

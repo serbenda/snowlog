@@ -841,10 +841,11 @@ export const JA = {
   "This token cannot create repositories. Create it yourself on GitHub (make it private), then try again — or choose a repository you already have.": "このトークンではリポジトリを作成できません。GitHub で自分で作成し（非公開にして）もう一度お試しください。または、すでにあるリポジトリを選んでください。",
   "Choose an existing repository instead": "代わりに既存のリポジトリを選ぶ",
   "Loading your repositories…": "リポジトリを読み込み中…",
-  "This token cannot see any repository you can use here. Type a different name or create one.": "このトークンでは、ここで使えるリポジトリが見つかりません。別の名前を入力するか、新しく作成してください。",
   "Choose one of your repositories:": "リポジトリを一つ選んでください：",
   "Use a different repository name": "別のリポジトリ名を使う",
   "Create it on GitHub yourself": "GitHub で自分で作成する",
   "I have created it — try again": "作成しました — 再試行",
   "That repository cannot be used here.": "そのリポジトリはここでは使用できません。",
+  "This token cannot see any private repository you can use here. Type a different name or create one.": "このトークンでは、ここで使える非公開リポジトリが見つかりません。別の名前を入力するか、新しく作成してください。",
+  "Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.": "Snowlog には非公開リポジトリが必要です。これは公開されているため、誰でもノートを読めてしまいます。非公開リポジトリを選ぶか作成してください。",
 };

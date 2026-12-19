@@ -16,6 +16,30 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: cross-review fixes (two MEDIUM)
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** fixed the two MEDIUM findings from the Codex adversarial pass. (1) Privacy invariant: the create-or-pick
+  picker could select a PUBLIC repository (the `private` flag from `listRepos` was ignored), which would publish
+  ciphertext, vault metadata, history, sizes and timing. The picker now lists only private repositories, and
+  `afterAuth` re-enforces visibility from `check()` (`info.private === false` → `repo_public`) before any vault read
+  or write — for typed, picked and created repos, and even if one became public since the device last opened it —
+  surfaced as "Snowlog needs a private repository…" while keeping the token. (2) Routing: `request()`'s 401-refresh
+  retry omitted `repoScoped`, so a refreshed `createRepo`/`listRepos` fell back to `…/repos/owner/repo/user/repos`
+  (404); the retry now forwards `repoScoped`. Also bumped STATE's "Last updated" to 2026-12-19 (architecture
+  reviewer nit).
+- **Why:** a public notes repository breaks Snowlog's core end-to-end-privacy promise (THREAT_MODEL); the refresh
+  routing bug silently broke the P29 token-refresh guarantee for both account-level calls.
+- **Rejected:** filtering public repos in the UI only (not enough — a typed name or a repo gone public would still
+  reach a vault op, so the `check()` re-enforcement is the real guard); re-checking visibility on every cached
+  unlock (an extra request each unlock — the sign-in `afterAuth` chokepoint covers init and unlock for fresh auth).
+- **Files:** public/js/app.js, public/js/github.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js, tests/github.test.mjs,
+  tests/fake-github.mjs, tests/e2e/flows.e2e.mjs, docs/STATE.md, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 350/350 (new 401-refresh-keeps-repoScoped unit test); `npm run test:e2e` 35/35 in Chrome
+  (new: the picker never offers a public repo; a public repo is refused before any vault op with nothing written);
+  Semgrep `p/default` over `public` + `tests` 0 findings; check-records/guard/githook self-tests and both portable
+  builds (47 modules, 1326 KB) pass.
+- **Pending:** open the `development → main` PR (owner merges).
+
 ## 2026-12-19 — P30: close the phase
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** closed P30 — filled the phase Result and the interface-check note, set ROADMAP to ✅, updated STATE
