@@ -1,7 +1,7 @@
 # P30 — First run: create or pick the private notes repository
 
 - **Stage:** S3
-- **Status:** ⏳ in progress
+- **Status:** ✅ done
 - **Issue:** —
 - **Dates:** 2026-12-19 → 2026-12-19
 - **Owner approvals:** 2026-12-19 the owner asked to keep working through the audit's deferred follow-ups; this is
@@ -82,9 +82,37 @@ surfaced, not retried silently. Nothing destructive is auto-accepted.
 ---
 
 ## Result
-<!-- Filled in with /close-phase. -->
-- **What was done:**
-- **How it was tested:**
-- **What was left out and why:**
-- **Lessons learned:**
-- **PR:** #
+- **What was done (3 commits after the plan):**
+  - `github.js`: `createRepo(name, { org })` (POST `/user/repos` or `/orgs/{org}/repos`, `private: true`,
+    `auto_init: false`), `listRepos()` (GET `/user/repos`, mapped to `{ full_name, private }`), an `isMissingRepo`
+    helper, and a `repoScoped` option on `request()` so account-level calls reach the API root with the same token,
+    the P29 bounded timeout (`WRITE_TIMEOUT` on the write) and the 401-refresh. The fake GitHub grew `exists` /
+    `canCreate` / `visibleRepos` options and the two account endpoints.
+  - `app.js`: `afterAuth` routes a missing-repository 404 to a new `showRepoSetup` lock screen (token kept in
+    memory) instead of the "… cannot be found" dead-end. The step offers **Create** `{owner/name}` as a private
+    repository after an in-UI `confirmModal` (empty repo, initialised by the vault's first commit — no plaintext
+    README), **Pick** an existing repository from `listRepos()` (policy-filtered), and links to type a different
+    name, create it by hand on GitHub, and "try again". A 403 (no create scope) is explained without looping. A
+    chosen/created repo is persisted with `Auth.chooseRepo`; the normal flow continues (`afterAuth` → "Create your
+    vault" → unlock). The already-handled empty-repo case (repo exists, no `vault.json`) still flows to "Create
+    your vault".
+  - i18n: 16 new strings translated in all 7 non-English dictionaries (a scripted insert that first verifies each
+    English key byte-matches an `app.js` literal and that the `{repo}` hole is preserved).
+- **How it was tested:** `npm test` 349/349 (incl. 6 new github-client tests — missing-repo detection, create under
+  user vs org asserting `private`/no-`auto_init`, the 403 no-scope case, the list — and the i18n same-keys/holes
+  checks); `npm run test:e2e` 33/33 in Chrome, with two new first-run walkthroughs (missing repo → create → confirm
+  → unlocked vault, asserting the repo was created and no plaintext README reached it; and the 403 case staying on
+  the step without looping). Semgrep `p/default` over `public` + `tests`: 0 findings. `check-records`,
+  `test-check-records.sh`, `test-githooks.sh` and `test-guard.sh` pass; both portable builds (47 modules, 1323 KB).
+- **Interface check** (live CDP on the e2e harness + fake GitHub with the repo missing; 375×812 / 768×1024 /
+  1280×800, light and dark): the setup step shows with no horizontal overflow at any size/theme, the card stays
+  within the viewport, both Create and Pick are present, and the Create confirmation modal fits on screen with
+  `#app` and `#lock` inert and focus trapped inside it. No console errors (only the deliberate 404/409 resource
+  logs).
+- **What was left out and why:** full repository management (rename/delete/transfer/visibility) — out of scope; the
+  user manages the repository on GitHub. No `auto_init` (it would write a plaintext README/LICENSE, against
+  AGENTS.md). No repository-search picker (would need a wider token scope).
+- **Lessons learned:** the empty-repo case was already handled (it flows to "Create your vault"); the real
+  dead-end was only the non-existent/unseeable repo (`check()` 404). Reusing the one hardened client for the new
+  account-level calls (a `repoScoped` flag) kept the P29 timeout/retry guarantees instead of a second fetch path.
+- **PR:** —

@@ -16,6 +16,20 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: close the phase
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** closed P30 — filled the phase Result and the interface-check note, set ROADMAP to ✅, updated STATE
+  (phase done, on `development` for the next PR) and added the CHANGELOG [Unreleased] entry.
+- **Why:** the first-run create-or-pick notes repository work is complete and verified; this records the outcome
+  as the single source of truth for the next session and the PR.
+- **Rejected:** —
+- **Files:** docs/phases/P30-first-run-notes-repo.md, docs/ROADMAP.md, docs/STATE.md, CHANGELOG.md.
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh` (STATE within 150 lines). The code/test gates ran green in the
+  earlier P30 commits: `npm test` 349/349, `npm run test:e2e` 33/33, Semgrep `p/default` 0, the record/guard/githook
+  self-tests and both portable builds; the live CDP interface check at 375/768/1280 light+dark passed.
+- **Pending:** open the `development → main` PR (owner merges). The owner's pre-existing items in STATE still stand.
+
 ## 2026-12-19 — P30: first-run step to create or pick the notes repository
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** `afterAuth` now routes a missing-repository 404 (via `isMissingRepo`) to a new `showRepoSetup` lock

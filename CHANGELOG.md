@@ -18,6 +18,11 @@ and versions follow [SemVer](https://semver.org/).
   version (a new deployment is picked up on a later open, never mixing a new page with old code).
 
 ### Added
+- **First run guides you to your notes repository** (P30): if you sign in with a token but the notes repository
+  does not exist yet (or the token cannot see it), Snowlog no longer dead-ends on a "cannot be found" error — it
+  offers to create a new private repository for you (after you confirm) or to pick one you already have. A token
+  without permission to create repositories is told so clearly, with the option to create it yourself on GitHub or
+  choose an existing one.
 - **The drawing editor speaks your language**: its tools, style controls, help, status and screen-reader labels
   now follow the app's language (also in es/fr/pt/de/it/zh/ja), not only English.
 - **Passwords and tokens never reach an AI assistant** (P26): the agent server hands it `[secret hidden #N]` in their
