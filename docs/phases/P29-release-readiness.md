@@ -193,9 +193,13 @@ strings (not note content), kept out of any URL. Changes to `markdown.js` ship w
     the real `GitHubError`. Two new unit tests.
   - i18n completeness test, indirect seams: the source scan only sees literal `tr('…')`/`title`/`aria-label`/
     concatenations, so strings reaching `tr` indirectly (TOOLS tool names via `tr(label)`, element names via
-    `tr(NAMES[type])`, the `Grid on`/`Grid off` conditional, bare `ui()` style-panel labels) could be dropped from
-    the dictionaries undetected. Added an explicit representative list (tool names, element names, Grid on/off,
-    style labels) asserted translated in all 7 languages, with a guard that each is still in the engine source.
+    `tr(NAMES[type])`, the `Grid on`/`Grid off` conditional, `seg()` group/option labels and bare `ui()`
+    style-panel labels) could be dropped from the dictionaries undetected. The test now extracts the COMPLETE
+    indirect seam set structurally from the engine's own `TOOLS`/`NAMES`/`seg()`/`sk-label` constructs (so it
+    can't go stale on a re-copy) and asserts each is translated in all 7 languages — the only deliberate
+    exception being the language-neutral text-size abbreviations S/M/L/XL (shown as-is, as upstream bsketch does),
+    guarded so the exception can only cover a real size option. Proven by mutation: removing `drawing` (a NAMES
+    value) or `Align` (a style label) from the dictionaries makes the test fail.
   Re-verified: `npm test` 344/344; Semgrep `p/default` 0; record/guard/githook self-tests and both portable builds
   (47 modules, 1304 KB) pass.
 - **PR:** —

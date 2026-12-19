@@ -16,6 +16,27 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P29 part B: i18n seam test made exhaustive (test-only)
+- **Phase / issue:** [P29](phases/P29-release-readiness.md)
+- **What:** replaced the hand-maintained indirect-seam list in `tests/i18n.test.mjs` with a structural extractor
+  that reads the drawing engine's own constructs — the `TOOLS` tool labels, the `NAMES` element labels, the
+  `Grid on`/`Grid off` conditional, and every `seg()` group/option label and bare `ui('div',{class:'sk-label'},…)`
+  panel label — and asserts each is translated in all 7 non-English dictionaries. The only exception is the
+  language-neutral text-size abbreviations S/M/L/XL (shown as-is in every locale, as upstream bsketch does),
+  guarded so the exception can only ever cover a real size option. No user-facing change (all strings are already
+  translated); this stops a future engine re-copy from shipping an English fallback for an indirect label with a
+  green test.
+- **Why:** the previous list omitted indirect seams (e.g. the `NAMES` value `drawing`, style labels like `Align`,
+  `seg()` options), so deleting them from the dictionaries still passed — a real blind spot for the next re-copy.
+- **Rejected:** a longer hand list (goes stale on a re-copy); runtime seam capture in a headless DOM (heavier, and
+  only covers exercised paths). Structural extraction from the source constructs is complete and self-updating.
+- **Files:** tests/i18n.test.mjs, docs/phases/P29-release-readiness.md
+- **Commits:** this one.
+- **Tested:** `npm test` 344/344; proven by mutation — removing `drawing` (a `NAMES` value) and `Align` (a style
+  label) from all 7 dicts makes the indirect-seam test fail; restored, it is green again. `npm run test:e2e`
+  (Chrome), Semgrep `p/default` 0, record/guard/githook self-tests and both portable builds pass.
+- **Pending:** the deferred bsketch follow-ups already recorded.
+
 ## 2026-12-19 — P29 part B: confirmation-pass fixes (two MEDIUM gaps)
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** closed two gaps the confirmation review found in the earlier part-B fixes. (1) `github.js`: a stalled
