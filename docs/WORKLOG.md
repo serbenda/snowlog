@@ -16,6 +16,16 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: parse URLs in the account-routing test (CodeQL)
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** The account-level routing test asserted on URLs with `String.includes`/`Array.includes` of a URL literal; rewrote it to parse each URL and compare host + pathname.
+- **Why:** CodeQL flagged `js/incomplete-url-substring-sanitization` (high) on the test assertion; parsing the URL is the rule's recommended form and makes the check exact.
+- **Rejected:** Dismissing the alert or adding a scanner suppression (owner-only; and parsing is the correct fix); the assertion's meaning is unchanged.
+- **Files:** tests/github.test.mjs, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `node --test tests/github.test.mjs` 13/13; the assertion still proves account calls hit the API root and the create POST uses `/user/repos`.
+- **Pending:** —
+
 ## 2026-12-19 — P30: shared recovery confirms the new identity is stored before reporting success
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** mirror of the vault-cache confirm, for the shared path. `showRecoverShared` persisted the new identity

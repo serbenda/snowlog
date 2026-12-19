@@ -199,8 +199,9 @@ test('the 401-refresh retry of listRepos/createRepo keeps the API-root URL (repo
     await repo.listRepos();
     await repo.createRepo('notes');
     // Every account-level request (and its refreshed retry) hit the API root, never the repo path.
-    assert.ok(urls.every((u) => !u.includes('/repos/o/r/')), `a request hit the repo path:\n${urls.join('\n')}`);
-    assert.ok(urls.includes('https://api.github.com/user/repos'), 'the create POST uses /user/repos');
+    // Parse each URL (host + path) rather than substring-matching, so the check can't be fooled.
+    assert.ok(urls.every((u) => new URL(u).pathname !== '/repos/o/r' && !new URL(u).pathname.startsWith('/repos/o/r/')), `a request hit the repo path:\n${urls.join('\n')}`);
+    assert.ok(urls.some((u) => { const p = new URL(u); return p.origin === 'https://api.github.com' && p.pathname === '/user/repos'; }), 'the create POST uses /user/repos');
     assert.equal(refreshes, 2, 'both calls refreshed once');
     // The create body survives the retry unchanged.
     assert.ok(bodies.length >= 1 && bodies.every((b) => { const j = JSON.parse(b); return j.name === 'notes' && j.private === true && j.auto_init === false; }), bodies.join('\n'));
