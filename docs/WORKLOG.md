@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P31: plan — bound the offline IndexedDB cache
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** Opened phase P31 (phase file, ROADMAP row under S3, STATE current-work + phase-in-progress). Plans to
+  bound the offline cache (`cache.js`, IndexedDB `snowlog-cache`) across repository scopes: a per-scope last-used
+  stamp + schema marker, LRU eviction of old inactive scopes past a named bound on unlock, never evicting the active
+  scope or any scope with unsynced work, all best-effort so cleanup can't block unlock.
+- **Why:** The 2026-12-07 audit found the cache keeps one ciphertext mirror per `owner/repo` scope; rotation and
+  logout clear the active scope, but switching repositories leaves prior scopes cached indefinitely, so the mirror
+  grows without bound over time. It is housekeeping, not a leak (ciphertext only), but it needs a ceiling.
+- **Rejected:** Clearing the old scope on every repo switch (would throw away a still-useful offline mirror and any
+  unsynced work in it); a user-facing cache manager (out of scope here); browser quota negotiation / a quota UI
+  (deferred); worker offload and incremental indexing (separate deferred phases).
+- **Files:** docs/phases/P31-bounded-offline-cache.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md.
+- **Commits:** `docs: plan P31`.
+- **Tested:** Docs only; no code yet. `npm test` stays green (unchanged).
+- **Pending:** Implement `cache.js` (scope meta + `touch`, `MAX_CACHE_SCOPES`, `scopesToEvict`, `pruneCache`), wire
+  into `enterApp`, unit + e2e tests; then run the full Verify suite and close.
+
 ## 2026-12-19 — P30: parse URLs in the account-routing test (CodeQL)
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** The account-level routing test asserted on URLs with `String.includes`/`Array.includes` of a URL literal; rewrote it to parse each URL and compare host + pathname.
