@@ -16,6 +16,220 @@
 - **Pending:**
 -->
 
+## 2026-12-19 — P30: parse URLs in the account-routing test (CodeQL)
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** The account-level routing test asserted on URLs with `String.includes`/`Array.includes` of a URL literal; rewrote it to parse each URL and compare host + pathname.
+- **Why:** CodeQL flagged `js/incomplete-url-substring-sanitization` (high) on the test assertion; parsing the URL is the rule's recommended form and makes the check exact.
+- **Rejected:** Dismissing the alert or adding a scanner suppression (owner-only; and parsing is the correct fix); the assertion's meaning is unchanged.
+- **Files:** tests/github.test.mjs, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `node --test tests/github.test.mjs` 13/13; the assertion still proves account calls hit the API root and the create POST uses `/user/repos`.
+- **Pending:** —
+
+## 2026-12-19 — P30: shared recovery confirms the new identity is stored before reporting success
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** mirror of the vault-cache confirm, for the shared path. `showRecoverShared` persisted the new identity
+  with `Auth.saveIdentity`, which swallows storage failures, and confirmed only the vault.json cache — so if the
+  vault cache stuck but the identity write failed (e.g. localStorage quota), recovery still reported success; after
+  lock/reload the cached vault referenced the new public key while the device had the old/no identity, and the new
+  passphrase could not unlock offline (only a reconnect + refetch would fix it). Now the new identity is written and
+  read-back-CONFIRMED (`Auth.identity()` deep-equals `res.identity`) FIRST — before the vault cache, the epoch and
+  publishing `S.*` — and a failed identity write throws `offline_not_stored` (fail closed), so recovery reports
+  failure, publishes nothing, does not bump the epoch, and leaves the vault cache untouched.
+- **Why:** reporting success while the identity wasn't durably stored strands a shared-vault device: its cached
+  vault wants the new key but the device can't produce it offline.
+- **Rejected:** keeping `rememberIdentity` (it can't signal a storage failure); confirming identity AFTER the vault
+  cache (would leave the new vault.json cached when identity failed — identity-first keeps the prior state fully
+  consistent on failure).
+- **Files:** public/js/app.js, tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 351/351; `npm run test:e2e` in Chrome (new: shared recovery where the identity write is
+  forced to fail reports failure — the app is not entered and the epoch is not bumped; without the confirm the app
+  would be entered). Semgrep `p/default` 0; record/guard/githook self-tests and both portable builds (47 modules,
+  ~1332 KB). (Counts in the Result.)
+- **Pending:** owner pushes and opens the `development → main` PR (no more review rounds expected).
+
+## 2026-12-19 — P30: recovery leaves no partial state and can't lock out the cached vault
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** closed two more recovery-path MEDIUMs. (1) A successful write could still strand the cached vault:
+  solo recovery advanced `knownEpoch` while the local cache replacement went through `keepVaultFile`, which reads
+  the remote back and SWALLOWS a failed readback — so a connectivity drop during readback left the old cache behind
+  a higher epoch and `showUnlock` rejected the unchanged vault as `rolled_back`. Now, after the acknowledged write,
+  the authoritative `updated` vault.json is written to the LOCAL cache and that is CONFIRMED (`cachedVault()` deep
+  equals `updated`) BEFORE `rememberEpoch`; the remote readback (`keepVaultFile`) is reconciliation only and never
+  gates the epoch. Same cache-before-epoch + confirm ordering applied to `showRecoverShared`. (2) A failed recovery
+  left decrypted state live: `S.cred`/`S.repo` were set and a DEK-bearing `S.vault` built before the guard/write, so
+  a public/offline/write failure retained the decrypted credential and a live vault that reconnect handling could
+  load behind the screen. Now the credential, repo, DEK and Vault are kept in LOCAL variables and published to `S.*`
+  only after recovery FULLY succeeds (guard + write + confirmed cache + epoch + index load); any earlier failure
+  leaves `S.*` exactly as it was — nothing decrypted lingers. `repoVisibility(repo)` gained an optional repo
+  argument so the guard can run against the local repo without publishing it.
+- **Why:** the epoch/cache ordering reintroduced the rolled_back lock-out on a readback failure; the eager `S.*`
+  writes broke the no-partial-decrypted-state invariant on any recovery failure.
+- **Rejected:** a full recovery state-machine rework (solo and shared could share one "open the recovered vault"
+  helper) — noted as a possible follow-up, not needed to fix these two; keeping `S.*` snapshot/restore in the catch
+  (unnecessary once nothing is published before success).
+- **Files:** public/js/app.js, tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 351/351; `npm run test:e2e` in Chrome (new: recovery whose remote readback fails after the
+  write still leaves the cached vault unlockable with the new passphrase — no rolled_back; a failed (public)
+  recovery leaves no live vault — a reconnect loads no index/outbox and pushes nothing, app never entered). Semgrep
+  `p/default` 0; record/guard/githook self-tests and both portable builds (47 modules, ~1331 KB). (Counts in the
+  Result.)
+- **Pending:** open the `development → main` PR (owner merges); possible follow-up to unify the solo/shared recovery
+  open path.
+
+## 2026-12-19 — P30: don't bump the epoch when recovery is rejected before the write
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** solo recovery (`showRecover`) called `Auth.rememberEpoch(epoch)` right after the local
+  `C.recoverVault`, BEFORE the new private-repo guard and the `writeVaultFile`. If the guard then rejected (public)
+  or reported offline, vault.json was never written but the higher epoch was already stored, so the unchanged
+  cached vault (older epoch) was wrongly rejected as `rolled_back` on the next unlock — locking the user out until
+  they redid recovery or forgot+re-authed the device. Moved `rememberEpoch(epoch)` to run only AFTER
+  `writeVaultFile(updated)` succeeds. Checked `showRecoverShared`: it already persists the epoch after
+  `Share.recoverShared` (which performs the write) and after the guard, so no reorder was needed there.
+- **Why:** persisting the rollback-protection epoch before the write is observable, not idempotent, and strands the
+  user's own unchanged vault on any pre-write failure (public, offline, HTTP error).
+- **Rejected:** persisting the epoch and rolling it back on failure (fragile — a crash between would still strand
+  the vault); the simple fix is to persist only after the write lands.
+- **Files:** public/js/app.js, tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 351/351; `npm run test:e2e` 39/39 in Chrome (new: an offline recovery writes nothing,
+  does not bump the epoch, and the cached vault still unlocks with the original passphrase afterward — no
+  rolled_back lock-out; a recovery refused because the repo is public writes nothing and does not bump the epoch).
+  Semgrep `p/default` 0; record/guard/githook self-tests and both portable builds (47 modules, ~1330 KB).
+- **Pending:** open the `development → main` PR (owner merges).
+
+## 2026-12-19 — P30: close two more private-repo invariant bypasses (HIGH + MED)
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** a second Codex pass found the private-repo guard was only on first-run `afterAuth`. Added a single
+  shared, fail-closed `repoVisibility()` guard (reads `check()`): returns `'private'` only for a strict boolean
+  `private === true`, throws `repo_public` for any confirmed non-private answer (false, missing, null or a
+  non-boolean such as the string "false"), and returns `'offline'` when `check()` can't run for lack of network.
+  Wired it into every path that reads, writes or syncs the notes repo — not just first run:
+  (1) returning-device unlock (`afterUnlock`, before any vault fetch/index load): a repo made public since last
+  session is refused (dek cleared, repo_public message, no read/index/sync); genuinely offline, the cached vault
+  still opens but is forced `offline` so saves only queue and no direct push lands until a guarded sync re-confirms
+  private; (2) recovery writes (`showRecover` and `showRecoverShared`, before `writeVaultFile`/`recoverShared`);
+  (3) sync/push (`trySync`, before `saveNow`/`sync`): public → surfaced, offline → deferred. Also hardened the
+  strict-boolean check in `afterAuth` and made `listRepos` map `private` as `r.private === true` so the picker can
+  never treat a non-boolean as private.
+- **Why:** HIGH — a returning device (and the cached-vault recovery path) opened the vault and could receive queued
+  sync WITHOUT any visibility check, so a repo made public between sessions would get its ciphertext, metadata,
+  history, sizes and timing pushed to a world-readable repo. MED — the guard accepted null/missing/non-boolean
+  `private` and `listRepos` coerced with `!!`, both failing OPEN. The invariant must hold on every path and fail
+  closed, while still allowing legitimate offline use of a cached vault.
+- **Rejected:** checking visibility inside every `vault.commit` (an extra GET per save; unnecessary once the session
+  is forced offline-until-confirmed, so only the guarded sync pushes); re-checking on every cached unlock when
+  offline (can't — no network; we force offline and re-check at sync instead); trusting `navigator.onLine`.
+- **Files:** public/js/app.js, public/js/github.js, tests/github.test.mjs, tests/fake-github.mjs,
+  tests/e2e/flows.e2e.mjs, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` (new: `listRepos` strict-boolean for private=missing/null/"false"/0/1/true/false);
+  `npm run test:e2e` in Chrome (new: a returning device refuses a repo made public — no read/index/write/sync and
+  the message shows; a truly-offline returning device opens the cached vault but refuses to sync when the repo is
+  public on reconnect — nothing pushed). Semgrep `p/default` 0; record/guard/githook self-tests and both portable
+  builds. (Counts recorded in the Result.)
+- **Pending:** open the `development → main` PR (owner merges).
+
+## 2026-12-19 — P30: cross-review fixes (two MEDIUM)
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** fixed the two MEDIUM findings from the Codex adversarial pass. (1) Privacy invariant: the create-or-pick
+  picker could select a PUBLIC repository (the `private` flag from `listRepos` was ignored), which would publish
+  ciphertext, vault metadata, history, sizes and timing. The picker now lists only private repositories, and
+  `afterAuth` re-enforces visibility from `check()` (`info.private === false` → `repo_public`) before any vault read
+  or write — for typed, picked and created repos, and even if one became public since the device last opened it —
+  surfaced as "Snowlog needs a private repository…" while keeping the token. (2) Routing: `request()`'s 401-refresh
+  retry omitted `repoScoped`, so a refreshed `createRepo`/`listRepos` fell back to `…/repos/owner/repo/user/repos`
+  (404); the retry now forwards `repoScoped`. Also bumped STATE's "Last updated" to 2026-12-19 (architecture
+  reviewer nit).
+- **Why:** a public notes repository breaks Snowlog's core end-to-end-privacy promise (THREAT_MODEL); the refresh
+  routing bug silently broke the P29 token-refresh guarantee for both account-level calls.
+- **Rejected:** filtering public repos in the UI only (not enough — a typed name or a repo gone public would still
+  reach a vault op, so the `check()` re-enforcement is the real guard); re-checking visibility on every cached
+  unlock (an extra request each unlock — the sign-in `afterAuth` chokepoint covers init and unlock for fresh auth).
+- **Files:** public/js/app.js, public/js/github.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js, tests/github.test.mjs,
+  tests/fake-github.mjs, tests/e2e/flows.e2e.mjs, docs/STATE.md, docs/phases/P30-first-run-notes-repo.md.
+- **Tested:** `npm test` 350/350 (new 401-refresh-keeps-repoScoped unit test); `npm run test:e2e` 35/35 in Chrome
+  (new: the picker never offers a public repo; a public repo is refused before any vault op with nothing written);
+  Semgrep `p/default` over `public` + `tests` 0 findings; check-records/guard/githook self-tests and both portable
+  builds (47 modules, 1326 KB) pass.
+- **Pending:** open the `development → main` PR (owner merges).
+
+## 2026-12-19 — P30: close the phase
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** closed P30 — filled the phase Result and the interface-check note, set ROADMAP to ✅, updated STATE
+  (phase done, on `development` for the next PR) and added the CHANGELOG [Unreleased] entry.
+- **Why:** the first-run create-or-pick notes repository work is complete and verified; this records the outcome
+  as the single source of truth for the next session and the PR.
+- **Rejected:** —
+- **Files:** docs/phases/P30-first-run-notes-repo.md, docs/ROADMAP.md, docs/STATE.md, CHANGELOG.md.
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh` (STATE within 150 lines). The code/test gates ran green in the
+  earlier P30 commits: `npm test` 349/349, `npm run test:e2e` 33/33, Semgrep `p/default` 0, the record/guard/githook
+  self-tests and both portable builds; the live CDP interface check at 375/768/1280 light+dark passed.
+- **Pending:** open the `development → main` PR (owner merges). The owner's pre-existing items in STATE still stand.
+
+## 2026-12-19 — P30: first-run step to create or pick the notes repository
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** `afterAuth` now routes a missing-repository 404 (via `isMissingRepo`) to a new `showRepoSetup` lock
+  screen instead of the "… cannot be found" dead-end, keeping the token in memory. The step offers: (a) **Create**
+  `{owner/name}` as a **private** repository (an in-UI `confirmModal` first, then `createRepo`; the empty repo is
+  initialised by the vault's first commit, so no plaintext README), and (b) **Pick** an existing repository from
+  `listRepos()` (policy-filtered), plus links to type a different name, create it by hand on GitHub, and "I have
+  created it — try again". A 403 (no create scope) shows a clear explanation and leaves the create-it-yourself /
+  pick paths without looping. A chosen repo is persisted with `Auth.chooseRepo` and the normal flow continues
+  (`afterAuth` → "Create your vault" → unlock). All 16 new strings translated in the 7 non-English dictionaries;
+  the pick list is laid out via CSSOM (CSP forbids inline `style=`). The already-handled empty-repo case (repo
+  exists, no `vault.json`) still flows to "Create your vault".
+- **Why:** a brand-new user who signs in with a valid token but has no notes repository yet could not get past the
+  404 — the app assumed `…-notes` already existed. This is the deferred first-run usability item from P29.
+- **Rejected:** auto-creating silently (always confirm first); `auto_init: true` (plaintext README/LICENSE, against
+  AGENTS.md); a repository-search picker (extra token scope); inline `style=` on the list (CSP `style-src 'self'`);
+  building rename/delete/transfer management (out of scope).
+- **Files:** public/js/app.js, public/js/i18n-{es,fr,pt,de,it,zh,ja}.js, tests/e2e/flows.e2e.mjs.
+- **Tested:** `npm test` 349/349 (incl. the i18n same-keys/holes and the github client tests); `npm run test:e2e`
+  33/33 in Chrome, incl. the two new first-run walkthroughs (create→unlock with no plaintext README; the 403
+  no-scope case stays on the step without looping); Semgrep `p/default` over `public` + `tests` 0 findings;
+  check-records and githook self-tests pass; both portable builds (47 modules, 1323 KB).
+- **Pending:** the live CDP interface check at 375/768/1280 light+dark, then `/close-phase`.
+
+## 2026-12-19 — P30: create/list the notes repository over the existing client
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** added to the GitHub client (`public/js/github.js`) the account-level calls the first-run step needs:
+  `createRepo(name, { org })` (POST `/user/repos` or `/orgs/{org}/repos`, `private: true`, `auto_init: false`),
+  `listRepos()` (GET `/user/repos`, newest first, mapped to `{ full_name, private }`), and an `isMissingRepo(e)`
+  helper (a 404 from `check()`). `request()` grew a `repoScoped` option (default true) so these account-level calls
+  hit the API root instead of `…/repos/owner/repo` while keeping the same token, the P29 bounded timeout
+  (`WRITE_TIMEOUT` for the create write) and the 401-refresh. Extended the fake GitHub (`tests/fake-github.mjs`)
+  with `exists`/`canCreate`/`visibleRepos` options and the two account endpoints, exposing `createdRepos()` and
+  `repoExists()`.
+- **Why:** so the onboarding step can detect a missing repository, create a private one or list the repositories the
+  token can see, reusing the one hardened client rather than a second fetch path with its own (missing) timeout and
+  refresh. `auto_init: false` keeps the notes repository free of any plaintext file (AGENTS.md).
+- **Rejected:** `auto_init: true` (writes a plaintext README/LICENSE); a separate bare-`fetch` helper (would bypass
+  the P29 timeout/retry work); a search API for the pick list (an extra scope and more surface than listing the
+  token's own repositories).
+- **Files:** public/js/github.js, tests/github.test.mjs, tests/fake-github.mjs.
+- **Commits:** this one.
+- **Tested:** `node --test tests/github.test.mjs` — 11/11, incl. missing-repo detection, create under user vs org
+  (asserting `private`/no-`auto_init`), the 403 no-scope case (nothing created) and the list; the fake-GitHub
+  consumers (`vault`, `cache`, `shared`) stay green (68/68).
+- **Pending:** the onboarding step (`showRepoSetup`), the 404 routing, i18n and the e2e walkthrough.
+
+## 2026-12-19 — P30: plan the first-run create-or-pick notes repository
+- **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
+- **What:** opened P30 — the deferred first-run usability item from P29. Wrote the phase file (goal, In/Out, the
+  acceptance criteria, the plan and the security impact), added the ROADMAP row under S3 and a Current-work note in
+  STATE. No code yet.
+- **Why:** a brand-new user who signs in with a token but has no notes repository yet hits a 404
+  ("… cannot be found") with no way forward, because the app assumes the `…-notes` repository already exists. The
+  plan records that the fix is Snowlog-only (the copied engine is untouched), adds no new network/CSP/stored-data,
+  creates the repository private with no plaintext README, and confirms in-UI before the one write it makes.
+- **Rejected:** building full repository management (rename/delete/transfer) — out of scope, recorded as such;
+  auto-creating the repo silently (never create without an in-UI confirm); `auto_init: true` (it would write a
+  plaintext README/LICENSE into the notes repo, against AGENTS.md).
+- **Files:** docs/phases/P30-first-run-notes-repo.md, docs/ROADMAP.md, docs/STATE.md.
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh` (STATE 81/150 lines).
+- **Pending:** the github.js client additions, the onboarding step, i18n and tests.
+
 ## 2026-12-19 — P29 part B: i18n seam test made exhaustive (test-only)
 - **Phase / issue:** [P29](phases/P29-release-readiness.md)
 - **What:** replaced the hand-maintained indirect-seam list in `tests/i18n.test.mjs` with a structural extractor

@@ -3,12 +3,13 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-10
+Last updated: 2026-12-19
 
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none. Last closed: [P29](phases/P29-release-readiness.md) — release-readiness (a11y,
+- **Phase in progress:** none. Last closed: [P30](phases/P30-first-run-notes-repo.md) — first run guided to create or
+  pick the private notes repository (no more 404 dead-end); before it [P29](phases/P29-release-readiness.md) — release-readiness (a11y,
   usability, responsive, performance): part A (Snowlog's own code) + part B (engine re-copied from bsketch main
   23bee57 and the drawing editor translated into the session language via the engine's i18n seam); on
   `development` for the next PR to `main`. Before it [P28](phases/P28-sketch-engine-update.md), the drawing engine updated
@@ -21,6 +22,11 @@ Last updated: 2026-12-10
 - **Working branch:** `development`
 
 ## Current work
+- **P30 done** (2026-12-19), on `development` for the next PR: first-run create-or-pick notes repository. A sign-in
+  whose repository 404s (it does not exist yet, or the token cannot see it) now reaches a create-or-pick step
+  instead of the "… cannot be found" dead-end; Create makes a private repo (no plaintext README) after an in-UI
+  confirm, Pick lists the repos the token can see, a 403 (no create scope) is explained without looping.
+  Snowlog-only (`app.js`, `github.js`, the 7 non-English dicts, tests); no new network/CSP/stored-data.
 - **Snowlog 1.2.0 is out** (Chinese and Japanese): https://github.com/serbenda/snowlog/releases/tag/v1.2.0 (tag on
   `46bed97`); 1.1.0 (German and Italian) on `31131c4`, 1.0.0 on `908b42b`. The web at https://snowlog.bendi.dev, the
   three executables and both portable files with signed provenance.

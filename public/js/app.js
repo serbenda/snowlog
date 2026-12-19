@@ -6,8 +6,8 @@ import { pickLang, translator, fill, LANGS, LANG_NAMES } from './i18n.js';
 import { WELCOMES } from './welcome.js';
 import * as C from './crypto.js';
 import * as Auth from './auth.js';
-import { GitHubRepo } from './github.js';
-import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName, conflictName } from './vault.js';
+import { GitHubRepo, isMissingRepo } from './github.js';
+import { Vault, MAX_BULK_ATTACHMENT_BYTES, patchSettingsObject, baseName, parentPath, normalizePath, extOf, isAttachmentName, conflictName, isNetworkError } from './vault.js';
 import { render, inline, outline, wordCount, escapeHtml, blockText, parseFrontmatter } from './markdown.js';
 import { planImport, formatBytes, readImportFiles } from './import.js';
 import { exampleSpace } from './examples.js';
@@ -199,6 +199,7 @@ function errText(e) {
     timeout: 'GitHub did not answer in time. Check your connection and try again.',
     session_expired: 'The access to GitHub has expired. Create a new token and paste it here.',
     vault_exists: 'There is already a vault in the repository.',
+    repo_public: 'Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.',
     key_changed: 'The encryption key was changed on another device. Unlock again with your passphrase.',
     pending: 'There are changes not uploaded yet. Wait until you are online and they are uploaded before changing the key.',
     busy: 'Another device saved in the meantime. Nothing was changed: try again.',
@@ -383,6 +384,98 @@ function tokenFields(ownerOf, { expires } = {}) {
     return Auth.patCred(t, d ? d.getTime() + 86399000 : null);
   };
   return { nodes, read, refreshLink };
+}
+
+// First run: the token works but its notes repository was not found (it does not exist yet, or the token cannot see
+// it). Instead of dead-ending on a 404, guide the person to CREATE a new private repository or PICK an existing one;
+// then the normal flow continues (afterAuth → "Create your vault", then unlock). The token is kept in memory (S.cred)
+// so the step is reached and retried without re-entering anything.
+function showRepoSetup() {
+  const { owner, repo } = CONFIG.notesRepo;
+  const full = `${owner}/${repo}`;
+  const err = errorLine();
+
+  // (a) Create a new private repository. Confirmed in-UI first — nothing is created silently.
+  const createBtn = h('button', { class: 'btn primary', type: 'button' }, trf('Create {repo} as a private repository', { repo: full }));
+  createBtn.addEventListener('click', async () => {
+    err.hidden = true;
+    const ok = await confirmModal(
+      tr('Create this repository?'),
+      trf('Snowlog will create a new private repository “{repo}” on GitHub and store only encrypted files in it. You can delete it on GitHub if you change your mind.', { repo: full }),
+      tr('Create the repository'), false);
+    if (!ok) return;
+    const done = busy(createBtn, tr('Creating…'));
+    try {
+      // Under the signed-in user when the owner is them, else under that organization (needs org permission).
+      const login = await S.repo.whoami();
+      const org = login && login.toLowerCase() === owner.toLowerCase() ? null : owner;
+      await S.repo.createRepo(repo, { org });
+      // The repository is empty now: afterAuth finds no vault and goes to "Create your vault".
+      await afterAuth(err, null);
+      done(); // only reached if afterAuth stayed on this screen (e.g. a retryable error); otherwise harmless
+    } catch (e) {
+      done();
+      // No scope to create repositories: explain and leave the create-it-yourself / pick paths. Never loop.
+      if (e?.status === 403) showError(err, tr('This token cannot create repositories. Create it yourself on GitHub (make it private), then try again — or choose a repository you already have.'));
+      else showError(err, e);
+    }
+  });
+
+  // (b) Pick an existing repository the token can see (policy-filtered).
+  const list = h('div', {});
+  list.style.display = 'flex';
+  list.style.flexDirection = 'column';
+  list.style.gap = '8px';
+  list.style.maxHeight = '40vh';
+  list.style.overflowY = 'auto';
+  const pickBtn = h('button', { class: 'btn', type: 'button' }, tr('Choose an existing repository instead'));
+  pickBtn.addEventListener('click', async () => {
+    err.hidden = true;
+    const done = busy(pickBtn, tr('Loading your repositories…'));
+    try {
+      // Only PRIVATE repositories: a public one would expose the ciphertext, the vault metadata and the history to
+      // the world (THREAT_MODEL). Non-private entries are left out of the list, and visibility is re-checked again
+      // before any vault operation (afterAuth) in case one is or becomes public.
+      const repos = (await S.repo.listRepos()).filter((r) => r.private && ownerAllowed(POLICY, Auth.parseRepo(r.full_name)?.owner || ''));
+      done();
+      list.replaceChildren();
+      if (!repos.length) {
+        list.append(h('p', { class: 'hint' }, tr('This token cannot see any private repository you can use here. Type a different name or create one.')));
+        return;
+      }
+      list.append(h('p', { class: 'hint' }, tr('Choose one of your repositories:')));
+      for (const r of repos) {
+        const b = h('button', { class: 'btn', type: 'button' }, r.full_name);
+        b.addEventListener('click', () => chooseRepoAndContinue(r.full_name, err));
+        list.append(b);
+      }
+    } catch (e) {
+      done();
+      showError(err, e);
+    }
+  });
+
+  lockScreen(
+    h('h1', {}, tr('Set up your notes repository')),
+    h('p', {}, trf('{repo} was not found. It may not exist yet, or this token cannot see it. Create it now as a new private repository, or choose a different one.', { repo: full })),
+    createBtn,
+    pickBtn,
+    list,
+    h('div', { class: 'lock-links' },
+      h('button', { class: 'link-btn', type: 'button', onclick: () => showLogin() }, tr('Use a different repository name')),
+      h('a', { class: 'link-btn', target: '_blank', rel: 'noopener noreferrer', href: `${(CONFIG.github?.web || 'https://github.com').replace(/\/+$/, '')}/new` }, tr('Create it on GitHub yourself')),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => { err.hidden = true; afterAuth(err, null); } }, tr('I have created it — try again'))),
+    err,
+  );
+}
+
+// A repository picked from the list (or created by hand): point the device at it and continue the normal flow.
+async function chooseRepoAndContinue(fullName, err) {
+  const r = Auth.parseRepo(fullName);
+  if (!r || !ownerAllowed(POLICY, r.owner)) return showError(err, tr('That repository cannot be used here.'));
+  CONFIG.notesRepo = Auth.chooseRepo(r);
+  S.repo = makeRepo();
+  return afterAuth(err, null);
 }
 
 // ---------------------------------------------------------------------------
@@ -715,7 +808,10 @@ async function afterAuth(errEl, button) {
   const done = button ? busy(button, tr('Connecting…')) : () => {};
   try {
     S.repo = makeRepo();
-    await S.repo.check();
+    // Require a confirmed PRIVATE repository before any vault read or write (typed, picked or created). A network
+    // failure at first sign-in is retryable (there is no cached vault to fall back to yet); a public repo throws
+    // repo_public and is handled below.
+    if ((await repoVisibility()) !== 'private') throw new TypeError('no connection');
     const vaultFile = await Vault.fetchVaultFile(S.repo);
     done();
     if (!vaultFile) showCreate();
@@ -729,10 +825,44 @@ async function afterAuth(errEl, button) {
       errEl.append(' ', h('button', { class: 'link-btn', type: 'button', onclick: () => { errEl.hidden = true; afterAuth(errEl, button); } }, tr('Retry')));
       return;
     }
+    // The repository does not exist yet (or the token cannot see it): a brand-new user must not dead-end on a 404.
+    // The token is good (it got as far as a 404, not a 401/403), so keep it and guide them to create or pick a repo.
+    if (isMissingRepo(e)) {
+      showRepoSetup();
+      return;
+    }
+    // A public repository is a bad choice, not a bad token: keep the credentials and show why in place (on the
+    // sign-in or the create-or-pick screen) so another repository can be chosen without re-entering the token.
+    if (e?.message === 'repo_public') {
+      if (errEl) { showError(errEl, e); return; }
+      showLogin(errText(e));
+      return;
+    }
     S.cred = null;
     if (errEl) showError(errEl, e);
     else showLogin(errText(e));
   }
+}
+
+// Fail-closed private-repo guard, shared by every path that reads from, writes to, or syncs the notes repository.
+// The repository MUST be private: anything written to a public one (ciphertext, vault metadata, history, file
+// sizes and commit times) would be world-readable. check() is the source of truth:
+//   - returns 'private' ONLY when check() confirms `private === true` (a strict boolean);
+//   - THROWS Error('repo_public') for any confirmed non-private answer — `private === false`, missing, null or a
+//     non-boolean (e.g. the string "false"): never trust a non-boolean as private;
+//   - returns 'offline' when check() could not run for lack of network, so the caller can decide (a returning
+//     device keeps working on its cached vault, but a write/sync is refused until it can confirm private again);
+//   - lets any other error (a 404 for a missing/renamed repo, a 401/403) bubble up to the caller.
+async function repoVisibility(repo = S.repo) {
+  let info;
+  try {
+    info = await repo.check();
+  } catch (e) {
+    if (isNetworkError(e)) return 'offline';
+    throw e;
+  }
+  if (info?.private === true) return 'private';
+  throw new Error('repo_public');
 }
 
 function makeRepo() {
@@ -907,6 +1037,10 @@ function showUnlock(vaultFile, { fresh = false, message = '' } = {}) {
 
 // With the DEK already decrypted: recover the stored credentials if needed, and open.
 async function afterUnlock(fresh, pass = null) {
+  // Whether this repository has been confirmed PRIVATE this unlock. A fresh unlock came through afterAuth, which
+  // already confirmed it; a returning device confirms it below. If it could not be confirmed (genuinely offline),
+  // the vault is forced offline so saves only queue and no direct push lands until a guarded sync confirms private.
+  let confirmedPrivate = fresh;
   if (!fresh) {
     S.cred = await Auth.loadCred(S.dek);
     if (!S.cred) {
@@ -919,8 +1053,18 @@ async function afterUnlock(fresh, pass = null) {
       return showLogin(errText(new Error('session_expired')));
     }
     S.repo = makeRepo();
-    // Updates the local copy of vault.json in case it changed on another device.
+    // Fail-closed private-repo guard BEFORE any returning-device read, write or sync: a repository made public
+    // since the last session must not be read, indexed or synced. If the device is genuinely offline we carry on
+    // with the cached vault (loadIndex falls back to the cache) and re-check before any later sync/push.
     try {
+      confirmedPrivate = (await repoVisibility()) === 'private';
+    } catch (e) {
+      if (e?.message === 'repo_public') { S.dek = null; return showUnlock(S.vaultFile, { message: errText(e) }); }
+      if (isMissingRepo(e)) { S.dek = null; return showRepoSetup(); }
+      confirmedPrivate = false; // any other error: treat as offline and open the cached vault
+    }
+    // Updates the local copy of vault.json in case it changed on another device (only when confirmed private+online).
+    if (confirmedPrivate) try {
       const remote = await Vault.fetchVaultFile(S.repo);
       if (remote) {
         // If the passphrase was changed or the key rotated on another device, it opens with the new vault.json.
@@ -965,6 +1109,9 @@ async function afterUnlock(fresh, pass = null) {
   await Auth.saveCred(S.dek, S.cred);
   S.vault = new Vault(S.repo, S.dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
   await S.vault.loadIndex();
+  // Private not confirmed (the check could not run): keep the vault offline even if the index happened to load from
+  // the network, so saves only queue and the guarded sync (which re-confirms private) is the only thing that pushes.
+  if (!confirmedPrivate) S.vault.offline = true;
   enterApp();
   afterVaultOpened();
   if (S.vault.outbox.size && !S.vault.offline) trySync();
@@ -993,23 +1140,41 @@ function showRecover(vaultFile, fresh) {
     const done = busy(btn, tr('Recovering…'));
     try {
       const { vault: updated, dek, epoch } = await C.recoverVault(vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch() });
-      Auth.rememberEpoch(epoch);
-      S.dek = dek;
+      // Keep ALL decrypted state (credential, repo, DEK, vault) in LOCAL variables until recovery FULLY succeeds
+      // (guard + write + confirmed local cache + epoch). On any failure before that, S.* is left exactly as it was,
+      // so a rejected/offline/failed recovery leaves nothing decrypted live behind the recovery screen.
+      let cred = S.cred;
+      let repo = S.repo;
       if (!fresh) {
-        S.cred = await Auth.loadCred(dek);
-        if (!S.cred) throw new Error('session_expired');
-        S.repo = makeRepo();
+        cred = await Auth.loadCred(dek);
+        if (!cred) throw new Error('session_expired');
+        repo = new GitHubRepo(CONFIG.notesRepo, async () => cred.token, async () => (S.dek && S.vault ? changeToken(tr('GitHub refused the token: it has expired or was revoked. Create a new one.')) : false), CONFIG.github);
       }
-      S.vault = new Vault(S.repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
-      await S.vault.writeVaultFile(updated);
-      await keepVaultFile(updated);
-      await Auth.saveCred(dek, S.cred);
-      await S.vault.loadIndex();
+      const vault = new Vault(repo, dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
+      // Recovery rewrites vault.json — a push. Require a confirmed private repo first (fail closed: a public repo is
+      // refused, and recovery cannot run offline).
+      if ((await repoVisibility(repo)) !== 'private') throw new Error('offline');
+      await vault.writeVaultFile(updated);
+      // The write is acknowledged: `updated` is now the authoritative vault.json. Replace the LOCAL cache with it and
+      // CONFIRM it stuck BEFORE advancing the rollback epoch — a dropped remote readback (keepVaultFile below swallows
+      // failures) must never leave the old cache behind a higher knownEpoch, which would reject the unchanged vault as
+      // rolled_back on the next unlock and lock the user out. The remote readback is only for reconciliation.
+      Auth.cacheVault(updated);
+      if (JSON.stringify(Auth.cachedVault()) !== JSON.stringify(updated)) throw new Error('offline_not_stored');
+      Auth.rememberEpoch(epoch);
+      await vault.loadIndex();
+      // Fully recovered and consistent locally: publish the decrypted state now.
+      S.cred = cred;
+      S.repo = repo;
+      S.dek = dek;
+      S.vault = vault;
+      S.vaultFile = updated;
+      await Auth.saveCred(dek, cred);
+      await keepVaultFile(updated); // reconcile with GitHub's copy; harmless if the readback fails
       notice(tr('Passphrase changed.'));
       enterApp();
       afterVaultOpened();
     } catch (e) {
-      S.dek = null;
       done();
       showError(err, e);
     }
@@ -1131,15 +1296,26 @@ function showRecoverShared(vaultFile, fresh) {
     if (p1.value !== p2.value) return showError(err, tr('The two passphrases do not match.'));
     const done = busy(btn, tr('Recovering…'));
     try {
+      // Shared recovery rewrites vault.json too — a push. Require a confirmed private repo first (fail closed).
+      if ((await repoVisibility()) !== 'private') throw new Error('offline');
       const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       p1.value = '';
       p2.value = '';
+      // Persist the NEW identity (this device's private key, re-wrapped by recovery) and CONFIRM it stuck FIRST: the
+      // recovered vault.json references the new public key, so if the identity write were silently lost (saveIdentity
+      // swallows storage failures) the new passphrase could never unlock offline. Fail closed if it did not store.
+      Auth.saveIdentity(res.identity);
+      if (JSON.stringify(Auth.identity()) !== JSON.stringify(res.identity)) throw new Error('offline_not_stored');
+      // Then replace the local cache with the written vault.json and CONFIRM that stuck too, BEFORE advancing the
+      // epoch, so a dropped local write never leaves the old cache behind a higher knownEpoch (rolled_back lock-out).
+      Auth.cacheVault(res.vaultFile);
+      if (JSON.stringify(Auth.cachedVault()) !== JSON.stringify(res.vaultFile)) throw new Error('offline_not_stored');
       Auth.rememberEpoch(res.epoch);
+      // Both the identity and the vault are durably stored: publish the recovered state.
+      S.identity = res.identity;
       S.vault = res.vault;
       S.dek = res.vault.dek;
       S.vaultFile = res.vaultFile;
-      Auth.cacheVault(res.vaultFile);
-      rememberIdentity(res.identity);
       await Auth.saveCred(S.dek, S.cred);
       notice(tr('Passphrase changed.'));
       enterApp();
@@ -2597,6 +2773,9 @@ function trySync() {
   const vault = S.vault;
   syncing = (async () => {
     try {
+      // Never push to a non-private repo. repoVisibility() throws repo_public for a confirmed public one; a network
+      // failure means we are really offline, so defer (the usual 'offline' handling) and retry on the next reconnect.
+      if ((await repoVisibility()) !== 'private') throw new Error('offline');
       await saveNow();
       const res = await vault.sync();
       if (S.vault !== vault) return;
@@ -2616,6 +2795,7 @@ function trySync() {
       ensureIndex().catch(() => {});
     } catch (e) {
       if (e.message === 'key_changed') keyChanged();
+      else if (e.message === 'repo_public') notice(errText(e), 'error');
       else if (e.message !== 'offline') notice(trf('Could not sync: {error}', { error: errText(e) }), 'error');
     } finally {
       syncing = null;

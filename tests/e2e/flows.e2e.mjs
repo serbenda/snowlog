@@ -98,6 +98,259 @@ test('create a vault, write, lock and enter again: nothing in plaintext in the r
   await page.close();
 });
 
+// P30: first run against a notes repository that does not exist yet. The 404 must route to a create-or-pick step
+// (not the "… cannot be found" dead-end), and creating it must lead to an unlocked vault with nothing in plaintext.
+const onSetupStep = 'document.querySelector("#lock-card h1")?.textContent?.includes("Set up your notes repository")';
+// The browser logs the deliberate 404 (repo missing) and 409 (empty repo) as resource errors; those are not app bugs.
+const realSetupErrors = (page) => page.errors.filter((e) => !/status of (40[0-9]|4(09|22))/.test(e));
+
+test('first run: a missing notes repository is created from the sign-in step, then the vault opens', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor(onSetupStep, 30000);
+  assert.equal(fake.repoExists(), false, 'the repository does not exist yet');
+  // Create → confirm in the modal.
+  await page.click('button', 'as a private repository');
+  await page.waitFor('document.querySelector(".modal")?.textContent?.includes("Create this repository?")');
+  await page.click('.modal button', 'Create the repository');
+  // Continues to the normal "Create your vault" screen.
+  await page.waitFor('!!document.querySelector("#p1")', 30000);
+  assert.ok(fake.repoExists(), 'the private repository was created');
+  assert.deepEqual(fake.createdRepos(), ['snowlog-notes']);
+  await page.fill('#p1', PASS);
+  await page.fill('#p2', PASS);
+  await page.click('button', 'Create encrypted vault');
+  await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+  await page.click('#saved');
+  await page.click('button', 'Enter Snowlog');
+  await page.waitFor('!document.querySelector("#note").hidden', 30000);
+  // No auto_init README/LICENSE: nothing in plaintext ever reaches the notes repository.
+  for (const [path] of fake.files()) assert.ok(!/readme|license/i.test(path), `plaintext ${path}`);
+  assert.deepEqual(realSetupErrors(page), []);
+  await page.close();
+});
+
+test('first run: a token that cannot create repositories is told clearly, without looping', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false, canCreate: false });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor(onSetupStep, 30000);
+  await page.click('button', 'as a private repository');
+  await page.click('.modal button', 'Create the repository');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("cannot create repositories")', 30000);
+  assert.ok(await page.eval(onSetupStep), 'still on the create-or-pick step (no loop, no dead-end)');
+  assert.equal(fake.repoExists(), false, 'nothing was created');
+  await page.close();
+});
+
+test('first run: the picker never offers a public repository', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: false,
+    visibleRepos: [{ full_name: 'serbenda/private-notes', private: true }, { full_name: 'serbenda/public-blog', private: false }] });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor(onSetupStep, 30000);
+  await page.click('button', 'Choose an existing repository instead');
+  await page.waitFor('[...document.querySelectorAll("#lock-card button")].some((b) => b.textContent === "serbenda/private-notes")', 30000);
+  // The public repository is excluded from the list, so it cannot be selected or persisted.
+  assert.ok(await page.eval('![...document.querySelectorAll("#lock-card button, #lock-card a")].some((b) => b.textContent.includes("public-blog"))'), 'the public repo is not offered');
+  assert.equal(await page.eval('localStorage.getItem("snowlog.repo")'), null, 'nothing public was persisted');
+  await page.close();
+});
+
+test('a public notes repository is refused before any vault read or write', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes', exists: true, privateRepo: false });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  // The app was never entered and no vault file was written to the public repository.
+  assert.ok(await page.eval('document.querySelector("#app").hidden'), 'the app stayed closed');
+  assert.ok(!await page.eval('!!document.querySelector("#p1") || !!document.querySelector("#pp")'), 'no create/unlock screen was reached');
+  assert.equal(fake.files().size, 0, 'nothing was written to the public repository');
+  await page.close();
+});
+
+test('a returning device refuses a repository made public since last session (no read, index, write or sync)', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.click('.ribbon [data-action=lock]'); // keep the cached vault; come back as a returning device
+  // The repository is made public while we were away.
+  fake.setPrivate(false);
+  fake.resetCalls();
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.fill('#pp', PASS);
+  await page.click('button', 'Unlock');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  const calls = fake.calls();
+  assert.equal(calls.read, 0, 'no vault/index read happened');
+  assert.equal(calls.write, 0, 'no recovery/sync write happened');
+  assert.ok(await page.eval('document.querySelector("#app").hidden'), 'the vault was not opened');
+  await page.close();
+});
+
+test('a truly-offline returning device opens the cached vault but refuses to sync when the repo is public on reconnect', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.click('.ribbon [data-action=lock]');
+  await unlock(page); // one online unlock first, so the encrypted index is cached for the offline open
+  await page.click('.ribbon [data-action=lock]');
+  // Come back with no connection: the cached vault must still open (offline), without confirming visibility.
+  fake.setNetworkDown(true);
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.fill('#pp', PASS);
+  await page.click('button', 'Unlock');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  // Back online, but the repository is now public: the guarded sync must refuse to push.
+  fake.setNetworkDown(false);
+  fake.setPrivate(false);
+  fake.resetCalls();
+  await page.eval('window.dispatchEvent(new Event("online"))');
+  await page.waitFor('[...document.querySelectorAll(".notice")].some((n) => n.textContent.includes("private repository"))', 30000);
+  assert.equal(fake.calls().write, 0, 'nothing was pushed to the now-public repository');
+  await page.close();
+});
+
+// Capture the recovery code during a fresh create, then enter.
+async function newVaultWithCode(page) {
+  await page.goto(base);
+  await page.fill('#pat', 'github_pat_test');
+  await page.click('button', 'Continue');
+  await page.waitFor('!!document.querySelector("#p1")');
+  await page.fill('#p1', PASS);
+  await page.fill('#p2', PASS);
+  await page.click('button', 'Create encrypted vault');
+  await page.waitFor('!!document.querySelector(".recovery-code")', 30000);
+  const code = await page.eval('document.querySelector(".recovery-code").textContent.trim()');
+  await page.click('#saved');
+  await page.click('button', 'Enter Snowlog');
+  await page.waitFor('!document.querySelector("#note").hidden');
+  return code;
+}
+
+test('an offline recovery attempt writes nothing, does not bump the epoch, and leaves the cached vault unlockable', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  const code = await newVaultWithCode(page);
+  await page.click('.ribbon [data-action=lock]');
+  await unlock(page); // one online unlock caches the encrypted index for the later offline open
+  const epochBefore = await page.eval('localStorage.getItem("snowlog.epoch")');
+  await page.click('.ribbon [data-action=lock]');
+  // Recovery with no connection: the guard reports offline, so no write happens and the epoch must NOT be bumped.
+  fake.setNetworkDown(true);
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'a different new passphrase');
+  await page.fill('#n2', 'a different new passphrase');
+  fake.resetCalls();
+  await page.click('button', 'Change the passphrase and enter');
+  await page.waitFor('document.querySelector(".error-text") && document.querySelector(".error-text").hidden === false', 30000);
+  assert.equal(fake.calls().write, 0, 'a failed recovery wrote nothing');
+  assert.equal(await page.eval('localStorage.getItem("snowlog.epoch")'), epochBefore, 'the epoch was not bumped by the failed recovery');
+  // The unchanged cached vault still opens with the ORIGINAL passphrase — no rolled_back lock-out.
+  await page.click('button.link-btn', 'Back');
+  await page.waitFor('!!document.querySelector("#pp")');
+  await page.fill('#pp', PASS);
+  await page.click('button', 'Unlock');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  await page.close();
+});
+
+test('a recovery refused because the repo is public writes nothing and does not bump the epoch', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  const code = await newVaultWithCode(page);
+  const epochBefore = await page.eval('localStorage.getItem("snowlog.epoch")');
+  await page.click('.ribbon [data-action=lock]');
+  fake.setPrivate(false); // made public while away
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'a different new passphrase');
+  await page.fill('#n2', 'a different new passphrase');
+  fake.resetCalls();
+  await page.click('button', 'Change the passphrase and enter');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  assert.equal(fake.calls().write, 0, 'a refused recovery wrote nothing');
+  assert.equal(await page.eval('localStorage.getItem("snowlog.epoch")'), epochBefore, 'the epoch was not bumped by the refused recovery');
+  await page.close();
+});
+
+test('recovery whose remote readback fails after the write still leaves the cached vault unlockable (no rolled_back)', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  // Let the recovery commit (ref PATCH) succeed, then make ONLY the post-write readback (GET /git/ref) fail — the
+  // old-cache-behind-a-higher-epoch lockout we are guarding against.
+  let armed = false; // only start watching once recovery begins (newVault's own commits also PATCH the ref)
+  let sawPatch = false;
+  const intercept = async (url, opts) => {
+    const u = new URL(url);
+    if (armed && (opts.method || 'GET') === 'PATCH' && u.pathname.includes('/git/refs/')) { const r = await fake.fetch(url, opts); sawPatch = true; return r; }
+    if (armed && sawPatch && (opts.method || 'GET') === 'GET' && u.pathname.endsWith('/git/ref/heads/main')) throw new TypeError('Failed to fetch');
+    return fake.fetch(url, opts);
+  };
+  const page = await browser.newPage({ intercept });
+  const code = await newVaultWithCode(page);
+  await page.click('.ribbon [data-action=lock]');
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'another brand new passphrase');
+  await page.fill('#n2', 'another brand new passphrase');
+  armed = true; // from here: let the recovery commit through, then fail only the post-write readback (GET /git/ref)
+  await page.click('button', 'Change the passphrase and enter');
+  // Recovery still succeeds and enters the app: the write landed and the local cache + epoch were set before the
+  // (now-failing) readback, which is only reconciliation.
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  // Lock and unlock with the NEW passphrase: the cached vault opens — no rolled_back lock-out.
+  armed = false;
+  await page.click('.ribbon [data-action=lock]');
+  await page.waitFor('!!document.querySelector("#pp")');
+  await page.fill('#pp', 'another brand new passphrase');
+  await page.click('button', 'Unlock');
+  await page.waitFor('!document.querySelector("#app").hidden && !document.querySelector("#note").hidden', 30000);
+  await page.close();
+});
+
+test('a failed recovery leaves no live vault: a reconnect loads no index or outbox and pushes nothing', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  const code = await newVaultWithCode(page);
+  await page.click('.ribbon [data-action=lock]');
+  fake.setPrivate(false); // recovery will be refused (public) — a failure before any state is published
+  await page.goto(base);
+  await page.waitFor('!!document.querySelector("#pp")', 30000);
+  await page.click('button.link-btn', 'I forgot the passphrase');
+  await page.fill('#rc', code);
+  await page.fill('#n1', 'yet another passphrase');
+  await page.fill('#n2', 'yet another passphrase');
+  await page.click('button', 'Change the passphrase and enter');
+  await page.waitFor('document.querySelector(".error-text")?.textContent?.includes("private repository")', 30000);
+  // No decrypted vault was published: a reconnect must not load an index/outbox or push anything behind the screen.
+  fake.resetCalls();
+  await page.eval('window.dispatchEvent(new Event("online"))');
+  await page.eval('new Promise((r) => setTimeout(r, 500))');
+  const calls = fake.calls();
+  assert.equal(calls.read, 0, 'no index/outbox read happened on reconnect');
+  assert.equal(calls.write, 0, 'nothing was pushed on reconnect');
+  assert.ok(await page.eval('document.querySelector("#app").hidden'), 'the app was never entered');
+  await page.close();
+});
+
 test('safe reading: a note\'s HTML does not run and the CSP does not complain', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });
@@ -846,6 +1099,41 @@ test('shared vault: share, a colleague asks to join, a member lets them in after
   // GitHub answers 404 for an empty requests folder or a file already deleted: expected, not errors.
   assert.deepEqual(realErrors(a).filter((e) => !/status of 404/.test(e)), []);
   await a.close();
+  await b.close();
+});
+
+test('shared recovery reports failure if the new identity cannot be stored (no success, no epoch bump)', { skip, timeout: 300000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const a = await browser.newPage({ intercept: fake.fetch });
+  await newVault(a);
+  // Share the vault (it becomes a shared vault with a recovery code for the creator).
+  await a.click('.view-actions [data-action=note-menu]');
+  await a.click('.menu-item', 'Shared vault');
+  await a.fill('#sh-name', 'Ana');
+  await a.fill('#sh-pass', PASS);
+  await a.click('.modal button', 'Share');
+  await a.waitFor('!!document.querySelector(".modal .recovery-code")', 60000);
+  const code = await a.eval('document.querySelector(".modal .recovery-code").textContent.trim()');
+  await a.click('#saved2');
+  await a.click('.modal button', 'Done');
+  await a.close();
+
+  // A signed-in device reaches shared recovery (afterAuth sets S.repo, so no sign-in gate), but the identity write
+  // is made to fail (as a storage-quota failure would — saveIdentity swallows it silently).
+  const b = await otherDevice(fake);
+  await b.eval("(() => { const p = Storage.prototype, orig = p.setItem; p.setItem = function (k, v) { if (k === 'snowlog.identity') throw new DOMException('quota', 'QuotaExceededError'); return orig.call(this, k, v); }; })()");
+  await b.click('button.link-btn', 'I forgot the passphrase');
+  await b.waitFor('!!document.querySelector("#rc")', 30000);
+  const epochBefore = await b.eval('localStorage.getItem("snowlog.epoch")');
+  await b.fill('#rc', code);
+  await b.fill('#n1', 'a recovered passphrase');
+  await b.fill('#n2', 'a recovered passphrase');
+  await b.click('button', 'Change the passphrase and enter');
+  // Recovery must report FAILURE (not success): the identity could not be stored, so the new passphrase could not
+  // unlock offline. Nothing is published and the epoch is not bumped.
+  await b.waitFor('document.querySelector(".error-text") && document.querySelector(".error-text").hidden === false', 60000);
+  assert.ok(await b.eval('document.querySelector("#app").hidden'), 'the app was not entered');
+  assert.equal(await b.eval('localStorage.getItem("snowlog.epoch")'), epochBefore, 'the epoch was not bumped by the failed recovery');
   await b.close();
 });
 
