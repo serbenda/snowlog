@@ -14,9 +14,9 @@
 > part B). Since then bsketch merged **P32** (an accessible off-screen scene listbox: a new exported `sceneModel`,
 > `role="application"` moved from the editor root to the `.sk-stage` drawing surface, new i18n seam strings) and
 > **P33** (a central `enforceLock` guard that makes the element lock a true editor-wide invariant — additive, no
-> embedder change needed). bsketch `main` is at **9c7adaf** (the P33 merge). bsketch PR #63 (P34, exports `sceneFrom`
-> for parse-once) is **not yet in `main`** (only on bsketch `development`), so parse-once is **deferred** this phase
-> (see Plan step 6).
+> embedder change needed). bsketch `main` was at **9c7adaf** (the P33 merge) at the first copy; bsketch PR #63
+> (P34, exports `sceneFrom` for parse-once) then merged to `main` (**f99a8e7**), so the engine was re-copied from
+> f99a8e7 and parse-once was **adopted** in this phase (initially deferred — see Plan step 6 and the Result).
 
 ## Goal
 Snowlog's copy of the bsketch drawing engine moves from 23bee57 to bsketch's current `main` (9c7adaf), bringing the
@@ -45,23 +45,24 @@ i18n seam strings translated into the session language; any `.sk-editor`-as-appl
 
 **Out:**
 - Changing anything in bsketch itself; any hand-edit of the copied engine files.
-- `sceneFrom` parse-once in `loadDrawing`: adopted **only if** the re-copied `sketch-scene.js` exports `sceneFrom`
-  (bsketch #63 in `main`). It is not in `main` at copy time, so it is deferred and recorded as a follow-up ("parse-once
-  pending bsketch #63 in main"); the engine is **not** hand-edited to add it.
+- ~~`sceneFrom` parse-once in `loadDrawing`: adopted **only if** the re-copied `sketch-scene.js` exports
+  `sceneFrom`.~~ **Done** after bsketch #63 merged to `main` (f99a8e7): the engine was re-copied and `loadDrawing`
+  now parses once via `sceneFrom` (see Result). The engine was never hand-edited.
 - Any change to the P28/P29 engine contract (`over_limits`, `mergeScenes` `conflict`/`limit`, `lostOnOpen`), the
   P30 first-run/private-repo guard, or the P31 cache; any new network destination, CSP change, dependency or
   stored-data shape.
 
 ## Acceptance criteria
-- [ ] Every `public/js/sketch-*.js` and `public/css/sketch.css` names bsketch's `main` commit (9c7adaf) in its
-      header; re-running the copier against a scratch worktree of that commit yields no diff.
-- [ ] The accessible elements list and its options follow the session language (the i18n completeness tests pass for
+- [x] Every `public/js/sketch-*.js` and `public/css/sketch.css` names bsketch's `main` commit in its header
+      (9c7adaf at first, then f99a8e7 after #63 merged for the `sceneFrom` export); re-running the copier against a
+      scratch worktree of that commit yields no diff.
+- [x] The accessible elements list and its options follow the session language (the i18n completeness tests pass for
       the re-copied engine's new seam strings, all 7 non-English dictionaries).
-- [ ] `role="application"` is on the drawing surface (`.sk-stage`), not the editor root; the embedded editor still
+- [x] `role="application"` is on the drawing surface (`.sk-stage`), not the editor root; the embedded editor still
       focuses, themes and lays out correctly in Snowlog's pane.
-- [ ] The P28/P29/P30/P31 contracts hold: `drawing.js` `over_limits` save/merge/import, `lostOnOpen`, the read-only
+- [x] The P28/P29/P30/P31 contracts hold: `drawing.js` `over_limits` save/merge/import, `lostOnOpen`, the read-only
       and conflict surfacing, the private-repo guard and the bounded cache all still work.
-- [ ] `npm test`, `npm run test:e2e` (Chrome), Semgrep `p/default`, `scripts/check-records.sh`,
+- [x] `npm test`, `npm run test:e2e` (Chrome), Semgrep `p/default`, `scripts/check-records.sh`,
       `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`, both portable builds and a live CDP interface
       check (a drawing in Spanish at 375/768/1280 light+dark: the accessible list is in Spanish, the editor works,
       `role="application"` on the surface, no console errors) all pass.
@@ -128,11 +129,17 @@ still as text). P33's `enforceLock` tightens an existing control (the element lo
   - **P33 lock:** inherited transparently (the additive `enforceLock` guard in the engine); no Snowlog change. The
     interface check confirmed a locked element is shown `", bloqueado"` in the list and is never the editable
     selection.
-  - **parse-once: deferred.** The re-copied `sketch-scene.js` does **not** export `sceneFrom` (bsketch #63/P34 is on
-    bsketch `development`, not in `main` at 9c7adaf), so `loadDrawing`'s double parse (`JSON.parse` for `lostOnOpen`
-    + `parseScene`) was left as-is and the engine was **not** hand-edited. Recorded follow-up: "parse-once pending
-    bsketch #63 in main".
-- **How it was tested:** `npm test` **363/363**; `npm run test:e2e` **45/45** in Chrome (incl. the P29
+  - **parse-once: done.** Initially deferred (bsketch #63/P34 was not yet in `main` at 9c7adaf). bsketch #63 then
+    merged to `main` (**f99a8e7**, exporting `sceneFrom`), so the engine was **re-copied** from f99a8e7 (`build:`
+    `86f269e`; the only content delta from 9c7adaf is `sketch-scene.js` exporting `sceneFrom` — body and every
+    contract byte-identical) and `loadDrawing` now parses the file once: it imports the engine's `sceneFrom` and
+    hands it the object it already `JSON.parse`d for `lostOnOpen` (`sceneFrom(data)`), instead of calling
+    `parseScene(text)` which would re-parse. `parseScene` is exactly `JSON.parse` + `sceneFrom`, so a valid scene,
+    an over-limit scene (still cut, never thrown here) and a non-JSON / non-drawing file (`bad_file`) behave
+    identically; a regression test counts `JSON.parse` during one `loadDrawing` (exactly 1). The engine was never
+    hand-edited. SW VERSION `snowlog-v32`→`v33` for the matched generation.
+- **How it was tested:** `npm test` **364/364** (incl. the new parse-once regression); `npm run test:e2e` **45/45**
+  in Chrome (incl. the P29
   translated-editor flow with the new `.sk-stage` `role="application"` + scene-list Spanish assertions, the
   over-limits save/merge/import, the read-failure, the P30 private-repo guard, the P31 real-IndexedDB prune).
   Semgrep `p/default` over `public` + `tests`: **0 findings**. `scripts/check-records.sh`, `test-check-records.sh`,
@@ -149,7 +156,6 @@ still as text). P33's `enforceLock` tightens an existing control (the element lo
   `overLimits`/`MAX_*` from the byte-identical `sketch-scene.js`; the over-limits save/merge/import handling,
   `lostOnOpen`, the durable read-only/conflict surfacing (P29), the first-run create-or-pick and fail-closed
   private-repo guard (P30) and the bounded offline cache (P31) all stay green in the suite.
-- **What was left out and why:** `sceneFrom` parse-once (deferred until bsketch #63 reaches `main`; no hand-edit of
-  the copied engine); a real screen-reader pass (VoiceOver/NVDA) on the embedded editor is the owner's device check
+- **What was left out and why:** a real screen-reader pass (VoiceOver/NVDA) on the embedded editor is the owner's device check
   (R-004) — the automated e2e + CDP assert the AX tree, labels and keyboard, not the lived experience.
 - **PR:** —

@@ -16,6 +16,46 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P32: parse a drawing once on open via the engine's sceneFrom (#63)
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Adopted parse-once in `public/js/drawing.js` `loadDrawing`. It already `JSON.parse`s the file once (for
+  the `lostOnOpen` compare) and then called `parseScene(text)`, which parsed the JSON a second time. Now it imports
+  the engine's newly exported `sceneFrom` and hands it the already-parsed object (`sceneFrom(data)`) instead of
+  re-parsing the text. `parseScene(text)` is exactly `JSON.parse(text)` followed by `sceneFrom`, so validation and
+  errors are identical: a valid scene returns the same within-limit scene; an over-limit scene is still cut to the
+  limits (never thrown — only `serializeScene` throws `over_limits`); a non-JSON file still throws `bad_file` at the
+  one `JSON.parse`; a valid-JSON non-drawing still throws `bad_file` via `sceneFrom`. `loadDrawing`'s return and
+  throws are unchanged. `readDrawing`/`mergeDrawing` still use `parseScene` (bytes-only paths).
+- **Why:** The P32 deferral ("parse-once pending bsketch #63 in main") is resolved: bsketch #63/P34 merged to main
+  (f99a8e7) exporting `sceneFrom`, so the double parse on every drawing open can go without hand-editing the engine.
+- **Rejected:** Keeping the second parse (now needless work on every open); hand-editing the copied engine (the
+  export came from the re-copy instead).
+- **Files:** public/js/drawing.js, tests/drawing.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/drawing.test.mjs` 8/8 incl. a new regression that counts `JSON.parse` during one
+  `loadDrawing` (exactly 1) and asserts identical valid / over-limit (cut) / non-JSON+non-drawing (`bad_file`)
+  behaviour; full `npm test`/e2e below.
+- **Pending:** —
+
+## 2026-12-21 — P32: re-copy the engine from bsketch main (sceneFrom export, #63)
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Re-copied the engine with `scripts/update-sketch.mjs` from a fresh scratch worktree of bsketch
+  `origin/main` at **f99a8e7** (bsketch #63/P34 merged), removed afterwards. The only content delta from the
+  previous copy (9c7adaf) is `sketch-scene.js`: the internal `sceneFrom` is now `export function sceneFrom(data)`
+  (plus an expanded doc comment) — its body, `parseScene` (still `JSON.parse` + `sceneFrom`), the `over_limits` and
+  `mergeScenes` `conflict`/`limit` contracts, and every other engine file are otherwise byte-identical (the other
+  six files changed only by the header commit line). Faithful copy: re-running the copier yields no further diff.
+  Service worker `VERSION` bumped `snowlog-v32`→`snowlog-v33` so the cache-first shell delivers the matched new
+  generation (the new engine export plus the `drawing.js` that consumes it); `sw.test.mjs` updated.
+- **Why:** To pick up the exported `sceneFrom` so Snowlog can parse a drawing once on open (the P32 deferral),
+  refreshing the engine copy per the copy rule rather than hand-editing it.
+- **Rejected:** Cherry-picking just the export into the copied file (forbidden hand-edit — re-copy the whole engine).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, public/sw.js, tests/sw.test.mjs
+- **Commits:** this one.
+- **Tested:** `git diff` confirms the only engine content change is the `sceneFrom` export; idempotent re-copy; both
+  portable builds (47 modules); full `npm test`/e2e below.
+- **Pending:** adopt the parse-once in `drawing.js` (next commit).
+
 ## 2026-12-21 — P32: close the drawing-engine accessible-model + lock re-copy
 - **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
 - **What:** Closed P32. P33's lock is inherited transparently (additive `enforceLock`), no Snowlog change;

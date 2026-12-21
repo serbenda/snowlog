@@ -96,6 +96,29 @@ test('opening a stored drawing says what opening cut, so the app can open it rea
   assert.deepEqual(fine.scene.elements.map((e) => e.id), ['a', 'b']);
 });
 
+// P32: loadDrawing parses the file only ONCE (the engine exports sceneFrom, so the already-parsed object feeds the
+// validation directly instead of re-parsing the text), with behaviour identical to the old parse-twice path for a
+// valid scene, an over-limit scene (cut, not thrown) and a non-JSON / non-drawing file (bad_file).
+test('loadDrawing parses the file once and behaves identically (valid, over-limit, bad_file)', () => {
+  const bytes = enc({ type: 'sketch', version: 1, elements: [box('a'), box('b')] });
+  const real = JSON.parse;
+  let calls = 0;
+  JSON.parse = (...args) => { calls += 1; return real(...args); };
+  let loaded;
+  try { loaded = loadDrawing(bytes); } finally { JSON.parse = real; }
+  assert.equal(calls, 1, 'the file is parsed exactly once');
+  // Identical result to readDrawing (which is parseScene(text) = JSON.parse + sceneFrom): the single validation path.
+  assert.deepEqual(loaded.scene.elements.map((e) => e.id), readDrawing(bytes).elements.map((e) => e.id));
+  assert.equal(loaded.lost, null);
+  // Over the element limit: opening still cuts to the limit and reports it (never throws here).
+  const over = loadDrawing(enc({ type: 'sketch', version: 1, elements: boxes('e', MAX_ELEMENTS + 3) }));
+  assert.equal(over.lost, 'elements');
+  assert.equal(over.scene.elements.length, MAX_ELEMENTS);
+  // Non-JSON and a valid-JSON non-drawing both still throw bad_file.
+  assert.throws(() => loadDrawing(new TextEncoder().encode('{nope')), /bad_file/);
+  assert.throws(() => loadDrawing(enc({ type: 'other' })), /bad_file/);
+});
+
 test('a frame\'s speaker notes past MAX_NOTES or a name past 100 characters count as cut text', () => {
   const frame = (extra) => ({ type: 'sketch', version: 1, elements: [{ id: 'f', type: 'frame', x: 0, y: 0, w: 100, h: 100, seed: 1, ...extra }] });
   const refused = (data, limit) => assert.throws(() => importDrawing(enc(data)), (e) => isOverLimits(e) && e.limit === limit, limit);

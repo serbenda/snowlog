@@ -11,7 +11,7 @@
 // Opening a file cuts it to the limits without a word; `loadDrawing` says what was cut, so an import past the limits
 // is refused and a stored drawing past them opens read-only (saving it would make the cut permanent).
 
-import { parseScene, serializeScene, mergeScenes, overLimits, isImageData, TYPES, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT, MAX_NOTES, MAX_IMAGE_CHARS, MAX_FILE_BYTES } from './sketch-scene.js';
+import { parseScene, sceneFrom, serializeScene, mergeScenes, overLimits, isImageData, TYPES, MAX_ELEMENTS, MAX_POINTS, MAX_TEXT, MAX_NOTES, MAX_IMAGE_CHARS, MAX_FILE_BYTES } from './sketch-scene.js';
 
 // The error the engine throws for a drawing past the limits (the same shape, for a refused import).
 export const overLimitsError = (limit) => Object.assign(new Error('over_limits'), { limit });
@@ -84,7 +84,9 @@ export function lostOnOpen(data, scene) {
 
 // A .sketch or .excalidraw file's bytes → { scene, lost }: the drawing as the engine opens it, and what opening cut
 // (lostOnOpen). Throws bad_file if it isn't a drawing, and over_limits ('file') past the engine's file size. The
-// text is parsed twice (once here to compare, once by the engine, which only takes text).
+// file is parsed once: `JSON.parse` here (also needed for the lostOnOpen compare), then the engine's `sceneFrom`
+// validates that same object — `parseScene(text)` is exactly `JSON.parse` followed by `sceneFrom`, so this reuses
+// the parsed object instead of handing the engine the text to parse again, with identical validation and errors.
 export function loadDrawing(bytes) {
   if (bytes.length > MAX_FILE_BYTES) throw overLimitsError('file');
   const text = new TextDecoder().decode(bytes);
@@ -94,7 +96,7 @@ export function loadDrawing(bytes) {
   } catch {
     throw new Error('bad_file');
   }
-  const scene = parseScene(text);
+  const scene = sceneFrom(data);
   return { scene, lost: lostOnOpen(data, scene) };
 }
 
