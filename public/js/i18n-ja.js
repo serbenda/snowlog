@@ -848,4 +848,11 @@ export const JA = {
   "That repository cannot be used here.": "そのリポジトリはここでは使用できません。",
   "This token cannot see any private repository you can use here. Type a different name or create one.": "このトークンでは、ここで使える非公開リポジトリが見つかりません。別の名前を入力するか、新しく作成してください。",
   "Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.": "Snowlog には非公開リポジトリが必要です。これは公開されているため、誰でもノートを読めてしまいます。非公開リポジトリを選ぶか作成してください。",
+  "Drawing elements": "図の要素",
+  "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.": "図内の要素の一覧です。上下の矢印キーで移動し、キャンバス上でそれぞれを選択できます。",
+  "{type}: {text}": "{type}：{text}",
+  "in frame {name}": "フレーム {name} 内",
+  "grouped": "グループ化",
+  "locked": "ロック済み",
+  "{n} more elements; open the search to find one": "他に {n} 個の要素があります。検索を開いて見つけてください",
 };

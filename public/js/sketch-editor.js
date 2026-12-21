@@ -1,4 +1,4 @@
-// Copied from serbenda/bsketch (js/editor.js, commit 23bee57) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/editor.js, commit f99a8e7) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // Drawing editor: toolbar, canvas and style panel. It mounts in any container (the sketch site or
@@ -182,6 +182,167 @@ export function createHistory({ maxSteps = MAX_STEPS, maxChars = MAX_CHARS } = {
 // way in). Built from pairs, so an id like "__proto__" stays an ordinary key.
 const usedFiles = (elements, files) => (files ? Object.fromEntries(elements.filter((e) => e.type === 'image' && Object.hasOwn(files, e.fileId)).map((e) => [e.fileId, files[e.fileId]])) : {});
 
+// The plain-language name of each element type (translated through `t`). Shared by the live-region announce and by
+// the accessible elements list below.
+const NAMES = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', draw: 'drawing', text: 'text', image: 'image', frame: 'frame' };
+// Above this many elements the list keeps the scene's own order instead of sorting into reading order on every
+// change: a hostile 20,000-element file never pays an O(n log n) sort per keystroke.
+const READING_SORT_MAX = 4000;
+// Membership is skipped past this many frames, so a pathological file (thousands of frames) can't make naming the
+// list quadratic.
+const FRAME_SCAN_MAX = 200;
+
+// The drawing's elements as a readable, ordered model for assistive tech. One entry per element in reading order
+// (top to bottom, then left to right); the texts bound inside shapes are folded into their shape's name, not
+// listed on their own. Each entry's `name` (through `t`, English by default) is the element's type, its text, and
+// its frame or group membership; `selected` says whether it is in the given selection (a Set or an array of ids).
+// `limit` caps how many entries get a composed name (the editor renders a bounded list); `total` is the full
+// count. Pure and DOM-free, so it is unit-tested directly and the editor renders it to an off-screen listbox.
+// Additive: a new export, so Snowlog inherits it on re-copy with no change to any existing caller.
+export function sceneModel(elements, { t = null, selected = null, limit = Infinity } = {}) {
+  const tr = typeof t === 'function' ? t : (t && typeof t === 'object' ? (s) => (Object.hasOwn(t, s) ? t[s] : s) : (s) => s);
+  // Normalise the selection to a Set once, so membership is O(1) per element (an array given straight would be
+  // O(n) per element — O(n²) over a 20,000-element scene).
+  const sel = selected instanceof Set ? selected : Array.isArray(selected) ? new Set(selected) : null;
+  const has = sel ? (id) => sel.has(id) : () => false;
+  const items = elements.filter((e) => !E.isBoundText(e));
+  const ordered = items.length <= READING_SORT_MAX
+    ? items.slice().sort((a, b) => (Math.abs(E.aabb(a).y - E.aabb(b).y) > 10 ? E.aabb(a).y - E.aabb(b).y : E.aabb(a).x - E.aabb(b).x))
+    : items;
+  const total = ordered.length;
+  const boundText = new Map();
+  for (const e of elements) if (E.isBoundText(e) && e.text) boundText.set(e.containerId, e.text);
+  const frames = elements.filter((e) => e.type === 'frame');
+  const scanFrames = frames.length <= FRAME_SCAN_MAX;
+  const groupSize = new Map();
+  for (const e of elements) if (e.group) groupSize.set(e.group, (groupSize.get(e.group) || 0) + 1);
+  const textOf = (e) => (e.type === 'text' ? e.text : e.type === 'frame' ? e.name : boundText.get(e.id)) || '';
+  const frameOf = (e) => {
+    if (!scanFrames || e.type === 'frame') return null;
+    const f = frames.find((g) => g.id !== e.id && E.inFrame([e], g).length);
+    return f ? (f.name || '') : null;
+  };
+  const shown = limit < total ? ordered.slice(0, limit) : ordered;
+  const entries = shown.map((e) => {
+    const type = tr(NAMES[e.type] || e.type);
+    const text = textOf(e);
+    let name = text ? tr('{type}: {text}').replace('{type}', type).replace('{text}', text) : type;
+    const frameName = frameOf(e);
+    if (frameName) name += `, ${tr('in frame {name}').replace('{name}', frameName)}`;
+    else if (e.group && (groupSize.get(e.group) || 0) > 1) name += `, ${tr('grouped')}`;
+    const locked = !!e.locked;
+    if (locked) name += `, ${tr('locked')}`;
+    // A locked element is never the editable selection, so it is never shown as selected — even when an unlocked
+    // group-mate is picked and the group is highlighted on the canvas.
+    return { id: e.id, type: e.type, name, selected: has(e.id) && !locked, locked };
+  });
+  return { items: entries, total };
+}
+
+// The element-lock invariant, as a pure function so it can be unit-tested without a DOM and shared by every
+// mutation. Given the current elements (`prev`) and a proposed new array, it returns the array the editor
+// commits, preserving a locked element's geometry, bindings AND z-order together. Because every edit sink routes
+// its result through here (see `update`), no sink can forget the lock: a locked element is never moved, resized,
+// rotated, bent, re-bound, restyled, re-grouped, reordered or deleted — however it was selected or reached.
+//
+// "Effective lock" (an element is *protected*): an element's own `locked` flag, OR a bound text (a `text` with a
+// `containerId`) whose container is locked — a bound text has no independent existence, so it is locked with its
+// shape. A connector (arrow/line) is locked only by its own flag; being *bound* to a locked shape does not lock
+// the connector (you may still move or edit it — the locked shape never moves). Lock state is read from `prev`,
+// so a change that only removes an element's own `locked` flag ("Unlock all") passes through — for a directly
+// locked bound text too — and locking an unlocked element does not yet make it protected this round.
+//
+// The order matters (an earlier version synced the untrusted proposal first and leaked mutations past the lock):
+//   1. Build the canonical membership and z-order. Protected elements are ANCHORS, each frozen to its PREV
+//      object (geometry/style/group/bindings). z-order is preserved two ways, because the two kinds of change
+//      want opposite things: a SAME-MEMBERSHIP change (reorder/move/restyle/lock toggle) is an explicit
+//      stacking edit, so each anchor keeps its PREV index and the other elements flow around it in proposed
+//      order (an unlocked reorder still works); an INSERT/DELETE keeps the present elements in their proposed
+//      order (the sink does not reorder, so a survivor is never pulled across an anchor — the old numeric-index
+//      weave did that) and re-inserts any dropped locked element at its position RELATIVE to the surviving
+//      elements, in prev order (so a deleted element before an anchor doesn't drag a later one across it, and a
+//      prepended frame still lands before the anchor).
+//   2. Sync bindings against that FINAL membership, so an unlocked connector or bound text follows its real,
+//      present target (a re-inserted locked container included) and a locked container's bound children stay
+//      attached.
+//   3. Re-freeze every anchor to its prev object (syncBindings may have moved a locked connector or re-centred a
+//      locked bound text) and validate its binding references against the final set, dropping only dangling ones.
+// So a locked connector bound to an *unlocked* shape does NOT follow when that shape moves (the lock wins over
+// binding sync), and deleting a locked connector's (unlocked) target keeps the connector's frozen geometry and
+// drops only the now-dangling reference. Additive: a new export, inherited by Snowlog on re-copy. O(n).
+export function enforceLock(prev, proposed) {
+  const prevById = new Map(prev.map((e) => [e.id, e]));
+  const nextById = new Map(proposed.map((e) => [e.id, e]));
+  // Direct-lock anchors: an element locked in `prev`, unless this change removes its OWN `locked` flag (present
+  // in the proposal without it — the "Unlock all" toggle, which must be able to unlock a directly-locked bound
+  // text too). A bound text whose own flag is not set inherits its container's anchor state.
+  const unlockToggled = (e) => !!e.locked && nextById.has(e.id) && !nextById.get(e.id).locked;
+  const directAnchor = new Set();
+  for (const e of prev) if (e.locked && !unlockToggled(e)) directAnchor.add(e.id);
+  const protectedIds = new Set(
+    prev.filter((e) => directAnchor.has(e.id) || (E.isBoundText(e) && directAnchor.has(e.containerId))).map((e) => e.id),
+  );
+
+  // 1. Canonical membership + z-order (anchors always pushed as their frozen PREV object).
+  const prevIndex = new Map(prev.map((e, i) => [e.id, i]));
+  const frozen = (e) => (protectedIds.has(e.id) ? prevById.get(e.id) : e);
+  const canonical = [];
+  const sameMembership = proposed.length === prev.length && proposed.every((e) => prevById.has(e.id));
+  if (sameMembership) {
+    // Explicit stacking edit: each anchor keeps its PREV index; the rest fill the remaining slots in proposed
+    // order (so an unlocked reorder flows around the fixed anchors).
+    const anchors = prev.filter((e) => protectedIds.has(e.id)); // prev order → prev-index ascending
+    const others = proposed.filter((e) => !protectedIds.has(e.id)); // proposed order
+    let oi = 0;
+    for (const a of anchors) {
+      const target = prevIndex.get(a.id);
+      while (canonical.length < target && oi < others.length) canonical.push(others[oi++]);
+      canonical.push(a);
+    }
+    while (oi < others.length) canonical.push(others[oi++]);
+  } else {
+    // Insert/delete: keep the present elements in their proposed order; re-insert any dropped locked element at
+    // its position relative to the surviving elements (prev order), never at a stale numeric index.
+    const dropped = prev.filter((e) => protectedIds.has(e.id) && !nextById.has(e.id)); // prev order (idx ascending)
+    let di = 0;
+    for (const e of proposed) {
+      if (prevById.has(e.id)) {
+        // flush dropped anchors that preceded this surviving element in prev
+        while (di < dropped.length && prevIndex.get(dropped[di].id) < prevIndex.get(e.id)) canonical.push(dropped[di++]);
+      }
+      canonical.push(frozen(e));
+    }
+    while (di < dropped.length) canonical.push(dropped[di++]);
+  }
+
+  // 2. Sync bindings against the final membership.
+  const synced = E.syncBindings(canonical);
+
+  // 3. Re-freeze the anchors and validate their binding references against the final set.
+  const finalIds = new Set(canonical.map((e) => e.id));
+  const fixRefs = (e) => {
+    if (e.type === 'arrow' || e.type === 'line') {
+      const killS = e.startId && !finalIds.has(e.startId);
+      const killE = e.endId && !finalIds.has(e.endId);
+      if (!killS && !killE) return e;
+      const out = { ...e };
+      if (killS) delete out.startId;
+      if (killE) delete out.endId;
+      return out;
+    }
+    if (E.isBoundText(e) && !finalIds.has(e.containerId)) {
+      const { containerId, align, ...rest } = e;
+      return rest;
+    }
+    return e;
+  };
+  return synced.map((e) => (protectedIds.has(e.id) ? fixRefs(prevById.get(e.id)) : e));
+}
+
+// How many elements the off-screen list shows at once (then an overflow note points to search): a huge drawing
+// never puts tens of thousands of focusable nodes in the accessibility tree.
+const LIST_CAP = 1000;
+
 // t: translates the interface's English text. An embedder (the sketch site, Snowlog) may pass either a function
 // `(english) => translated` or a plain string map `{ english: translated, … }`; a map falls back to the English
 // text for any string it doesn't list. Omitted, the UI stays in English as written (no behaviour change).
@@ -209,14 +370,26 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     Object.fromEntries(Object.entries(attrs).map(([k, v]) => [k, (k === 'aria-label' || k === 'title') && typeof v === 'string' ? tr(v) : v])),
     ...children.flat().map((c) => (typeof c === 'string' ? tr(c) : c)));
   const helpId = `sk-help-${Math.random().toString(36).slice(2, 8)}`;
-  const root = ui('div', { class: `sk-editor${readOnly ? ' sk-readonly' : ''}`, tabindex: '0', role: 'application', 'aria-label': readOnly ? 'Drawing' : 'Whiteboard', 'aria-describedby': readOnly ? null : helpId });
+  // The editor root is a labelled group, not an application: only the drawing surface (the stage, below) is the
+  // application that passes keystrokes straight to the canvas, so the toolbar, panels and the elements list are
+  // navigable as ordinary widgets and lists. The stage is the focusable surface; the root is not a tab stop.
+  const root = ui('div', { class: `sk-editor${readOnly ? ' sk-readonly' : ''}`, role: 'group', 'aria-label': readOnly ? 'Drawing' : 'Whiteboard' });
   const help = ui('p', { class: 'sk-sr', id: helpId },
     'Tools: V select, R rectangle, D diamond, O ellipse, A arrow, L line, P pencil, T text, F frame, E eraser; I inserts an image; G shows the grid. Ctrl+arrow keys add the next shape, joined by an arrow. '
     + 'Enter creates the chosen shape in the center, or writes inside the selected one. Tab and Shift+Tab go through the elements; '
     + 'arrow keys move them; Alt+arrow keys resize them; [ and ] rotate them; Delete removes them; Escape clears the selection.');
-  const canvas = ui('canvas', { class: 'sk-canvas', 'aria-label': 'Drawing canvas' });
+  // The canvas pixels carry no meaning for assistive tech (the elements list, built below, is the textual
+  // representation), so the canvas is decorative; the stage around it is the named application surface.
+  const canvas = ui('canvas', { class: 'sk-canvas', 'aria-hidden': 'true' });
   const textBox = ui('textarea', { class: 'sk-textbox', 'aria-label': 'Text', spellcheck: 'false', hidden: true, maxlength: String(E.MAX_TEXT) });
   const status = ui('div', { class: 'sk-sr', 'aria-live': 'polite' });
+  // The accessible elements list: a visually hidden listbox a screen-reader user can walk through to inspect and
+  // navigate the drawing (the canvas pixels carry no structure). Its options are built from sceneModel() and kept
+  // in sync; its own instructions live in listHelp.
+  const listHelpId = `sk-listhelp-${Math.random().toString(36).slice(2, 8)}`;
+  const listHelp = ui('p', { class: 'sk-sr', id: listHelpId },
+    'A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.');
+  const sceneList = ui('ul', { class: 'sk-scene-list sk-sr', role: 'listbox', 'aria-label': 'Drawing elements', 'aria-describedby': listHelpId });
   const toolButtons = new Map();
   const imageInput = ui('input', { type: 'file', accept: IMAGE_ACCEPT, hidden: true, 'aria-label': 'Insert an image' });
   const libraryButton = library ? ui('button', { class: 'sk-btn', type: 'button', title: `${tr('Library')} (Shift+L)`, 'aria-label': 'Library', 'aria-pressed': 'false', onclick: () => toggleLibrary() }, icon('library')) : null;
@@ -361,9 +534,11 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     btn('close', 'End the presentation (Esc)', () => stopPresenting()));
   // On a phone the toolbar scrolls, so the selected tool's name is shown here (hidden on wider screens by CSS).
   const toolName = ui('div', { class: 'sk-toolname', 'aria-hidden': 'true' });
-  const stage = ui('div', { class: 'sk-stage' }, canvas, textBox);
-  if (readOnly) root.append(stage);
-  else root.append(stage, toolbar, toolName, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, status, help, imageInput);
+  // The drawing surface: the focusable application. Keystrokes here go to the canvas (the root's keydown
+  // listener handles them; events bubble up from the stage). Its description is the help text above.
+  const stage = ui('div', { class: 'sk-stage', role: 'application', tabindex: '0', 'aria-label': 'Drawing canvas', 'aria-describedby': readOnly ? null : helpId }, canvas, textBox);
+  if (readOnly) root.append(stage, sceneList, status, listHelp);
+  else root.append(stage, toolbar, toolName, panel, framePanel, ...(library ? [libPanel] : []), searchBox, bottom, presentBar, notesView, sceneList, status, help, listHelp, imageInput);
   container.append(root);
   const ctx = canvas.getContext('2d');
 
@@ -375,13 +550,20 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   const byId = (id) => scene.elements.find((e) => e.id === id);
   const selection = () => scene.elements.filter((e) => selected.has(e.id));
   const primary = () => selection().filter((e) => !E.isBoundText(e));
-  const update = (elements) => { scene.elements = E.syncBindings(elements); };
+  // The one mutation boundary: every proposed change to the scene's elements goes through here, so the lock
+  // invariant (enforceLock) and binding sync are applied in one place and no sink can bypass them.
+  const update = (elements) => { scene.elements = enforceLock(scene.elements, elements); };
 
   // The text inside a shape is selected with its shape.
   const owner = (e) => (e && E.isBoundText(e) ? byId(e.containerId) || e : e);
   // What can be picked: not locked (a text inside a locked shape is locked with it).
   const isLocked = (e) => !!(e.locked || (E.isBoundText(e) && byId(e.containerId)?.locked));
   const free = () => scene.elements.filter((e) => !isLocked(e));
+  // The editable part of the selection: the primary elements that are not locked. A locked element can be
+  // highlighted (it may ride in through a group), but it is never the editable primary — so it gets no resize/
+  // rotate/endpoint/bend handles and Enter never edits it. This holds for a locked-only leftover selection (e.g.
+  // after deleting its unlocked group-mates): there is nothing editable, so no handles and no Enter-to-edit.
+  const editable = () => primary().filter((e) => !isLocked(e));
   // Adds to some ids the rest of their group and the texts inside their shapes.
   function expand(ids) {
     const set = new Set(ids);
@@ -394,15 +576,105 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     selected = expand(ids);
     announce();
   }
-  const NAMES = { rectangle: 'rectangle', ellipse: 'ellipse', diamond: 'diamond', line: 'line', arrow: 'arrow', draw: 'drawing', text: 'text', image: 'image', frame: 'frame' };
   function announce() {
     const p = primary();
     status.textContent = !p.length ? '' : p.length === 1 ? `${tr('Selected:')} ${tr(NAMES[p[0].type])}` : tr('Selected: {n} elements').replace('{n}', p.length);
+    updateSceneSelection();
   }
 
-  // The selection's frame: one element (with its rotation), the ends of a line, or a box.
+  // --- Accessible elements list ---
+  // The off-screen listbox mirrors the scene for assistive tech: an option per element, in reading order, with a
+  // meaningful name, selection reflected, and keyboard navigation that moves the editor's selection to the element
+  // reached (selection follows focus). It is rebuilt only when the set of elements changes (not on a pure move or
+  // every animation frame), and the rendered part is capped, so it stays within the performance budget.
+  let listSig = ''; // what is currently rendered: skip rebuilding the DOM when nothing an option shows has changed
+  let activeListId = null; // the option that holds the single tab stop (roving tabindex)
+  function buildSceneList() {
+    const model = sceneModel(scene.elements, { t, selected, limit: LIST_CAP });
+    // The signature covers every field an option renders — its id, its name (which already folds in type, text,
+    // bound text, frame name/membership and group membership) and its locked state — and their order. A change to
+    // any of those (an edit, a rename, grouping, a move into a frame, a lock, undo/redo, setScene with the same
+    // ids) differs here and rebuilds; a pure move that doesn't reorder does not. Selection is synced separately,
+    // always, below.
+    const sig = `${model.total}\u001e${model.items.map((it) => `${it.id}\u001f${it.name}\u001f${it.locked ? 1 : 0}`).join('\u001e')}`;
+    if (sig !== listSig) {
+      listSig = sig;
+      const opts = model.items.map((it) => {
+        // A locked element stays in the list to be inspected, but can't become the editable selection, so it is
+        // marked disabled (and focusListItem won't select it).
+        const li = el('li', { class: 'sk-scene-item', role: 'option', 'data-id': it.id, 'aria-selected': String(it.selected), 'aria-disabled': it.locked ? 'true' : null, tabindex: '-1' }, it.name);
+        if (it.locked) li.dataset.locked = '1';
+        li.addEventListener('click', () => focusListItem(li));
+        return li;
+      });
+      if (model.total > model.items.length) {
+        const more = el('li', { class: 'sk-scene-more', role: 'option', tabindex: '-1' }, tr('{n} more elements; open the search to find one').replace('{n}', model.total - model.items.length));
+        more.dataset.more = '1';
+        if (!readOnly) more.addEventListener('click', () => openSearch());
+        opts.push(more);
+      }
+      sceneList.replaceChildren(...opts);
+      setListTabStop();
+    }
+    updateSceneSelection();
+  }
+  // Keep exactly one option as the tab stop (the first selected one, else the first option).
+  function setListTabStop() {
+    const kids = [...sceneList.children];
+    let active = kids.find((li) => li.dataset.id && li.dataset.id === activeListId)
+      || kids.find((li) => li.getAttribute('aria-selected') === 'true')
+      || kids[0];
+    activeListId = active?.dataset.id ?? null;
+    for (const li of kids) li.tabIndex = li === active ? 0 : -1;
+  }
+  function updateSceneSelection() {
+    // A locked option never reads as selected (it can't be the editable selection), even if its group is picked.
+    for (const li of sceneList.children) if (li.dataset.id) li.setAttribute('aria-selected', String(selected.has(li.dataset.id) && !li.dataset.locked));
+  }
+  // Moving to an option focuses it (so it is inspectable) and, unless it is locked or the overflow note, selects
+  // its element on the canvas and reveals it (selection follows focus). A locked element is never made the
+  // editable selection — so the list can't be a way around the lock (delete, move, restyle).
+  function focusListItem(li) {
+    if (!li) return;
+    activeListId = li.dataset.id ?? null;
+    for (const k of sceneList.children) k.tabIndex = k === li ? 0 : -1;
+    li.focus();
+    const id = li.dataset.id;
+    if (!id || li.dataset.more || li.dataset.locked || !byId(id)) return;
+    setTool('select');
+    select([id]);
+    revealSelection();
+    syncPanel();
+    redraw();
+  }
+  function activateListItem(li) {
+    if (!li) return;
+    if (li.dataset.more) { if (!readOnly) openSearch(); return; }
+    focusListItem(li);
+    stage.focus(); // go to the element on the canvas to work with it
+  }
+  sceneList.addEventListener('keydown', (ev) => {
+    const kids = [...sceneList.children];
+    if (!kids.length) return;
+    let i = kids.indexOf(document.activeElement);
+    if (i < 0) i = Math.max(0, kids.findIndex((li) => li.tabIndex === 0));
+    const k = ev.key;
+    if (k === 'ArrowDown' || k === 'ArrowRight') focusListItem(kids[Math.min(kids.length - 1, i + 1)]);
+    else if (k === 'ArrowUp' || k === 'ArrowLeft') focusListItem(kids[Math.max(0, i - 1)]);
+    else if (k === 'Home') focusListItem(kids[0]);
+    else if (k === 'End') focusListItem(kids[kids.length - 1]);
+    else if (k === 'Enter' || k === ' ') activateListItem(kids[i]);
+    else if (k === 'Escape') stage.focus();
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation(); // the list owns these keys; the canvas keyboard handler must not also act
+  });
+
+  // The selection's handle frame: one element (with its rotation), the ends of a line, or a box. Built from the
+  // editable (non-locked) selection only, so a locked element never gets handles; the dashed highlight (drawn
+  // from `primary()` in render) still surrounds locked members.
   function frame() {
-    const s = primary();
+    const s = editable();
     if (!s.length) return null;
     if (s.length === 1) {
       const e = s[0];
@@ -432,7 +704,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const raw = { nw: [x1, y1], ne: [x2, y1], sw: [x1, y2], se: [x2, y2], n: [c.x, y1], s: [c.x, y2], w: [x1, c.y], e: [x2, c.y], rot: [c.x, y1 - 22 / view.zoom] };
     // Small boxes get only the corners; frames stay upright.
     if (f.w * view.zoom < 30 || f.h * view.zoom < 30) for (const k of ['n', 's', 'e', 'w']) delete raw[k];
-    if (f.el?.type === 'frame' || (f.kind === 'many' && primary().every((e) => e.type === 'frame'))) delete raw.rot;
+    if (f.el?.type === 'frame' || (f.kind === 'many' && editable().every((e) => e.type === 'frame'))) delete raw.rot;
     const out = {};
     for (const [k, [x, y]] of Object.entries(raw)) {
       const p = E.rotatePoint({ x, y }, c, f.angle);
@@ -525,30 +797,36 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     const accent = getComputedStyle(root).getPropertyValue('--sk-accent').trim() || '#3451b2';
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1 / view.zoom;
-    const f = !readOnly && selected.size ? frame() : null;
-    if (f) {
+    // The dashed highlight is drawn for the whole selection (locked members included — the invariant is about
+    // mutation, not what reads as selected); the handle frame `f` comes from the editable (non-locked) part only,
+    // so a locked element shows a highlight but never handles.
+    const sel = !readOnly && selected.size ? primary() : [];
+    const f = sel.length ? frame() : null;
+    if (sel.length) {
       ctx.setLineDash([4 / view.zoom, 3 / view.zoom]);
-      if (f.kind !== 'ends') for (const e of primary()) outlineOf(e, 4);
+      // A single editable line is shown by its endpoint handles, not an outline box.
+      const asEnds = f && f.kind === 'ends' ? f.el : null;
+      for (const e of sel) if (e !== asEnds) outlineOf(e, 4);
       ctx.setLineDash([]);
-      if (!(action && action.kind === 'move')) {
-        ctx.fillStyle = '#ffffff';
-        const hs = handles(f);
-        if (hs.rot) {
-          const [rx, ry] = hs.rot;
-          const top = hs.n || [(hs.nw[0] + hs.ne[0]) / 2, (hs.nw[1] + hs.ne[1]) / 2];
-          ctx.beginPath();
-          ctx.moveTo(top[0], top[1]);
-          ctx.lineTo(rx, ry);
-          ctx.stroke();
-        }
-        for (const [k, [hx, hy]] of Object.entries(hs)) {
-          const sz = 8 / view.zoom;
-          ctx.beginPath();
-          if (k === 'rot' || k === 'p0' || k === 'p1' || k === 'mid') ctx.arc(hx, hy, sz / 1.6, 0, Math.PI * 2);
-          else ctx.rect(hx - sz / 2, hy - sz / 2, sz, sz);
-          ctx.fill();
-          ctx.stroke();
-        }
+    }
+    if (f && !(action && action.kind === 'move')) {
+      ctx.fillStyle = '#ffffff';
+      const hs = handles(f);
+      if (hs.rot) {
+        const [rx, ry] = hs.rot;
+        const top = hs.n || [(hs.nw[0] + hs.ne[0]) / 2, (hs.nw[1] + hs.ne[1]) / 2];
+        ctx.beginPath();
+        ctx.moveTo(top[0], top[1]);
+        ctx.lineTo(rx, ry);
+        ctx.stroke();
+      }
+      for (const [k, [hx, hy]] of Object.entries(hs)) {
+        const sz = 8 / view.zoom;
+        ctx.beginPath();
+        if (k === 'rot' || k === 'p0' || k === 'p1' || k === 'mid') ctx.arc(hx, hy, sz / 1.6, 0, Math.PI * 2);
+        else ctx.rect(hx - sz / 2, hy - sz / 2, sz, sz);
+        ctx.fill();
+        ctx.stroke();
       }
     }
     if (action?.target) {
@@ -626,6 +904,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       tooBig();
       redraw();
       syncPanel();
+      buildSceneList();
       return;
     }
     if (pending) {
@@ -637,6 +916,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     keepUsedFiles();
     redraw();
     syncPanel();
+    buildSceneList();
     onChange(getScene());
   }
   // Whether the drawing is as it was when the step opened, without writing it all out again: elements that are the
@@ -688,7 +968,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function setTool(t) {
     finishText();
     tool = t;
-    if (t !== 'select') selected.clear();
+    // Switching to a drawing tool drops the selection; keep the live region and the elements list in step, so an
+    // option never still reads as selected when the canvas has nothing selected.
+    if (t !== 'select' && selected.size) { selected.clear(); announce(); }
     for (const [id, b] of toolButtons) b.setAttribute('aria-pressed', String(id === t));
     // The selected tool becomes the toolbar's single tab stop.
     if (toolButtons.has(t)) setTabstop(toolButtons.get(t));
@@ -705,7 +987,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       if (step) commit();
       // Arrowheads only make sense on arrows and fonts on texts; their defaults ('end', 'hand') are not stored.
       update(scene.elements.map((e) => {
-        if (!selected.has(e.id)) return e;
+        if (!selected.has(e.id) || isLocked(e)) return e; // a locked element is never restyled, however selected
         if ('heads' in patch) {
           if (e.type !== 'arrow') return e;
           const { heads, ...rest } = { ...e, ...patch };
@@ -1141,7 +1423,10 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   // everything that moves in the same operation (aligning moves each unit on its own).
   function moved(list, ids, dx, dy, keep = ids) {
     return list.map((e) => {
-      if (!ids.has(e.id)) return e;
+      // A locked element never moves, however it came to be in the set (e.g. an unlocked group-mate selected):
+      // the lock is enforced here, at the mutation, so it holds for every move path (drag, arrow keys, align,
+      // distribute, a frame carrying its contents) and whatever formed the selection.
+      if (!ids.has(e.id) || isLocked(e)) return e;
       const m = E.moveElement(e, dx, dy);
       if (m.startId && !keep.has(m.startId)) delete m.startId;
       if (m.endId && !keep.has(m.endId)) delete m.endId;
@@ -1150,7 +1435,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   function removeIds(ids) {
-    const gone = expand(ids);
+    // A locked element is never deleted, even if an unlocked group-mate was selected: it is dropped from the set
+    // to delete (and stays selected-highlighted, but not editable).
+    const gone = new Set([...expand(ids)].filter((id) => { const e = byId(id); return e && !isLocked(e); }));
     update(scene.elements.filter((e) => !gone.has(e.id)));
     for (const id of gone) selected.delete(id);
   }
@@ -1180,9 +1467,14 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   function reorder(dir) {
     if (!selected.size) return;
     commit();
-    const sel = selection();
-    const rest = scene.elements.filter((e) => !selected.has(e.id));
-    scene.elements = dir > 0 ? [...rest, ...sel] : [...sel, ...rest];
+    // A locked element keeps its stacking (reorder is a mutation too): only the unlocked part of the selection
+    // moves in the z-order.
+    const moving = new Set(selection().filter((e) => !isLocked(e)).map((e) => e.id));
+    if (!moving.size) { discard(); return; }
+    const sel = scene.elements.filter((e) => moving.has(e.id));
+    const rest = scene.elements.filter((e) => !moving.has(e.id));
+    // Through the mutation boundary so reorder is covered by the lock invariant like every other edit.
+    update(dir > 0 ? [...rest, ...sel] : [...sel, ...rest]);
     changed();
   }
 
@@ -1248,7 +1540,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     setPresentTool('laser');
     status.textContent = tr('Presenting. Arrow keys move through the slides; P draws, L is the laser pointer, C clears the drawing; Escape ends.');
     showSlide();
-    root.focus();
+    stage.focus();
   }
   function stopPresenting() {
     if (!presenting) return;
@@ -1271,7 +1563,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     setTool(back.tool);
     status.textContent = '';
     redraw();
-    root.focus();
+    stage.focus();
   }
   // Speaker notes: hidden until asked for (the audience may see the same screen).
   function toggleNotes() {
@@ -1504,7 +1796,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
   function closeSearch() {
     searchBox.hidden = true;
-    root.focus();
+    stage.focus();
   }
   searchInput.addEventListener('input', () => {
     findAll();
@@ -1546,15 +1838,17 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (units().length < 2) return;
     commit();
     const g = E.newId();
-    update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) ? { ...e, group: g } : e)));
+    // A locked member pulled in through a group selection keeps its own `group` field: the group forms among the
+    // unlocked units. (The central guard would restore it anyway; excluding it here keeps the proposal honest.)
+    update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) && !isLocked(e) ? { ...e, group: g } : e)));
     changed();
   }
 
   function ungroupSelected() {
-    if (!primary().some((e) => e.group)) return;
+    if (!primary().some((e) => e.group && !isLocked(e))) return;
     commit();
     update(scene.elements.map((e) => {
-      if (!selected.has(e.id) || !e.group) return e;
+      if (!selected.has(e.id) || !e.group || isLocked(e)) return e; // a locked member keeps its group
       const { group, ...rest } = e;
       return rest;
     }));
@@ -1767,7 +2061,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) {
       ev.preventDefault();
       finishText();
-      root.focus();
+      stage.focus();
     }
     ev.stopPropagation();
   });
@@ -1814,7 +2108,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (presenting) { if (inkTool === 'pen') inkDown(ev); else laserAt(ev); return; }
     if (ev.button === 2) return; // the context menu, not a tool
     if (pointers.size >= 2) return; // a third finger changes nothing
-    if (tool !== 'text') root.focus({ preventScroll: true });
+    if (tool !== 'text') stage.focus({ preventScroll: true });
     else ev.preventDefault(); // so the click does not take focus away from the text box about to open
     canvas.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -1826,7 +2120,12 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
         update(scene.elements.filter((x) => x.id !== action.id));
         discard();
         selected.delete(action.id);
-      } else if (action && action.kind !== 'pan' && action.kind !== 'marquee') {
+        announce();
+      } else if (action?.kind === 'marquee') {
+        // The marquee changed the selection; the pinch ends without a changed()/announce(), so flush the live
+        // region and the elements list now, before the gesture becomes a pinch.
+        announce();
+      } else if (action && action.kind !== 'pan') {
         changed();
       }
       action = { kind: 'pinch', dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view: { ...view } };
@@ -1989,12 +2288,12 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       }
       const to = { x: Math.min(x, x2), y: Math.min(y, y2), w: Math.max(1, Math.abs(x2 - x)), h: Math.max(1, Math.abs(y2 - y)) };
       const orig = new Map(action.orig.map((o) => [o.id, o]));
-      update(scene.elements.map((e) => (orig.has(e.id) ? E.resizeElement(orig.get(e.id), b, to) : e)));
+      update(scene.elements.map((e) => (orig.has(e.id) && !isLocked(e) ? E.resizeElement(orig.get(e.id), b, to) : e))); // locked members keep their size
     } else if (action.kind === 'resize1') {
       // On the grid (and not rotated, where the grid's lines don't run along the edges) the edge lands on it.
       const q = grid && !action.orig.angle ? E.snapPoint(p) : p;
       const next = E.resizeByHandle(action.orig, action.handle, q, { keepRatio: ev.shiftKey });
-      update(scene.elements.map((e) => (e.id === next.id ? next : e)));
+      update(scene.elements.map((e) => (e.id === next.id && !isLocked(e) ? next : e)));
     } else if (action.kind === 'rotate') {
       let delta = Math.atan2(p.y - action.c.y, p.x - action.c.x) - action.a0;
       if (ev.shiftKey || grid) {
@@ -2004,7 +2303,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
         delta = Math.round((base + delta) / step) * step - base;
       }
       const orig = new Map(action.orig.map((o) => [o.id, o]));
-      update(scene.elements.map((e) => (orig.has(e.id) ? E.rotateElement(orig.get(e.id), action.c, delta) : e)));
+      update(scene.elements.map((e) => (orig.has(e.id) && !isLocked(e) ? E.rotateElement(orig.get(e.id), action.c, delta) : e))); // locked members don't rotate
     } else if (action.kind === 'bend') {
       // The curve passes through the pointer; close to the straight line it is straight again.
       const o = action.orig;
@@ -2104,6 +2403,9 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     action = null;
     if (['move', 'resize', 'resize1', 'rotate', 'endpoint', 'bend', 'erase'].includes(kind)) changed();
     else {
+      // A marquee (or a blank click that cleared the selection) changed `selected` directly during the drag:
+      // bring the live region and the elements list into step now that it has settled.
+      if (kind === 'marquee') announce();
       syncPanel();
       redraw();
     }
@@ -2147,7 +2449,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     // Shortcuts work anywhere in the editor except while typing in a field.
     if (ev.target.closest('input, textarea, select')) return;
     // Enter and Space on a toolbar or panel button press that button.
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target !== root && ev.target.closest('button, a[href], [role="button"]')) return;
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target !== root && ev.target !== stage && ev.target.closest('button, a[href], [role="button"]')) return;
     const mod = ev.ctrlKey || ev.metaKey;
     const k = ev.key.toLowerCase();
     if (presenting) { presentKey(ev); return; }
@@ -2186,7 +2488,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && selected.size) { ev.preventDefault(); removeSelected(); return; }
     if (ev.key === 'Escape') { selected.clear(); announce(); setTool('select'); return; }
     // Tab goes through the elements while something is selected (Escape clears it and Tab leaves the editor).
-    if (ev.key === 'Tab' && ev.target === root && selected.size) {
+    if (ev.key === 'Tab' && (ev.target === root || ev.target === stage) && selected.size) {
       const list = [];
       for (const e of free()) if (!E.isBoundText(e) && !list.some((x) => e.group && x.group === e.group)) list.push(e);
       if (list.length) {
@@ -2215,15 +2517,16 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if ((ev.key === '[' || ev.key === ']') && selected.size) {
       ev.preventDefault();
       const f = frame();
+      if (!f) return; // a locked-only selection has nothing editable to rotate
       const c = { x: f.x + f.w / 2, y: f.y + f.h / 2 };
       if (f.kind === 'ends') Object.assign(c, E.center(f.el));
       const delta = (ev.key === ']' ? 1 : -1) * (Math.PI / 12);
       commit();
-      update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) ? E.rotateElement(e, c, delta) : e)));
+      update(scene.elements.map((e) => (selected.has(e.id) && !E.isBoundText(e) && !isLocked(e) ? E.rotateElement(e, c, delta) : e)));
       changed();
       return;
     }
-    if (ev.altKey && ev.key.startsWith('Arrow') && primary().length === 1) {
+    if (ev.altKey && ev.key.startsWith('Arrow') && primary().length === 1 && !isLocked(primary()[0])) {
       ev.preventDefault();
       const e = primary()[0];
       const d = ev.shiftKey ? 1 : 10;
@@ -2234,7 +2537,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
       changed();
       return;
     }
-    if (ev.key === 'Enter' && primary().length === 1) {
+    if (ev.key === 'Enter' && primary().length === 1 && !isLocked(primary()[0])) {
       const s = primary()[0];
       if (s.type === 'frame') { ev.preventDefault(); renameFrame(s); return; }
       if (s.type === 'text') { ev.preventDefault(); commit(); editText(s.id); return; }
@@ -2319,6 +2622,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     if (fit) requestAnimationFrame(() => zoomToFit());
     redraw();
     syncPanel();
+    buildSceneList();
   }
 
   // Canvas background, as an undoable step. Only colours the file format accepts.
@@ -2343,6 +2647,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
   }
 
   setTool(readOnly ? 'hand' : 'select');
+  buildSceneList();
   requestAnimationFrame(() => zoomToFit());
   return {
     // A copy of the selected elements (with the texts inside selected shapes), or [] if nothing is selected.
@@ -2360,7 +2665,7 @@ export function createEditor(container, { scene: initial, onChange = () => {}, o
     getScene,
     setScene,
     zoomToFit,
-    focus: () => root.focus(),
+    focus: () => stage.focus(),
     setTool,
     destroy() {
       finishText();

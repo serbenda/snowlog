@@ -6,6 +6,8 @@ and versions follow [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **The element lock in drawings is now a true invariant** (P32, from the engine): a locked element is never moved,
+  resized, rotated, re-bound, restyled, re-grouped, reordered or deleted, however it was selected or reached.
 - **The offline cache no longer grows without bound** (P31): if you use Snowlog with several notes repositories over
   time, it now keeps the offline copy of only the most recently used ones and prunes older, inactive ones. The
   repository you are using and any repository with changes not yet uploaded (or a drawing still pending) are never
@@ -22,6 +24,12 @@ and versions follow [SemVer](https://semver.org/).
   version (a new deployment is picked up on a later open, never mixing a new page with old code).
 
 ### Added
+- **Drawings are navigable with a screen reader** (P32): the drawing editor now exposes an off-screen list of the
+  drawing's elements, each named by its type, its text and its frame/group/locked state, in reading order and kept
+  in sync with the drawing and the selection; arrow keys move through it and select each element on the canvas. The
+  list, its instructions and the element names follow the app's language (also in es/fr/pt/de/it/zh/ja). The drawing
+  surface is now the labelled "application" for direct keyboard drawing, while the rest of the editor reads as an
+  ordinary document.
 - **First run guides you to your notes repository** (P30): if you sign in with a token but the notes repository
   does not exist yet (or the token cannot see it), Snowlog no longer dead-ends on a "cannot be found" error — it
   offers to create a new private repository for you (after you confirm) or to pick one you already have. A token

@@ -4,7 +4,7 @@
 // It never stores anything from GitHub or the sign-in: offline notes come from the app's encrypted
 // cache (IndexedDB), not from here.
 
-const VERSION = 'snowlog-v31';
+const VERSION = 'snowlog-v33';
 const SHELL = [
   './',
   'index.html',

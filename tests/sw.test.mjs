@@ -41,5 +41,5 @@ test('navigations and subresources are cache-first from one immutable generation
   const fetchHandler = sw.slice(sw.indexOf("addEventListener('fetch'"));
   assert.ok(!/cache\.put\(/.test(fetchHandler), 'the fetch handler must not write to the generation cache');
   // The generation moved on (a new release: engine re-copy, editor i18n, app/github fixes).
-  assert.match(sw, /const VERSION = 'snowlog-v31';/);
+  assert.match(sw, /const VERSION = 'snowlog-v33';/);
 });

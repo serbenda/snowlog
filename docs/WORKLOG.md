@@ -16,6 +16,167 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P32: name the final engine commit (f99a8e7) in the summary lines
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** The ROADMAP P32 row and the phase Goal named only the first-copy commit 9c7adaf; updated them to the
+  landed commit f99a8e7 (9c7adaf's P32+P33 plus #63's sceneFrom for parse-once). The detailed narrative already
+  documented the 9c7adaf→f99a8e7 journey.
+- **Why:** A review nit: the two summary lines were stale after the parse-once re-copy from f99a8e7.
+- **Rejected:** Rewriting the historical narrative lines (they correctly describe both copies).
+- **Files:** docs/ROADMAP.md, docs/phases/P32-sketch-accessible-model-and-lock.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh`.
+- **Pending:** —
+
+## 2026-12-21 — P32: parse a drawing once on open via the engine's sceneFrom (#63)
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Adopted parse-once in `public/js/drawing.js` `loadDrawing`. It already `JSON.parse`s the file once (for
+  the `lostOnOpen` compare) and then called `parseScene(text)`, which parsed the JSON a second time. Now it imports
+  the engine's newly exported `sceneFrom` and hands it the already-parsed object (`sceneFrom(data)`) instead of
+  re-parsing the text. `parseScene(text)` is exactly `JSON.parse(text)` followed by `sceneFrom`, so validation and
+  errors are identical: a valid scene returns the same within-limit scene; an over-limit scene is still cut to the
+  limits (never thrown — only `serializeScene` throws `over_limits`); a non-JSON file still throws `bad_file` at the
+  one `JSON.parse`; a valid-JSON non-drawing still throws `bad_file` via `sceneFrom`. `loadDrawing`'s return and
+  throws are unchanged. `readDrawing`/`mergeDrawing` still use `parseScene` (bytes-only paths).
+- **Why:** The P32 deferral ("parse-once pending bsketch #63 in main") is resolved: bsketch #63/P34 merged to main
+  (f99a8e7) exporting `sceneFrom`, so the double parse on every drawing open can go without hand-editing the engine.
+- **Rejected:** Keeping the second parse (now needless work on every open); hand-editing the copied engine (the
+  export came from the re-copy instead).
+- **Files:** public/js/drawing.js, tests/drawing.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/drawing.test.mjs` 8/8 incl. a new regression that counts `JSON.parse` during one
+  `loadDrawing` (exactly 1) and asserts identical valid / over-limit (cut) / non-JSON+non-drawing (`bad_file`)
+  behaviour; full `npm test`/e2e below.
+- **Pending:** —
+
+## 2026-12-21 — P32: re-copy the engine from bsketch main (sceneFrom export, #63)
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Re-copied the engine with `scripts/update-sketch.mjs` from a fresh scratch worktree of bsketch
+  `origin/main` at **f99a8e7** (bsketch #63/P34 merged), removed afterwards. The only content delta from the
+  previous copy (9c7adaf) is `sketch-scene.js`: the internal `sceneFrom` is now `export function sceneFrom(data)`
+  (plus an expanded doc comment) — its body, `parseScene` (still `JSON.parse` + `sceneFrom`), the `over_limits` and
+  `mergeScenes` `conflict`/`limit` contracts, and every other engine file are otherwise byte-identical (the other
+  six files changed only by the header commit line). Faithful copy: re-running the copier yields no further diff.
+  Service worker `VERSION` bumped `snowlog-v32`→`snowlog-v33` so the cache-first shell delivers the matched new
+  generation (the new engine export plus the `drawing.js` that consumes it); `sw.test.mjs` updated.
+- **Why:** To pick up the exported `sceneFrom` so Snowlog can parse a drawing once on open (the P32 deferral),
+  refreshing the engine copy per the copy rule rather than hand-editing it.
+- **Rejected:** Cherry-picking just the export into the copied file (forbidden hand-edit — re-copy the whole engine).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, public/sw.js, tests/sw.test.mjs
+- **Commits:** this one.
+- **Tested:** `git diff` confirms the only engine content change is the `sceneFrom` export; idempotent re-copy; both
+  portable builds (47 modules); full `npm test`/e2e below.
+- **Pending:** adopt the parse-once in `drawing.js` (next commit).
+
+## 2026-12-21 — P32: close the drawing-engine accessible-model + lock re-copy
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Closed P32. P33's lock is inherited transparently (additive `enforceLock`), no Snowlog change;
+  `sceneFrom` parse-once deferred (not exported in bsketch main 9c7adaf). Filled the phase Result, flipped ROADMAP
+  to ✅, updated STATE, CHANGELOG (the screen-reader-navigable drawing list; the lock invariant) and RISKS R-008.
+- **Why:** Close out the re-copy per `/close-phase`: the engine is current with bsketch's accessibility + lock work
+  and Snowlog follows the session language and the retargeted role, with every prior contract intact.
+- **Rejected:** Hand-editing the engine for `sceneFrom` (forbidden; deferred instead).
+- **Files:** docs/phases/P32-sketch-accessible-model-and-lock.md, docs/ROADMAP.md, docs/STATE.md, CHANGELOG.md,
+  docs/RISKS.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** whole-phase re-verification (see below): `npm test` 363/363; `npm run test:e2e` 45/45 (Chrome);
+  Semgrep `p/default` 0 findings; check-records, test-check-records, test-githooks, test-guard all pass; both
+  portable builds (47 modules, ~1365 KB); live CDP interface check (two-device: device A injects a structured scene
+  in English, device B opens it in Spanish) at 375/768/1280 light+dark — the accessible list and every option are in
+  Spanish ("Elementos del dibujo"; "rectángulo: Hola", "elipse, agrupado" ×2, "marco: Plano", "línea, bloqueado",
+  "rombo, en el marco Plano"), `role="application"` on `.sk-stage`, no overflow, no console errors. (`shellcheck` not
+  installed locally — CI runs it; no shell script changed.)
+- **Pending:** `sceneFrom` parse-once in `loadDrawing` once bsketch #63/P34 reaches main; a real VoiceOver/NVDA pass
+  on the embedded editor (owner device check, R-004).
+
+## 2026-12-21 — P32: retarget the drawing accessibility e2e assertions to the .sk-stage surface
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Role-rescoping adaptation. bsketch P32 moved `role="application"` and the `Drawing canvas` `aria-label`
+  from the editor root (`.sk-editor`, now a labelled `group`) to the `.sk-stage` drawing surface, and made the
+  `<canvas>` `aria-hidden`. Snowlog's own code needed no change — it drives the editor only through the public API
+  (`createSketch`→`root`/`.focus()`/`.getScene()`/`.destroy()`) and uses `.sk-editor` only as a CSS-variable
+  carrier (`.drawing .sk-editor` in `app.css`, which still cascades to the stage). The one adaptation was in the e2e
+  translated-editor flow: the `Drawing canvas` label assertion moved from `.sk-canvas` to `.sk-stage`, plus new
+  assertions that `role="application"` is on `.sk-stage` and the accessible list's label is Spanish
+  ("Elementos del dibujo").
+- **Why:** The old e2e read the translated `aria-label` off `.sk-canvas`, which after P32 is `aria-hidden` with no
+  label; the label is now on the focusable application surface. The retarget keeps the test green and strengthens
+  it to assert the role rescoping and the accessible-list language.
+- **Rejected:** Retargeting `.drawing .sk-editor` in `app.css` (it themes via CSS variables that cascade to the
+  stage — no change needed).
+- **Files:** tests/e2e/flows.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `npm run test:e2e` 45/45 in Chrome (the retargeted translated-editor flow passes).
+- **Pending:** —
+
+## 2026-12-21 — P32: translate the accessible scene-model strings into the editor's session language
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Translated the 7 new engine seam strings bsketch P32 added for the accessible elements list into all 7
+  non-English dictionaries (`i18n-{es,fr,pt,de,it,zh,ja}.js`), so the off-screen screen-reader list follows the
+  session language via the existing `sketchT`/`t` seam Snowlog passes into `createSketch`: `Drawing elements` (the
+  listbox label), the list's sr-only instruction / `aria-describedby`, `{type}: {text}` (element option name),
+  `in frame {name}`, `grouped`, `locked`, and `{n} more elements; open the search to find one` (the overflow entry),
+  with `{holes}` preserved. The pre-existing P29 `Bold`→stroke-width override and the `Drawing`/`Whiteboard`/
+  `Drawing canvas` surface labels were already present and kept. Also hardened `tests/i18n.test.mjs`: the engine-seam
+  extractor now also catches a single string-literal prose child of `ui('tag', {…}, '…')` — `ui()` runs string
+  children through `tr()`, so the list's `aria-describedby` instruction is a runtime seam string the old scan
+  (which saw only `tr(…)`, `title`/`aria-label` and concatenations) missed; the scan now proves it (and any future
+  bare-child prose string on re-copy) is translated in all languages.
+- **Why:** P29 part B made the drawing editor follow the session language through the `t` seam; the accessible list
+  P32 adds is new editor UI with new strings, which must follow it too (the acceptance criterion). The extractor
+  gap is the same class P29/P30 hardened the test against ("so it can't go stale on a re-copy").
+- **Rejected:** Hand-listing the new strings in the test (would go stale on the next re-copy — extract structurally
+  instead); leaving the list instruction English (it is shown to screen-reader users, who read the session language).
+- **Files:** public/js/i18n-es.js, i18n-fr.js, i18n-pt.js, i18n-de.js, i18n-it.js, i18n-zh.js, i18n-ja.js,
+  tests/i18n.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/i18n.test.mjs` 5/5 (the direct + indirect seam scans require every new string in all
+  7 dicts; the hardened scan now extracts the list instruction and the two pre-existing prose children too); full
+  `npm test`/e2e after the verification step.
+- **Pending:** re-verify the P28/P29/P30/P31 contracts; the Spanish CDP interface check and close.
+
+## 2026-12-21 — P32: re-copy the drawing engine from bsketch main (accessible model + editor-wide lock)
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Re-copied the drawing engine with `scripts/update-sketch.mjs` from a clean scratch worktree of bsketch
+  `origin/main` at **9c7adaf** (removed afterwards): `public/js/sketch-*.js` and `public/css/sketch.css` now carry
+  9c7adaf. Brings bsketch's P32 (an off-screen accessible scene listbox, the exported `sceneModel`,
+  `role="application"` moved from the editor root to the `.sk-stage` surface, new i18n seam strings, a
+  `.sk-scene-list`/`.sk-stage:focus-visible` CSS block) and P33 (the central `enforceLock` editor-wide lock
+  invariant). `sketch-editor.js` +421 / `sketch.css` +16; `sketch-scene.js` (and render/stroke/templates/textdiagram)
+  changed by the header line only — the `scene.js` `over_limits`/`mergeScenes` contracts Snowlog depends on are
+  byte-identical. Bumped the service worker `VERSION` `snowlog-v31`→`snowlog-v32` so returning users' cache-first
+  shell picks up the new engine generation (same convention as the earlier engine-copy commits); updated the
+  `sw.test.mjs` assertion to match.
+- **Why:** The engine is a copy from bsketch (AGENTS.md / ARCHITECTURE), refreshed only with the copier; bsketch
+  merged P32/P33 to main since Snowlog's last copy (23bee57). The shell file-name list is unchanged, but the engine
+  content changed, so the SW generation is bumped (as in 6fcbfcf) to deliver it.
+- **Rejected:** Hand-editing the copied engine (forbidden); skipping the SW version bump (returning users would keep
+  the old engine behind the cache-first shell).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, public/sw.js, tests/sw.test.mjs
+- **Commits:** this one.
+- **Tested:** idempotent re-copy (a second run yields no further diff); imports resolve to `./sketch-*.js` only; both
+  portable builds (47 modules, ~1365 KB); `npm test`/e2e run after the i18n + verification commits.
+- **Pending:** translate the new P32 seam strings into the 7 non-English dicts (next commit); re-verify the
+  P28/P29/P30/P31 contracts; the Spanish CDP interface check and close.
+
+## 2026-12-21 — P32: plan the drawing-engine re-copy for its accessible model and editor-wide lock
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Opened phase P32: re-copy the drawing engine from bsketch main 9c7adaf to pick up bsketch's P32 (an
+  accessible off-screen scene listbox; `role="application"` moved from the editor root to the `.sk-stage` surface;
+  new i18n seam strings) and P33 (a central `enforceLock` editor-wide lock invariant, additive — no embedder change).
+  Snowlog adapts by translating the new accessible-list seam strings into the 7 non-English dicts via the existing
+  `sketchT`/`t` seam and retargeting any `.sk-editor`-as-application assumption to `.sk-stage`. Phase file, ROADMAP
+  row, STATE, this entry.
+- **Why:** The owner asked (2026-12-21) to continue the backlog and bring the engine's accessibility + lock work to
+  Snowlog. The engine is a copy from bsketch (AGENTS.md / ARCHITECTURE), refreshed only with
+  `scripts/update-sketch.mjs`; bsketch merged P32/P33 to main since Snowlog's last copy (23bee57, P29 part B).
+- **Rejected:** Hand-editing the copied engine to add features (forbidden by the copy rule); adopting `sceneFrom`
+  parse-once now (bsketch #63/P34 is on bsketch `development`, not in `main` at copy time — deferred, no hand-edit).
+- **Files:** docs/phases/P32-sketch-accessible-model-and-lock.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh`.
+- **Pending:** the re-copy and i18n commits, the contract re-verification, the Spanish CDP interface check and close.
+
 ## 2026-12-21 — P31: record the residual cross-tab activation prune race as accepted
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** Documented (phase Result "Known limitation") that the recency guard reduces but does not fully exclude a
