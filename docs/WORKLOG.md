@@ -16,6 +16,24 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P32: plan the drawing-engine re-copy for its accessible model and editor-wide lock
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Opened phase P32: re-copy the drawing engine from bsketch main 9c7adaf to pick up bsketch's P32 (an
+  accessible off-screen scene listbox; `role="application"` moved from the editor root to the `.sk-stage` surface;
+  new i18n seam strings) and P33 (a central `enforceLock` editor-wide lock invariant, additive — no embedder change).
+  Snowlog adapts by translating the new accessible-list seam strings into the 7 non-English dicts via the existing
+  `sketchT`/`t` seam and retargeting any `.sk-editor`-as-application assumption to `.sk-stage`. Phase file, ROADMAP
+  row, STATE, this entry.
+- **Why:** The owner asked (2026-12-21) to continue the backlog and bring the engine's accessibility + lock work to
+  Snowlog. The engine is a copy from bsketch (AGENTS.md / ARCHITECTURE), refreshed only with
+  `scripts/update-sketch.mjs`; bsketch merged P32/P33 to main since Snowlog's last copy (23bee57, P29 part B).
+- **Rejected:** Hand-editing the copied engine to add features (forbidden by the copy rule); adopting `sceneFrom`
+  parse-once now (bsketch #63/P34 is on bsketch `development`, not in `main` at copy time — deferred, no hand-edit).
+- **Files:** docs/phases/P32-sketch-accessible-model-and-lock.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh`.
+- **Pending:** the re-copy and i18n commits, the contract re-verification, the Spanish CDP interface check and close.
+
 ## 2026-12-21 — P31: record the residual cross-tab activation prune race as accepted
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** Documented (phase Result "Known limitation") that the recency guard reduces but does not fully exclude a

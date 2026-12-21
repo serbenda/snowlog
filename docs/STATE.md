@@ -3,12 +3,16 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-19
+Last updated: 2026-12-21
 
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none. Last closed: [P31](phases/P31-bounded-offline-cache.md) — bound the offline IndexedDB
+- **Phase in progress:** [P32](phases/P32-sketch-accessible-model-and-lock.md) — re-copy the drawing engine from
+  bsketch main 9c7adaf for its accessible scene model (P32: an off-screen listbox of the drawing's elements,
+  `role="application"` moved to the `.sk-stage` surface) and editor-wide lock invariant (P33: a central `enforceLock`
+  guard); translate the new accessible-list seam strings into the session language. Last closed:
+  [P31](phases/P31-bounded-offline-cache.md) — bound the offline IndexedDB
   cache so switching repositories over time can't grow the ciphertext mirror without limit (LRU of old inactive
   scopes; the active scope and any scope with unsynced work are never evicted); before it
   [P30](phases/P30-first-run-notes-repo.md) — first run guided to create or
@@ -25,6 +29,13 @@ Last updated: 2026-12-19
 - **Working branch:** `development`
 
 ## Current work
+- **P32 in progress** (2026-12-21): re-copy the drawing engine from bsketch main 9c7adaf to pick up bsketch's P32
+  (accessible off-screen scene listbox; `role="application"` moved from the editor root to the `.sk-stage` surface)
+  and P33 (central `enforceLock` editor-wide invariant, additive — no embedder change). Adapt Snowlog: translate the
+  new accessible-list seam strings into the 7 non-English dicts via the `sketchT`/`t` seam; retarget any
+  `.sk-editor`-as-application assumption to `.sk-stage` (none expected — Snowlog uses the engine's `root`/`focus()`
+  API). `sceneFrom` parse-once deferred (bsketch #63/P34 not yet in main). No engine-contract, CSP, network or
+  stored-data change.
 - **P31 done** (2026-12-19), on `development` for the next PR: bounded the offline IndexedDB cache. Each repository
   scope (`owner/repo`) gets a last-used stamp + schema marker; on every online vault open the app prunes the
   least-recently-used inactive scopes past a named bound (`MAX_CACHE_SCOPES = 5`, active + 4 MRU). The active scope and
