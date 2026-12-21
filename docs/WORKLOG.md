@@ -16,6 +16,30 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P32: re-copy the drawing engine from bsketch main (accessible model + editor-wide lock)
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Re-copied the drawing engine with `scripts/update-sketch.mjs` from a clean scratch worktree of bsketch
+  `origin/main` at **9c7adaf** (removed afterwards): `public/js/sketch-*.js` and `public/css/sketch.css` now carry
+  9c7adaf. Brings bsketch's P32 (an off-screen accessible scene listbox, the exported `sceneModel`,
+  `role="application"` moved from the editor root to the `.sk-stage` surface, new i18n seam strings, a
+  `.sk-scene-list`/`.sk-stage:focus-visible` CSS block) and P33 (the central `enforceLock` editor-wide lock
+  invariant). `sketch-editor.js` +421 / `sketch.css` +16; `sketch-scene.js` (and render/stroke/templates/textdiagram)
+  changed by the header line only — the `scene.js` `over_limits`/`mergeScenes` contracts Snowlog depends on are
+  byte-identical. Bumped the service worker `VERSION` `snowlog-v31`→`snowlog-v32` so returning users' cache-first
+  shell picks up the new engine generation (same convention as the earlier engine-copy commits); updated the
+  `sw.test.mjs` assertion to match.
+- **Why:** The engine is a copy from bsketch (AGENTS.md / ARCHITECTURE), refreshed only with the copier; bsketch
+  merged P32/P33 to main since Snowlog's last copy (23bee57). The shell file-name list is unchanged, but the engine
+  content changed, so the SW generation is bumped (as in 6fcbfcf) to deliver it.
+- **Rejected:** Hand-editing the copied engine (forbidden); skipping the SW version bump (returning users would keep
+  the old engine behind the cache-first shell).
+- **Files:** public/js/sketch-*.js, public/css/sketch.css, public/sw.js, tests/sw.test.mjs
+- **Commits:** this one.
+- **Tested:** idempotent re-copy (a second run yields no further diff); imports resolve to `./sketch-*.js` only; both
+  portable builds (47 modules, ~1365 KB); `npm test`/e2e run after the i18n + verification commits.
+- **Pending:** translate the new P32 seam strings into the 7 non-English dicts (next commit); re-verify the
+  P28/P29/P30/P31 contracts; the Spanish CDP interface check and close.
+
 ## 2026-12-21 — P32: plan the drawing-engine re-copy for its accessible model and editor-wide lock
 - **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
 - **What:** Opened phase P32: re-copy the drawing engine from bsketch main 9c7adaf to pick up bsketch's P32 (an
