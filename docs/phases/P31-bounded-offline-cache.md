@@ -171,8 +171,17 @@ and logout clearing are unchanged. No change expected to the threat model's cont
   activation path awaits an initial `stampActiveScope()` before its first cache read (`afterUnlock` before
   `loadIndex`, solo recovery before `loadIndex`, shared recovery before `Share.recoverShared`), so an activating scope
   is within the window before any other tab can prune it. Net: no unsynced write can be lost (atomic pending recheck),
-  and an open or recently-open (including just-activating) scope is never pruned by another tab (atomic recency
+  and an open or recently-open scope is, in all but one narrow race, not pruned by another tab (atomic recency
   recheck + pre-read stamp + heartbeat).
+- **Known limitation (accepted, not a durability bug):** the recency guard reduces but does not fully exclude a
+  cross-tab prune of a *just-activating* scope. If another tab's prune readwrite transaction is already created before
+  the activating tab's `stampActiveScope()` transaction, IndexedDB serialises the stamp behind it, the prune sees the
+  old `lastUsed` and deletes the scope, and the queued stamp only recreates the meta record. The activating tab then
+  can't open that repo **offline** until it reconnects (the cache is a reconstructible GitHub mirror, so this is a
+  re-fetch, never data loss — and unsynced work is still protected by the atomic pending recheck). Fully closing it
+  needs a cross-tab lease/lock that prune acquires exclusively and activation acquires before its first read; that
+  machinery was deliberately removed this phase because it kept producing lifecycle bugs for a low-value,
+  reconstructible-cache feature. Deferred as a follow-up if it ever proves to matter in practice.
   Tests: unit — a heartbeat touch committed between enumeration and the delete leaves the scope and its cache intact
   (atomic recency recheck); the atomic pending test kept. e2e (real Chrome IndexedDB) — a scope stamped in use (as
   activation does before loadIndex) survives a concurrent prune; the pending real-IDB test kept.

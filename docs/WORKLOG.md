@@ -16,6 +16,22 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P31: record the residual cross-tab activation prune race as accepted
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** Documented (phase Result "Known limitation") that the recency guard reduces but does not fully exclude a
+  cross-tab prune of a just-activating scope when another tab's prune transaction is already in flight; softened the
+  earlier "never pruned" wording to match.
+- **Why:** A final Codex pass showed the stamp-before-read is not an exclusion barrier against an already-started
+  prune. It is not a durability bug — unsynced work is still protected by the atomic pending recheck, and the cache is
+  a reconstructible GitHub mirror (the activating tab just can't open that repo offline once, until reconnect). Fully
+  closing it needs the cross-tab lease that was removed this phase for being bug-prone on a low-value feature.
+- **Rejected:** Reintroducing the cross-tab Web Lock/lease (it caused the lifecycle bugs this phase removed); claiming
+  the race is closed when it is not.
+- **Files:** docs/phases/P31-bounded-offline-cache.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh`.
+- **Pending:** a cross-tab lease to close the residual race, only if it proves to matter.
+
 ## 2026-12-21 — P31: make the recency guard atomic and stamp the scope before activation reads (cross-review MED)
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** Closed two gaps in the recency design. (1) `pruneScopeIfIdle` now re-reads the scope's meta record
