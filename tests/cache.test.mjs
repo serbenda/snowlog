@@ -258,6 +258,33 @@ test('pruneCache will not delete a scope if a pending write lands between enumer
   }
 });
 
+test('pruneCache will not delete a scope if a heartbeat touch refreshes lastUsed between enumeration and the delete (atomic recency recheck)', async () => {
+  // o1 is stale at enumeration, so it is chosen as a candidate. Another tab's heartbeat then refreshes o1's lastUsed
+  // to now, committed just before the recheck reads the meta record (the 2nd get of o1's meta: the 1st is the
+  // enumeration read). The recency recheck runs in the same transaction as the delete, so o1 is seen fresh and kept.
+  const now = 2_000_000_000;
+  const store = new Map([
+    ['me/a|__scope__', { v: 1, lastUsed: now - 5_000_000 }],
+    ['me/o1|index', { content: 1 }],
+    ['me/o1|__scope__', { v: 1, lastUsed: now - 6_000_000 }],
+    ['me/o2|index', { content: 2 }],
+    ['me/o2|__scope__', { v: 1, lastUsed: now - 7_000_000 }],
+  ]);
+  let seen = 0;
+  const injectBeforeGet = (k) => {
+    if (k === 'me/o1|__scope__') { seen += 1; if (seen === 2) store.set('me/o1|__scope__', { v: 1, lastUsed: now }); }
+  };
+  const restore = fakeIdb(store, { injectBeforeGet });
+  try {
+    const evicted = await pruneCache('me/a', { keep: 1, now, windowMs: 1000 });
+    assert.ok(!evicted.includes('me/o1'), 'o1 must not be evicted: its lastUsed was refreshed before the delete');
+    assert.ok(store.has('me/o1|index') && store.has('me/o1|__scope__'), 'o1 and its cache survive');
+    assert.deepEqual(evicted, ['me/o2'], 'o2, which stayed stale, is still evicted');
+  } finally {
+    restore();
+  }
+});
+
 test('a scope touched now is kept by a later prune (recency guard via the heartbeat stamp)', async () => {
   // Models another tab that has me/open open: its heartbeat stamps lastUsed now, so a prune from this tab (active on a
   // different scope) treats me/open as in use and never prunes it, while a genuinely stale scope is pruned.

@@ -506,6 +506,14 @@ function stopCacheHeartbeat() {
   if (S.cacheHeartbeat) { clearInterval(S.cacheHeartbeat); S.cacheHeartbeat = null; }
 }
 
+// Stamp the active scope's lastUsed BEFORE its cache is read on activation, so a concurrent prune in another tab sees
+// it within the recency window and won't delete it while this tab is activating. Awaited (so the stamp lands first),
+// but best effort: a failed stamp is only a slower cache and never blocks activation. The heartbeat keeps it fresh
+// afterwards.
+async function stampActiveScope() {
+  try { await openCache(cacheScope()).touch(); } catch { /* only a slower cache */ }
+}
+
 // Marks the active scope in use (heartbeat) and prunes stale, inactive scopes past the bound. Best effort and
 // fail-safe: it never blocks or delays entering the app. The active scope, a scope with unsynced work, and any scope
 // used within the recency window are never pruned; the atomic pending recheck in pruneCache is the durability
@@ -1141,6 +1149,7 @@ async function afterUnlock(fresh, pass = null) {
   }
   await Auth.saveCred(S.dek, S.cred);
   S.vault = new Vault(S.repo, S.dek, { store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
+  if (!S.local) await stampActiveScope(); // mark this scope in use before loadIndex reads its cache
   await S.vault.loadIndex();
   // Private not confirmed (the check could not run): keep the vault offline even if the index happened to load from
   // the network, so saves only queue and the guarded sync (which re-confirms private) is the only thing that pushes.
@@ -1195,6 +1204,7 @@ function showRecover(vaultFile, fresh) {
       Auth.cacheVault(updated);
       if (JSON.stringify(Auth.cachedVault()) !== JSON.stringify(updated)) throw new Error('offline_not_stored');
       Auth.rememberEpoch(epoch);
+      await stampActiveScope(); // mark this scope in use before loadIndex reads its cache
       await vault.loadIndex();
       // Fully recovered and consistent locally: publish the decrypted state now.
       S.cred = cred;
@@ -1331,6 +1341,7 @@ function showRecoverShared(vaultFile, fresh) {
     try {
       // Shared recovery rewrites vault.json too — a push. Require a confirmed private repo first (fail closed).
       if ((await repoVisibility()) !== 'private') throw new Error('offline');
+      await stampActiveScope(); // mark this scope in use before recoverShared reads its cache
       const res = await Share.recoverShared(S.repo, vaultFile, code.value, p1.value, { iterations: CONFIG.kdfIterations, knownEpoch: Auth.knownEpoch(), store: noteCache(), knownSeq: Auth.knownSeq, onSeq: Auth.rememberSeq });
       p1.value = '';
       p2.value = '';
