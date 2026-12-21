@@ -35,7 +35,7 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 | P29 | [Release-readiness fixes: usability, accessibility, responsive/mobile and performance](phases/P29-release-readiness.md) — part A (Snowlog's own code) + part B (engine re-copied from bsketch main 23bee57; the drawing editor follows the session language) | ✅ |
 | P30 | [First run: create or pick the private notes repository](phases/P30-first-run-notes-repo.md) so a brand-new user with a token but no `…-notes` repo is guided to create or choose one instead of dead-ending on a 404 | ✅ |
 | P31 | [Bound the offline IndexedDB cache](phases/P31-bounded-offline-cache.md) so switching repositories over time can't grow the ciphertext mirror without limit (LRU eviction of old inactive scopes; the active scope and any scope with unsynced work are never evicted) | ✅ |
-| P32 | [Re-copy the drawing engine for its accessible scene model and editor-wide lock](phases/P32-sketch-accessible-model-and-lock.md): engine re-copied from bsketch main 9c7adaf (bsketch P32 accessible scene listbox with `role="application"` on the drawing surface + P33 `enforceLock` invariant); the new accessible-list seam strings translated into the session language | 🚧 |
+| P32 | [Re-copy the drawing engine for its accessible scene model and editor-wide lock](phases/P32-sketch-accessible-model-and-lock.md): engine re-copied from bsketch main 9c7adaf (bsketch P32 accessible scene listbox with `role="application"` on the drawing surface + P33 `enforceLock` invariant); the new accessible-list seam strings translated into the session language | ✅ |
 
 ## S4 — Day to day, better than desktop notes apps
 

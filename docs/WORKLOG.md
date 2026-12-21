@@ -16,6 +16,47 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P32: close the drawing-engine accessible-model + lock re-copy
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Closed P32. P33's lock is inherited transparently (additive `enforceLock`), no Snowlog change;
+  `sceneFrom` parse-once deferred (not exported in bsketch main 9c7adaf). Filled the phase Result, flipped ROADMAP
+  to ✅, updated STATE, CHANGELOG (the screen-reader-navigable drawing list; the lock invariant) and RISKS R-008.
+- **Why:** Close out the re-copy per `/close-phase`: the engine is current with bsketch's accessibility + lock work
+  and Snowlog follows the session language and the retargeted role, with every prior contract intact.
+- **Rejected:** Hand-editing the engine for `sceneFrom` (forbidden; deferred instead).
+- **Files:** docs/phases/P32-sketch-accessible-model-and-lock.md, docs/ROADMAP.md, docs/STATE.md, CHANGELOG.md,
+  docs/RISKS.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** whole-phase re-verification (see below): `npm test` 363/363; `npm run test:e2e` 45/45 (Chrome);
+  Semgrep `p/default` 0 findings; check-records, test-check-records, test-githooks, test-guard all pass; both
+  portable builds (47 modules, ~1365 KB); live CDP interface check (two-device: device A injects a structured scene
+  in English, device B opens it in Spanish) at 375/768/1280 light+dark — the accessible list and every option are in
+  Spanish ("Elementos del dibujo"; "rectángulo: Hola", "elipse, agrupado" ×2, "marco: Plano", "línea, bloqueado",
+  "rombo, en el marco Plano"), `role="application"` on `.sk-stage`, no overflow, no console errors. (`shellcheck` not
+  installed locally — CI runs it; no shell script changed.)
+- **Pending:** `sceneFrom` parse-once in `loadDrawing` once bsketch #63/P34 reaches main; a real VoiceOver/NVDA pass
+  on the embedded editor (owner device check, R-004).
+
+## 2026-12-21 — P32: retarget the drawing accessibility e2e assertions to the .sk-stage surface
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Role-rescoping adaptation. bsketch P32 moved `role="application"` and the `Drawing canvas` `aria-label`
+  from the editor root (`.sk-editor`, now a labelled `group`) to the `.sk-stage` drawing surface, and made the
+  `<canvas>` `aria-hidden`. Snowlog's own code needed no change — it drives the editor only through the public API
+  (`createSketch`→`root`/`.focus()`/`.getScene()`/`.destroy()`) and uses `.sk-editor` only as a CSS-variable
+  carrier (`.drawing .sk-editor` in `app.css`, which still cascades to the stage). The one adaptation was in the e2e
+  translated-editor flow: the `Drawing canvas` label assertion moved from `.sk-canvas` to `.sk-stage`, plus new
+  assertions that `role="application"` is on `.sk-stage` and the accessible list's label is Spanish
+  ("Elementos del dibujo").
+- **Why:** The old e2e read the translated `aria-label` off `.sk-canvas`, which after P32 is `aria-hidden` with no
+  label; the label is now on the focusable application surface. The retarget keeps the test green and strengthens
+  it to assert the role rescoping and the accessible-list language.
+- **Rejected:** Retargeting `.drawing .sk-editor` in `app.css` (it themes via CSS variables that cascade to the
+  stage — no change needed).
+- **Files:** tests/e2e/flows.e2e.mjs
+- **Commits:** this one.
+- **Tested:** `npm run test:e2e` 45/45 in Chrome (the retargeted translated-editor flow passes).
+- **Pending:** —
+
 ## 2026-12-21 — P32: translate the accessible scene-model strings into the editor's session language
 - **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
 - **What:** Translated the 7 new engine seam strings bsketch P32 added for the accessible elements list into all 7

@@ -1,9 +1,9 @@
 # P32 — Re-copy the drawing engine for its accessible scene model and editor-wide lock
 
 - **Stage:** S3
-- **Status:** 🚧 in progress
+- **Status:** ✅ done
 - **Issue:** —
-- **Dates:** 2026-12-21 → —
+- **Dates:** 2026-12-21 → 2026-12-21
 - **Owner approvals:** 2026-12-21 the owner asked to continue the backlog and bring the engine's accessibility and
   lock work to Snowlog (re-copy bsketch main with its P32 accessible scene model and P33 editor-wide lock
   enforcement).
@@ -94,5 +94,62 @@ still as text). P33's `enforceLock` tightens an existing control (the element lo
 ---
 
 ## Result
-(to be filled on close)
+- **What was done (3 commits after the plan):**
+  - **Engine re-copy** (`aed61da`): `scripts/update-sketch.mjs` from a scratch worktree of bsketch `origin/main`
+    at **9c7adaf** (removed afterwards). All six `public/js/sketch-*.js` and `public/css/sketch.css` now carry
+    9c7adaf. `sketch-editor.js` +421 lines (the P32 off-screen listbox, the exported `sceneModel`,
+    `role="application"` moved from the editor root to the `.sk-stage` surface with the root now a labelled
+    `group` and the `<canvas>` `aria-hidden`, and the P33 `enforceLock` editor-wide invariant), `sketch.css` +16
+    (`.sk-scene-list`, `.sk-stage:focus-visible`); `sketch-scene.js`, `-render`, `-stroke`, `-templates`,
+    `-textdiagram` changed by the header line only — **`scene.js` is byte-identical**, so the `over_limits`,
+    `mergeScenes` `conflict`/`limit`, `parseScene`/`serializeScene` contracts Snowlog depends on are unchanged.
+    Faithful copy: re-running the copier yields no further diff; every engine import resolves to `./sketch-*.js`.
+    Service worker `VERSION` bumped `snowlog-v31`→`snowlog-v32` (the shell file list is unchanged but the engine
+    content changed, so the cache-first shell needs a new generation to deliver it — same convention as 6fcbfcf);
+    `sw.test.mjs` assertion updated. Both portable builds OK (47 modules, ~1365 KB).
+  - **Editor i18n** (`539e511`): the 7 new engine seam strings P32 added for the accessible list were translated
+    into all 7 non-English dictionaries via the existing `sketchT`/`t` seam: `Drawing elements` (the listbox
+    label), the list's sr-only instruction (`aria-describedby`: "A list of the elements in the drawing. Use the up
+    and down arrows…"), `{type}: {text}` (element option name), `in frame {name}`, `grouped`, `locked`, and
+    `{n} more elements; open the search to find one` (the overflow entry) — `{holes}` preserved. The P29
+    `Bold`→stroke-width override and the `Drawing`/`Whiteboard`/`Drawing canvas` surface labels were already
+    present and kept. `tests/i18n.test.mjs` was hardened so its engine-seam scan also catches a single
+    string-literal prose child of `ui('tag', {…}, '…')` — `ui()` runs string children through `tr()`, so the
+    list's instruction is a runtime seam string the old scan (which saw only `tr(…)`, `title`/`aria-label` and
+    concatenations) missed; the scan now proves it (and the two pre-existing prose children) is translated in every
+    language, re-copy-proof.
+  - **role rescoping** (`<close commit>`): Snowlog's own code needed **no retarget** — it drives the editor only
+    through the engine's public API (`createSketch`→`root`, `.focus()`, `.getScene()`, `.destroy()`) and uses
+    `.sk-editor` only as a CSS-variable carrier (`.drawing .sk-editor` in `app.css`), which still works now that the
+    root is a `group`; there was no `.sk-editor[role=application]` or `.sk-editor:focus` assumption anywhere. The
+    one adaptation was in the e2e test: the `Drawing canvas` `aria-label` moved from `.sk-canvas` (now
+    `aria-hidden`) to `.sk-stage`, so the P29 translated-editor flow now asserts the label and `role="application"`
+    on `.sk-stage` and adds a `.sk-scene-list` Spanish-label assertion.
+  - **P33 lock:** inherited transparently (the additive `enforceLock` guard in the engine); no Snowlog change. The
+    interface check confirmed a locked element is shown `", bloqueado"` in the list and is never the editable
+    selection.
+  - **parse-once: deferred.** The re-copied `sketch-scene.js` does **not** export `sceneFrom` (bsketch #63/P34 is on
+    bsketch `development`, not in `main` at 9c7adaf), so `loadDrawing`'s double parse (`JSON.parse` for `lostOnOpen`
+    + `parseScene`) was left as-is and the engine was **not** hand-edited. Recorded follow-up: "parse-once pending
+    bsketch #63 in main".
+- **How it was tested:** `npm test` **363/363**; `npm run test:e2e` **45/45** in Chrome (incl. the P29
+  translated-editor flow with the new `.sk-stage` `role="application"` + scene-list Spanish assertions, the
+  over-limits save/merge/import, the read-failure, the P30 private-repo guard, the P31 real-IndexedDB prune).
+  Semgrep `p/default` over `public` + `tests`: **0 findings**. `scripts/check-records.sh`, `test-check-records.sh`,
+  `test-githooks.sh`, `test-guard.sh` all pass; both portable builds (47 modules, ~1365 KB). (`shellcheck` is not
+  installed on this machine — CI runs it; no shell script changed.)
+- **Interface check** (live CDP on the e2e harness + fake GitHub, two-device flow: device A creates the note +
+  drawing and injects a structured scene in English, device B opens it in Spanish; 375×812 / 768×1024 / 1280×800,
+  light and dark): the accessible list label is "Elementos del dibujo" and its options render in Spanish with real
+  content — `rectángulo: Hola` (bound text folded into its shape, `{type}: {text}`), `marco: Plano`, `rombo, en el
+  marco Plano`, `elipse, agrupado` (×2) and `línea, bloqueado` — with no English leaking in; `role="application"`
+  is on `.sk-stage`, the editor root is a `group`, the `<canvas>` is `aria-hidden`; at every size and theme there
+  is no horizontal overflow and the drawing surface takes focus (the editor works); no console errors.
+- **P28/P29/P30/P31 contracts re-verified:** `drawing.js` still imports `parseScene`/`serializeScene`/`mergeScenes`/
+  `overLimits`/`MAX_*` from the byte-identical `sketch-scene.js`; the over-limits save/merge/import handling,
+  `lostOnOpen`, the durable read-only/conflict surfacing (P29), the first-run create-or-pick and fail-closed
+  private-repo guard (P30) and the bounded offline cache (P31) all stay green in the suite.
+- **What was left out and why:** `sceneFrom` parse-once (deferred until bsketch #63 reaches `main`; no hand-edit of
+  the copied engine); a real screen-reader pass (VoiceOver/NVDA) on the embedded editor is the owner's device check
+  (R-004) — the automated e2e + CDP assert the AX tree, labels and keyboard, not the lived experience.
 - **PR:** —
