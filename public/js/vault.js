@@ -31,6 +31,10 @@ const PENDING_DRAWING_KEY = 'pending-drawing';
 const UNREADABLE_OUTBOX_KEY = 'outbox-unreadable';
 // Cache records that exist only on this device (not copies of repository files): a key rotation keeps them.
 const LOCAL_ONLY_KEYS = [UNREADABLE_OUTBOX_KEY, PENDING_DRAWING_KEY];
+// Cache records whose presence means a scope still holds work not yet uploaded (the offline outbox plus the
+// local-only records above). cache.js (PENDING_KEYS) never evicts a scope that holds any of them; a test checks the
+// two lists stay in step.
+export const PENDING_CACHE_KEYS = ['outbox', UNREADABLE_OUTBOX_KEY, PENDING_DRAWING_KEY];
 
 // Attachments that can be pasted or dropped, with their type.
 export const ATTACHMENT_TYPES = {

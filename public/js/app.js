@@ -17,7 +17,7 @@ import { rewriteLinks, linkChanges } from './links.js';
 import * as Ed from './editor.js';
 import { searchNotes, tagCounts, fold } from './search.js';
 import { makeBackup, openBackup, parseBackup } from './backup.js';
-import { openCache } from './cache.js';
+import { openCache, pruneCache } from './cache.js';
 import * as K from './kanban.js';
 import { createEditor as createSketch } from './sketch-editor.js';
 import { emptyScene as emptySketch, parseScene as parseSketch } from './sketch-scene.js';
@@ -157,6 +157,7 @@ const S = {
   drawText: new Map(), // drawing id -> { ver, note } with its text, for search (memory only)
   indexReady: null,
   calMonth: null,
+  cacheHeartbeat: null, // interval that keeps the active scope's lastUsed fresh so another tab won't prune it
 };
 // Settings in force: config.js as the base, the vault's own ("Settings" in the app) on top.
 const DEFAULTS = { ...(CONFIG.workspace || {}), lockAfterMinutes: CONFIG.lockAfterMinutes, backupReminderDays: CONFIG.backupReminderDays };
@@ -480,8 +481,40 @@ async function chooseRepoAndContinue(fullName, err) {
 
 // ---------------------------------------------------------------------------
 // Local mode: a folder on the computer or the browser's storage (no network)
-// Encrypted cache of the configured repository's notes (ciphertext only, as on GitHub).
-const noteCache = () => openCache(`${CONFIG.notesRepo.owner}/${CONFIG.notesRepo.repo}`);
+// Encrypted cache of the configured repository's notes (ciphertext only, as on GitHub). One scope per repository.
+const cacheScope = () => `${CONFIG.notesRepo.owner}/${CONFIG.notesRepo.repo}`;
+const noteCache = () => openCache(cacheScope());
+
+// Records this repository as recently used and prunes old, inactive cache scopes, so switching between repositories
+// over time can't grow the offline mirror without bound. Best effort and fail-safe: it never throws, never blocks the
+// unlock it is fired from, and never evicts the active scope or any scope that still holds unsynced work (see
+// cache.js). Called on every online vault open (enterApp).
+// Heartbeat: while a vault is open, stamp its scope's lastUsed this often. It must be well inside cache.js's recency
+// window (CACHE_ACTIVE_WINDOW_MS, 1 day) so a scope open in any tab is never pruned by another tab.
+const CACHE_TOUCH_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+
+// Stamp the active scope's lastUsed now, and keep stamping it on a heartbeat, so other tabs' prunes treat it as in
+// use (no cross-tab lock needed). Best effort: a failed stamp is only a slower cache and never blocks anything.
+function startCacheHeartbeat(scope) {
+  stopCacheHeartbeat();
+  const touch = () => { openCache(scope).touch().catch(() => {}); };
+  touch();
+  S.cacheHeartbeat = setInterval(touch, CACHE_TOUCH_INTERVAL_MS);
+}
+
+function stopCacheHeartbeat() {
+  if (S.cacheHeartbeat) { clearInterval(S.cacheHeartbeat); S.cacheHeartbeat = null; }
+}
+
+// Marks the active scope in use (heartbeat) and prunes stale, inactive scopes past the bound. Best effort and
+// fail-safe: it never blocks or delays entering the app. The active scope, a scope with unsynced work, and any scope
+// used within the recency window are never pruned; the atomic pending recheck in pruneCache is the durability
+// backstop regardless of recency.
+async function maintainCache() {
+  const scope = cacheScope();
+  startCacheHeartbeat(scope);
+  await pruneCache(scope);
+}
 
 const IDB_NAME = 'snowlog';
 function idb(mode, fn) {
@@ -1501,6 +1534,9 @@ async function forgetAndLogin() {
 // Locking
 function wipe() {
   clearTimeout(S.saveTimer);
+  // Stop the cache heartbeat so this scope's lastUsed stops being refreshed and other tabs can prune it once its
+  // recency window lapses.
+  stopCacheHeartbeat();
   S.cred = null;
   S.dek = null;
   S.repo = null;
@@ -1670,6 +1706,9 @@ async function enterApp() {
   $('lock').hidden = true;
   $('app').hidden = false;
   S.lastActivity = Date.now();
+  // Bound the offline cache across repository scopes (online vaults only; local folders don't use it). Fire-and-forget
+  // and fail-safe, so it never delays or blocks entering the app.
+  if (!S.local) maintainCache();
   S.notesIdx.clear();
   S.drawText.clear();
   S.indexReady = null;

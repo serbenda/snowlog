@@ -16,6 +16,138 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P31: replace cross-tab cache locking with a recency window + heartbeat
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** Removed the cross-tab Web Lock machinery (holdActiveScope/holdCacheScope/claimScope/cacheLock and the
+  acquire-before-loadIndex awaits). The prune now never evicts a scope used within `CACHE_ACTIVE_WINDOW_MS` (1 day);
+  while a vault is open its scope's `lastUsed` is stamped on a 5-minute heartbeat (started in `maintainCache`, stopped
+  in `wipe`). The atomic pending recheck+delete (`pruneScopeIfIdle`) is kept unchanged as the durability backstop.
+- **Why:** The live cross-tab lock kept producing subtle lifecycle bugs (queued-lock-as-held re-entrancy, release not
+  tied to the owning activation) across three adversarial passes, for a low-value storage-bounding feature. The cache
+  is a reconstructible mirror of GitHub; the only hard requirement is never losing UNSYNCED work, which the atomic
+  recheck already guarantees without any lock. A recency window + heartbeat gives the same "a scope open (or recently
+  open) in any tab is never pruned by another tab" with no lock handshake to go wrong.
+- **Rejected:** Continuing to patch the Web Lock lifecycle (fragile, kept regressing); a per-save remote check
+  (too costly). A scope kept at most ~1 day longer than strictly needed is irrelevant for bounding storage.
+- **Files:** public/js/cache.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md,
+  docs/phases/P31-bounded-offline-cache.md
+- **Commits:** this one.
+- **Tested:** `npm test` 362/362; Semgrep `p/default` 0; `check-records.sh`, `test-check-records.sh`,
+  `test-githooks.sh` pass. Full Chrome e2e confirmed by CI on the PR (no Chrome locally).
+- **Pending:** —
+
+## 2026-12-19 — P31: hold the active-scope lock before reading its cache (cross-review MED)
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** The active-scope shared Web Lock was acquired too late. `enterApp` exposed the vault and fired
+  `maintainCache()` (which called `holdActiveScope`) WITHOUT awaiting, and only AFTER `loadIndex` had already read the
+  scope's cache. If another tab held the exclusive prune claim at that moment, the shared request stayed queued while
+  that tab deleted the scope — the atomic recheck still saved pending writes, but the activating tab could still lose
+  its cached encrypted index and uncached notes (cached-but-not-pending data), breaking later offline reads. Fixed by
+  acquiring and HOLDING the shared lock (`snowlog-cache-active:<scope>`) BEFORE any cache read: a new
+  `holdCacheScope(scope)` is awaited right before `loadIndex` in the returning-device unlock (`afterUnlock`) and both
+  recovery handlers (`showRecover`, and before `Share.recoverShared` in `showRecoverShared`), so a prune can't delete
+  a scope this tab is activating or using. The lock is tied to a generation token (the lock object's identity: a newer
+  activation supersedes an older queued one), and a still-queued acquisition is made abortable via an `AbortSignal` so
+  `wipe()` (lock/logout) removes it from the Web Lock queue with no leak (`releaseCacheLock`). `holdActiveScope` now
+  takes `{ signal }`. Recovery failures release the lock; `enterApp` still fires `maintainCache` (idempotent
+  acquire + touch + prune) so a freshly created vault also takes it. `holdCacheScope` is a no-op without Web Locks.
+- **Why:** "An open active scope is never evicted" must hold for a scope being activated too, not only one already
+  marked active; otherwise an exclusive-first prune in another tab could delete an activating scope's cache.
+- **Rejected:** Keeping the post-`loadIndex`, non-awaited acquisition (the whole bug); acquiring inside `cache.js`/
+  `vault.js` (app lifecycle belongs in app.js); a numeric generation counter (the lock object's identity already is
+  the generation token, and the `AbortController` cancels the queued request — simpler and leak-free).
+- **Files:** public/js/cache.js, public/js/app.js, tests/cache.test.mjs, docs/phases/P31-bounded-offline-cache.md,
+  docs/WORKLOG.md.
+- **Commits:** `fix(cache): hold the active-scope lock before reading its cache`.
+- **Tested:** `npm test` 366/366 (2 new cache tests: exclusive-first — a shared acquisition waits while an exclusive
+  prune claim is held, then holds the scope and thereafter refuses an exclusive claim; and an aborted acquisition
+  leaves the Web Lock queue so no shared holder lingers). `npm run test:e2e` 44/44 in Chrome (the unlock/recovery
+  flows now take the lock before `loadIndex`; no regression/deadlock). Semgrep `p/default` 0 findings; both portable
+  builds (47 modules, 1346 KB); guard/records/githook self-tests pass.
+- **Pending:** —
+
+## 2026-12-19 — P31: close a prune TOCTOU race that could lose a pending write (cross-review HIGH)
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** The Codex adversarial pass found a TOCTOU race in `pruneCache`: `hasPending` was captured from the
+  initial `getAllKeys()` snapshot, but each eviction deleted the scope's key range in a SEPARATE later transaction. In
+  Snowlog's multi-tab setup another tab could commit a strict `putMany` with `outbox`/`outbox-unreadable`/
+  `pending-drawing` to a candidate scope AFTER enumeration but BEFORE deletion — the prune still saw it idle and
+  range-deleted it, losing work whose write had already succeeded. Fixed two ways: (1) **atomic recheck+delete** —
+  `pruneScopeIfIdle(database, scope)` re-reads the scope's `PENDING_KEYS` and issues the range delete in ONE readwrite
+  transaction, so a racing pending commit either lands before the recheck (seen pending → not deleted) or after the
+  delete (survives); IndexedDB serialises overlapping readwrite transactions within and across tabs, so there is no
+  window. (2) **cross-tab gate** — an open vault now holds a SHARED Web Lock `snowlog-cache-active:<scope>`
+  (`holdActiveScope`, acquired in `maintainCache`, released in `wipe`); `pruneCache` claims each candidate EXCLUSIVELY
+  with `ifAvailable` before deleting, so a scope another tab has active (or Web Locks being unavailable) is skipped
+  rather than deleted. Both stay best-effort: any error still returns `[]` and never blocks unlock. `pruneCache` now
+  returns the scopes actually deleted and takes an injectable `claim` (default = the Web Lock gate).
+- **Why:** Silent loss of already-committed offline work is a data-loss HIGH; deleting a scope another tab is actively
+  using would also break that tab's offline session.
+- **Rejected:** Making writers hold a lock around `putMany` (would change the strict outbox path's semantics and risk
+  its atomicity guarantee); a single global prune lock (doesn't stop deleting a scope active elsewhere, and the atomic
+  recheck is still needed for the same-tab/started-elsewhere window); re-snapshotting pending before the delete in a
+  separate transaction (still leaves a window — the delete must be in the same transaction as the recheck).
+- **Files:** public/js/cache.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs,
+  docs/phases/P31-bounded-offline-cache.md, docs/WORKLOG.md.
+- **Commits:** `fix(cache): recheck pending work atomically at delete and gate prune across tabs`.
+- **Tested:** `npm test` 364/364 (4 new cache tests: a pending write landing via the claim seam between enumeration
+  and the delete → scope survives with its outbox; a scope another tab holds active via the stub gate → skipped; the
+  Web-Locks-unavailable fallback → nothing pruned; and a REAL shared Web Lock held by `holdActiveScope` → the default
+  gate skips that scope). `npm run test:e2e` 44/44 in Chrome (new: a real-IndexedDB race where the claim seam commits
+  an outbox just before the atomic recheck+delete and the scope keeps its queued work). Semgrep `p/default` 0
+  findings; both portable builds (47 modules, 1343 KB); guard/records/githook self-tests pass.
+- **Pending:** —
+
+## 2026-12-19 — P31: bound the offline IndexedDB cache across repository scopes
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** `cache.js` now tracks each repository scope with a reserved meta record (`__scope__` → `{ v, lastUsed }`,
+  `CACHE_SCHEMA`) and a best-effort `openCache(scope).touch()`. A pure `scopesToEvict(scopes, { activeScope, keep,
+  now, maxAgeMs })` decides, LRU, which scopes to drop so at most `MAX_CACHE_SCOPES` (5) stay; a DB-level
+  `pruneCache(activeScope)` enumerates the shared store (`getAllKeys`), reads each scope's stamp and pending flag, and
+  deletes the evicted scopes — best-effort, swallowing any error and returning `[]`. The active scope and any scope
+  holding unsynced work (a record in `PENDING_KEYS` = `['outbox','outbox-unreadable','pending-drawing']`) are never
+  evicted, whatever their age. `vault.js` exports `PENDING_CACHE_KEYS` (the authoritative list) and a test asserts the
+  two stay in step. `app.js` fires a fail-safe `maintainCache()` (touch + prune) on every online vault open
+  (`enterApp`, `!S.local`).
+- **Why:** The 2026-12-07 audit found the cache keeps one ciphertext mirror per `owner/repo` scope in a single shared
+  IndexedDB store; rotation/logout clear only the active scope, so switching repositories over time left prior scopes
+  cached forever (unbounded growth). Pruning by LRU bounds it without ever discarding the active mirror or offline
+  work not yet uploaded.
+- **Rejected:** Clearing the old scope on every repo switch (throws away a useful offline mirror and, worse, any
+  unsynced work in it); importing vault.js into cache.js for the pending-key names (circular dependency — a
+  cross-checked exported constant instead); awaiting `maintainCache` in the unlock path (it must never block or delay
+  entering the app); a per-scope separate IndexedDB database (the shared store with scoped keys is the existing
+  design — kept).
+- **Files:** public/js/cache.js, public/js/vault.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs,
+  docs/phases/P31-bounded-offline-cache.md, docs/WORKLOG.md.
+- **Commits:** `feat(cache): bound the offline cache across repository scopes (LRU)`; close in `docs: close P31`.
+- **Tested:** `npm test` 360/360 (9 new cache tests: policy — active never evicted, pending never evicted even past
+  the bound, LRU up to the bound, max-age; `touch` stamp; DB-level prune keeping active + pending and dropping the
+  oldest; a pre-P31 scope with no meta pruned first; best-effort swallow with no IndexedDB and with a failing
+  enumeration; and the cache↔vault pending-key sync check). `npm run test:e2e` 43/43 in Chrome (new: a real-IndexedDB
+  prune to a bound of 3 keeping the active scope and a scope with an outbox, dropping the three oldest). Semgrep
+  `p/default` 0 findings; both portable builds (47 modules, 1339 KB); `check-records.sh`, `test-check-records.sh`,
+  `test-guard.sh` and `test-githooks.sh` pass. (`shellcheck` not installed here; no shell scripts changed.)
+- **Pending:** —
+
+## 2026-12-19 — P31: plan — bound the offline IndexedDB cache
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** Opened phase P31 (phase file, ROADMAP row under S3, STATE current-work + phase-in-progress). Plans to
+  bound the offline cache (`cache.js`, IndexedDB `snowlog-cache`) across repository scopes: a per-scope last-used
+  stamp + schema marker, LRU eviction of old inactive scopes past a named bound on unlock, never evicting the active
+  scope or any scope with unsynced work, all best-effort so cleanup can't block unlock.
+- **Why:** The 2026-12-07 audit found the cache keeps one ciphertext mirror per `owner/repo` scope; rotation and
+  logout clear the active scope, but switching repositories leaves prior scopes cached indefinitely, so the mirror
+  grows without bound over time. It is housekeeping, not a leak (ciphertext only), but it needs a ceiling.
+- **Rejected:** Clearing the old scope on every repo switch (would throw away a still-useful offline mirror and any
+  unsynced work in it); a user-facing cache manager (out of scope here); browser quota negotiation / a quota UI
+  (deferred); worker offload and incremental indexing (separate deferred phases).
+- **Files:** docs/phases/P31-bounded-offline-cache.md, docs/ROADMAP.md, docs/STATE.md, docs/WORKLOG.md.
+- **Commits:** `docs: plan P31`.
+- **Tested:** Docs only; no code yet. `npm test` stays green (unchanged).
+- **Pending:** Implement `cache.js` (scope meta + `touch`, `MAX_CACHE_SCOPES`, `scopesToEvict`, `pruneCache`), wire
+  into `enterApp`, unit + e2e tests; then run the full Verify suite and close.
+
 ## 2026-12-19 — P30: parse URLs in the account-routing test (CodeQL)
 - **Phase / issue:** [P30](phases/P30-first-run-notes-repo.md)
 - **What:** The account-level routing test asserted on URLs with `String.includes`/`Array.includes` of a URL literal; rewrote it to parse each URL and compare host + pathname.
