@@ -16,6 +16,32 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P32: translate the accessible scene-model strings into the editor's session language
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** Translated the 7 new engine seam strings bsketch P32 added for the accessible elements list into all 7
+  non-English dictionaries (`i18n-{es,fr,pt,de,it,zh,ja}.js`), so the off-screen screen-reader list follows the
+  session language via the existing `sketchT`/`t` seam Snowlog passes into `createSketch`: `Drawing elements` (the
+  listbox label), the list's sr-only instruction / `aria-describedby`, `{type}: {text}` (element option name),
+  `in frame {name}`, `grouped`, `locked`, and `{n} more elements; open the search to find one` (the overflow entry),
+  with `{holes}` preserved. The pre-existing P29 `Bold`→stroke-width override and the `Drawing`/`Whiteboard`/
+  `Drawing canvas` surface labels were already present and kept. Also hardened `tests/i18n.test.mjs`: the engine-seam
+  extractor now also catches a single string-literal prose child of `ui('tag', {…}, '…')` — `ui()` runs string
+  children through `tr()`, so the list's `aria-describedby` instruction is a runtime seam string the old scan
+  (which saw only `tr(…)`, `title`/`aria-label` and concatenations) missed; the scan now proves it (and any future
+  bare-child prose string on re-copy) is translated in all languages.
+- **Why:** P29 part B made the drawing editor follow the session language through the `t` seam; the accessible list
+  P32 adds is new editor UI with new strings, which must follow it too (the acceptance criterion). The extractor
+  gap is the same class P29/P30 hardened the test against ("so it can't go stale on a re-copy").
+- **Rejected:** Hand-listing the new strings in the test (would go stale on the next re-copy — extract structurally
+  instead); leaving the list instruction English (it is shown to screen-reader users, who read the session language).
+- **Files:** public/js/i18n-es.js, i18n-fr.js, i18n-pt.js, i18n-de.js, i18n-it.js, i18n-zh.js, i18n-ja.js,
+  tests/i18n.test.mjs
+- **Commits:** this one.
+- **Tested:** `node --test tests/i18n.test.mjs` 5/5 (the direct + indirect seam scans require every new string in all
+  7 dicts; the hardened scan now extracts the list instruction and the two pre-existing prose children too); full
+  `npm test`/e2e after the verification step.
+- **Pending:** re-verify the P28/P29/P30/P31 contracts; the Spanish CDP interface check and close.
+
 ## 2026-12-21 — P32: re-copy the drawing engine from bsketch main (accessible model + editor-wide lock)
 - **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
 - **What:** Re-copied the drawing engine with `scripts/update-sketch.mjs` from a clean scratch worktree of bsketch

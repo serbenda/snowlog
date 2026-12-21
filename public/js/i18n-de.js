@@ -848,4 +848,11 @@ export const DE = {
   "That repository cannot be used here.": "Dieses Repository kann hier nicht verwendet werden.",
   "This token cannot see any private repository you can use here. Type a different name or create one.": "Dieses Token sieht kein privates Repository, das du hier verwenden kannst. Gib einen anderen Namen ein oder erstelle eins.",
   "Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.": "Snowlog braucht ein privates Repository: dieses ist öffentlich, sodass jeder deine Notizen lesen könnte. Wähle oder erstelle ein privates Repository.",
+  "Drawing elements": "Zeichnungselemente",
+  "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.": "Eine Liste der Elemente der Zeichnung. Mit den Pfeiltasten nach oben und unten gehen Sie sie durch und wählen jedes auf der Zeichenfläche aus.",
+  "{type}: {text}": "{type}: {text}",
+  "in frame {name}": "im Rahmen {name}",
+  "grouped": "gruppiert",
+  "locked": "gesperrt",
+  "{n} more elements; open the search to find one": "{n} weitere Elemente; öffnen Sie die Suche, um eines zu finden",
 };

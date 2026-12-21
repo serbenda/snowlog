@@ -848,4 +848,11 @@ export const ZH = {
   "That repository cannot be used here.": "该仓库无法在此使用。",
   "This token cannot see any private repository you can use here. Type a different name or create one.": "此令牌看不到任何可在此使用的私有仓库。请输入其他名称或创建一个。",
   "Snowlog needs a private repository: this one is public, so anyone could read your notes. Choose or create a private repository.": "Snowlog 需要一个私有仓库：这个是公开的，任何人都能读取你的笔记。请选择或创建一个私有仓库。",
+  "Drawing elements": "绘图元素",
+  "A list of the elements in the drawing. Use the up and down arrows to move through them and select each one on the canvas.": "绘图中各元素的列表。使用上下箭头键浏览，并在画布上选择每一个。",
+  "{type}: {text}": "{type}：{text}",
+  "in frame {name}": "在框架 {name} 中",
+  "grouped": "已编组",
+  "locked": "已锁定",
+  "{n} more elements; open the search to find one": "还有 {n} 个元素；打开搜索以查找某个元素",
 };

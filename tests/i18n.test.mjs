@@ -48,6 +48,16 @@ function engineSeamStrings(src) {
     const merged = parts.join('');
     if (/[a-z] [a-z]/.test(merged) && merged.length > 24) out.add(merged);
   }
+  // A single string-literal prose child of `ui('tag', { … }, '…')` (sole child, immediately before the closing
+  // `)`), e.g. the accessible elements list's sr-only instruction (its `aria-describedby`). It is not a `tr(…)`,
+  // a `title`/`aria-label` or a concatenation, but `ui()` runs every string child through `tr()`, so it is a
+  // runtime seam string too; without it a dictionary would leave that instruction in English. Kept only when it
+  // reads like prose, so class names and ids passed as attrs are never mistaken for it.
+  const sq = String.raw`'((?:\\.|[^'\\])*)'`;
+  for (const m of code.matchAll(new RegExp(String.raw`\bui\(\s*'[a-z]+'\s*,\s*\{[^{}]*\}\s*,\s*${sq}\s*\)`, 'g'))) {
+    const s = unesc(m[1]);
+    if (/[a-z] [a-z]/.test(s) && s.length > 24) out.add(s);
+  }
   return out;
 }
 const engineSeam = engineSeamStrings(engine);
