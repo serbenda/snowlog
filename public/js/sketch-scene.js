@@ -1,4 +1,4 @@
-// Copied from serbenda/bsketch (js/scene.js, commit 9c7adaf) by scripts/update-sketch.mjs. Do not edit here.
+// Copied from serbenda/bsketch (js/scene.js, commit f99a8e7) by scripts/update-sketch.mjs. Do not edit here.
 // © 2026 Sergio Santiago Bendaña Quesada. All rights reserved: no use, copy or reuse without written permission,
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. bsketch-7f3a9c2e
 // A drawing's scene: a list of elements with their style. Pure functions (no DOM) to create, measure,
@@ -1205,8 +1205,15 @@ export function parseScene(text) {
   return sceneFrom(data);
 }
 
-// A scene from already parsed JSON (checked like a file).
-function sceneFrom(data) {
+// A validated scene from an already-parsed object (a plain object, not text), checked exactly as a file is: the
+// same `cleanElement`/`cleanFiles` cleaning, the 20,000-element / 5,000-point / 10,000-character caps, the
+// prototype-key guards, unique ids, and the `.excalidraw` branch. `parseScene(text)` is `JSON.parse` followed by
+// this, so it is the single validation path and an embedder (Snowlog) can build a scene from an object it already
+// parsed WITHOUT parsing the JSON twice, with identical validation. The object is untrusted, exactly as parsed
+// text is. Like `parseScene`, it never throws for an over-limit object — opening cuts to the limits and returns a
+// within-limit scene; only `serializeScene` refuses an over-limit scene (`over_limits`). Throws `bad_file` when the
+// object is not a `sketch` or `.excalidraw` drawing.
+export function sceneFrom(data) {
   if (data?.type === 'excalidraw') return fromExcalidraw(data);
   if (data?.type !== FORMAT || !Array.isArray(data.elements)) throw new Error('bad_file');
   return withFiles({
