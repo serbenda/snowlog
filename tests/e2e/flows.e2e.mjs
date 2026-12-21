@@ -1268,7 +1268,12 @@ test('P29: opening a drawing in a non-English locale shows a translated editor (
   await page.waitFor('!document.getElementById("drawing").hidden && !!document.querySelector("#drawing .sk-editor")', 30000);
   // The engine built its UI through Snowlog's translator (the `t` seam), so its labels are in Spanish, not English.
   assert.equal(await page.eval('document.querySelector("#drawing .sk-toolbar").getAttribute("aria-label")'), 'Herramientas');
-  assert.equal(await page.eval('document.querySelector("#drawing .sk-canvas").getAttribute("aria-label")'), 'Lienzo de dibujo');
+  // P32 scoped role="application" to the drawing surface (.sk-stage): the labelled, focusable application is the
+  // stage now (the <canvas> is aria-hidden and carries no label); its aria-label follows the session language.
+  assert.equal(await page.eval('document.querySelector("#drawing .sk-stage").getAttribute("role")'), 'application');
+  assert.equal(await page.eval('document.querySelector("#drawing .sk-stage").getAttribute("aria-label")'), 'Lienzo de dibujo');
+  // The accessible elements list (P32) follows the language too: its listbox label is Spanish, not English.
+  assert.equal(await page.eval('document.querySelector("#drawing .sk-scene-list").getAttribute("aria-label")'), 'Elementos del dibujo');
   assert.ok(await page.eval('document.querySelector("#drawing .sk-toolbar .sk-btn").title.startsWith("Seleccionar")'), 'the select tool is translated');
   // The stroke-width "Bold" is the drawing-context override (thick line), not the Markdown "Negrita".
   assert.ok(await page.eval(`[...document.querySelectorAll("#drawing .sk-segbtn")].some((b) => b.textContent === 'Grueso')`), 'the stroke-width label uses the drawing-context translation');
