@@ -132,13 +132,14 @@ function getKey(database, k) {
   });
 }
 
-// Re-reads a scope's pending-work records and deletes the whole scope in ONE readwrite transaction. IndexedDB
-// serialises overlapping readwrite transactions (within a tab and across tabs on the same database), so a concurrent
-// commit of pending work (another tab's strict putMany) either lands BEFORE this recheck — seen as pending, so the
-// scope is NOT deleted — or AFTER the delete, so it survives. There is no window between "no pending" and "deleted",
-// which closes the earlier TOCTOU race where a pending write committed between enumeration and deletion was lost.
-// Resolves true if it deleted the scope, false if it found pending work or the transaction failed (best effort).
-function pruneScopeIfIdle(database, scope) {
+// Re-reads a scope's pending-work records AND its lastUsed stamp, then deletes the whole scope, all in ONE readwrite
+// transaction. IndexedDB serialises overlapping readwrite transactions (within a tab and across tabs on the same
+// database), so a concurrent commit by another tab — a strict putMany of pending work, or a heartbeat touch that
+// refreshes lastUsed — either lands BEFORE this recheck (seen here, so the scope is NOT deleted) or AFTER the delete
+// (so it survives, re-created by that commit). There is no window between the recheck and the delete, which is what
+// makes both the pending guard and the recency guard atomic (the enumeration snapshot that chose this candidate can
+// be stale). Resolves true if it deleted the scope, false if it kept it (pending or fresh) or the transaction failed.
+function pruneScopeIfIdle(database, scope, { now = Date.now(), windowMs = CACHE_ACTIVE_WINDOW_MS } = {}) {
   return new Promise((resolve) => {
     let deleted = false;
     try {
@@ -147,22 +148,27 @@ function pruneScopeIfIdle(database, scope) {
       tx.oncomplete = () => resolve(deleted);
       tx.onerror = () => resolve(false);
       tx.onabort = () => resolve(false);
-      let pending = false;
-      let remaining = PENDING_KEYS.length;
+      let keep = false; // a pending record, a fresh lastUsed, or a failed read all mean: do not delete
+      // Every read is issued on THIS transaction: the pending-work keys and the scope's meta record.
+      const checks = [
+        ...PENDING_KEYS.map((pk) => ({ key: `${scope}|${pk}`, kind: 'pending' })),
+        { key: `${scope}|${META_KEY}`, kind: 'meta' },
+      ];
+      let remaining = checks.length;
+      const fresh = (meta) => meta && Number.isFinite(meta.lastUsed) && Number.isFinite(windowMs) && now - meta.lastUsed <= windowMs;
       const decide = () => {
-        // Only delete when the recheck, done in THIS same transaction, found no pending record.
-        if (!pending) { os.delete(IDBKeyRange.bound(`${scope}|`, `${scope}|\uffff`)); deleted = true; }
+        if (!keep) { os.delete(IDBKeyRange.bound(`${scope}|`, `${scope}|\uffff`)); deleted = true; }
       };
-      if (remaining === 0) { decide(); return; }
-      for (const pk of PENDING_KEYS) {
-        const r = os.get(`${scope}|${pk}`);
+      for (const c of checks) {
+        const r = os.get(c.key);
         r.onsuccess = () => {
-          if (r.result !== undefined) pending = true;
+          if (c.kind === 'pending') { if (r.result !== undefined) keep = true; } // unsynced work: never delete
+          else if (fresh(r.result)) keep = true; // meta: a lastUsed within the window means the scope is in use
           remaining -= 1;
           if (remaining === 0) decide();
         };
         r.onerror = () => {
-          pending = true; // a failed read: never risk deleting
+          keep = true; // a failed read: never risk deleting
           remaining -= 1;
           if (remaining === 0) decide();
         };
@@ -204,9 +210,9 @@ export async function pruneCache(activeScope, { keep = MAX_CACHE_SCOPES, now = D
     const stale = scopesToEvict([...byScope.values()], { activeScope, keep, now, windowMs });
     const evicted = [];
     for (const scope of stale) {
-      // The pending recheck happens in the same transaction as the delete, so a scope that gained unsynced work since
-      // enumeration is not deleted. Recency already kept in-use scopes out of `stale`.
-      if (await pruneScopeIfIdle(database, scope)) evicted.push(scope);
+      // The pending AND recency rechecks happen in the same transaction as the delete, so a scope that gained unsynced
+      // work — or a fresh lastUsed from another tab's heartbeat — since enumeration is not deleted.
+      if (await pruneScopeIfIdle(database, scope, { now, windowMs })) evicted.push(scope);
     }
     return evicted;
   } catch {

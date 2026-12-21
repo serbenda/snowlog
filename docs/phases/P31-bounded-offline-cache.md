@@ -153,4 +153,31 @@ and logout clearing are unchanged. No change expected to the threat model's cont
   shared holder).
   Re-verified: `npm test` 366/366; `npm run test:e2e` 44/44 (Chrome); Semgrep `p/default` 0 findings;
   check-records/guard/githook self-tests and both portable builds (47 modules, 1346 KB) pass.
-- **PR:** —
+- **Design change — cross-tab locking → recency + heartbeat (2026-12-21, commit f9eaf3a; phase stays ✅):** the live
+  cross-tab Web Lock kept producing subtle lifecycle bugs (queued-lock-as-held re-entrancy; release not tied to the
+  owning activation) across several adversarial passes, for a low-value storage-bounding feature. Since the cache is a
+  reconstructible mirror of GitHub and the only hard requirement is never losing UNSYNCED work (which the atomic
+  pending recheck already guarantees with no lock), the whole lock machinery
+  (`holdActiveScope`/`holdCacheScope`/`claimScope`/`cacheLock`/the abort plumbing) was removed and replaced with a
+  recency guard: a scope used within `CACHE_ACTIVE_WINDOW_MS` (1 day) is never pruned, and while a vault is open its
+  scope's `lastUsed` is stamped on a 5-minute heartbeat (started in `maintainCache`, stopped in `wipe`). A scope open —
+  or recently open — in any tab stays well inside the window, so it is never pruned by another tab, with no lock
+  handshake to go wrong. The atomic pending recheck+delete is unchanged.
+- **Follow-up MED fix (2026-12-21; phase stays ✅):** made the recency guard atomic and closed an activation-read gap.
+  (1) `pruneScopeIfIdle` now also re-reads the scope's `lastUsed` in the SAME transaction as the pending keys and the
+  delete, and skips the delete when it is within the window (`pruneCache` passes `now`/`windowMs`) — so a heartbeat
+  `touch` from another tab that commits between candidate selection and the delete is seen and saves the scope (IDB
+  serialises the transactions); the recency guard no longer trusts only the stale enumeration snapshot. (2) Every
+  activation path awaits an initial `stampActiveScope()` before its first cache read (`afterUnlock` before
+  `loadIndex`, solo recovery before `loadIndex`, shared recovery before `Share.recoverShared`), so an activating scope
+  is within the window before any other tab can prune it. Net: no unsynced write can be lost (atomic pending recheck),
+  and an open or recently-open (including just-activating) scope is never pruned by another tab (atomic recency
+  recheck + pre-read stamp + heartbeat).
+  Tests: unit — a heartbeat touch committed between enumeration and the delete leaves the scope and its cache intact
+  (atomic recency recheck); the atomic pending test kept. e2e (real Chrome IndexedDB) — a scope stamped in use (as
+  activation does before loadIndex) survives a concurrent prune; the pending real-IDB test kept.
+  Final design: safety window `CACHE_ACTIVE_WINDOW_MS` = 1 day, heartbeat `CACHE_TOUCH_INTERVAL_MS` = 5 min,
+  bound `MAX_CACHE_SCOPES` = 5.
+  Re-verified: `npm test` 363/363; `npm run test:e2e` 45/45 (Chrome); Semgrep `p/default` 0 findings;
+  check-records/guard/githook self-tests and both portable builds (47 modules, 1345 KB) pass.
+- **PR:** #55 (open; development → main).

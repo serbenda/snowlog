@@ -1389,6 +1389,37 @@ test('P31: a stale scope that still holds unsynced work is never pruned (atomic 
   await page.close();
 });
 
+test('P31: a scope stamped in use (as activation does before loadIndex) is not pruned by a concurrent prune', { skip, timeout: 60000 }, async () => {
+  const page = await browser.newPage();
+  await page.goto(base);
+  // Real Chrome IndexedDB. me/activating was last used long ago (stale) and would be past the bound, but an
+  // activating tab stamps its lastUsed (as stampActiveScope does before loadIndex). A concurrent prune from another
+  // tab then runs: because the stamp is within the recency window, the activating scope and its cache are not pruned,
+  // while a genuinely stale scope is.
+  const script = `(async () => {
+    const C = await import('./js/cache.js');
+    await new Promise((res) => { const r = indexedDB.deleteDatabase('snowlog-cache'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+    const seed = async (scope, lastUsed) => {
+      const c = C.openCache(scope);
+      await c.put('index', { content: scope });
+      await c.put('__scope__', { v: 1, lastUsed });
+    };
+    await seed('me/active', 9000);
+    await seed('me/activating', 1); // last used long ago
+    await seed('me/stale', 2);
+    await C.openCache('me/activating').touch(); // the activating tab stamps lastUsed before reading its cache
+    const evicted = (await C.pruneCache('me/active', { keep: 1 })).sort();
+    const has = async (scope, k) => (await C.openCache(scope).get(k)) !== undefined;
+    return { evicted, activating: await has('me/activating', 'index'), stale: await has('me/stale', 'index') };
+  })()`;
+  const r = await page.eval(script);
+  assert.ok(!r.evicted.includes('me/activating'), 'a scope stamped in use (activation) is not pruned');
+  assert.ok(r.activating, 'the activating scope keeps its cache');
+  assert.deepEqual(r.evicted, ['me/stale'], 'the genuinely stale scope is still pruned');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('P29: a modal makes the background inert, and the note graph offers a keyboard list', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

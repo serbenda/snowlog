@@ -16,6 +16,34 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P31: make the recency guard atomic and stamp the scope before activation reads (cross-review MED)
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** Closed two gaps in the recency design. (1) `pruneScopeIfIdle` now re-reads the scope's meta record
+  (`lastUsed`) in the SAME readwrite transaction as the pending keys and the delete, and skips the delete when
+  `lastUsed` is within `windowMs` — `pruneCache` passes `now`/`windowMs` in. So another tab's heartbeat `touch()` that
+  commits after candidate selection but before the delete is seen by the recheck (IDB serialises the transactions) and
+  saves the whole scope; the recency guard is now atomic, not just advisory from the enumeration snapshot. The pending
+  recheck is unchanged. (2) Every activation path now awaits an initial `stampActiveScope()` (a best-effort `touch`)
+  BEFORE the first cache read — in `afterUnlock` before `loadIndex`, in solo recovery before `loadIndex`, and in
+  shared recovery before `Share.recoverShared` — so an activating scope is within the window before any other tab can
+  prune it; the 5-minute heartbeat keeps it fresh afterwards.
+- **Why:** Without the atomic recency recheck, a heartbeat `touch` landing between enumeration and the delete was
+  wiped by the range delete (scope lost). Without the pre-read stamp, an activating tab read its cache (loadIndex)
+  before the heartbeat started, so a concurrent prune in another tab could delete its cached index/notes and break
+  offline activation. Both are cache-mirror losses (no unsynced work, which the pending recheck still protects), but
+  they defeat the "an open or recently-open scope is never pruned" guarantee.
+- **Rejected:** Re-snapshotting lastUsed in a separate transaction before the delete (still a window — the check must
+  be in the delete's transaction); starting the heartbeat earlier instead of an explicit pre-read stamp (the heartbeat
+  starts in enterApp, after loadIndex — a one-off awaited stamp before each read is simpler and exact).
+- **Files:** public/js/cache.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs,
+  docs/phases/P31-bounded-offline-cache.md, docs/WORKLOG.md.
+- **Commits:** `fix(cache): recheck recency atomically at delete and stamp the scope before activation reads`.
+- **Tested:** `npm test` (new: a heartbeat touch committed between enumeration and the delete leaves the scope and its
+  cache intact; the atomic pending test kept). `npm run test:e2e` in Chrome (new: a scope stamped in use — as
+  activation does before loadIndex — survives a concurrent prune; the pending real-IDB test kept). Semgrep `p/default`,
+  both portable builds, and the guard/records/githook self-tests. Counts in the Result.
+- **Pending:** —
+
 ## 2026-12-21 — P31: replace cross-tab cache locking with a recency window + heartbeat
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** Removed the cross-tab Web Lock machinery (holdActiveScope/holdCacheScope/claimScope/cacheLock and the
