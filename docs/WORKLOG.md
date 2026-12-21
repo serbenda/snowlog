@@ -16,6 +16,18 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P32: name the final engine commit (f99a8e7) in the summary lines
+- **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
+- **What:** The ROADMAP P32 row and the phase Goal named only the first-copy commit 9c7adaf; updated them to the
+  landed commit f99a8e7 (9c7adaf's P32+P33 plus #63's sceneFrom for parse-once). The detailed narrative already
+  documented the 9c7adaf→f99a8e7 journey.
+- **Why:** A review nit: the two summary lines were stale after the parse-once re-copy from f99a8e7.
+- **Rejected:** Rewriting the historical narrative lines (they correctly describe both copies).
+- **Files:** docs/ROADMAP.md, docs/phases/P32-sketch-accessible-model-and-lock.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** docs only; `scripts/check-records.sh`.
+- **Pending:** —
+
 ## 2026-12-21 — P32: parse a drawing once on open via the engine's sceneFrom (#63)
 - **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
 - **What:** Adopted parse-once in `public/js/drawing.js` `loadDrawing`. It already `JSON.parse`s the file once (for

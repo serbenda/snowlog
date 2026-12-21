@@ -19,7 +19,7 @@
 > f99a8e7 and parse-once was **adopted** in this phase (initially deferred — see Plan step 6 and the Result).
 
 ## Goal
-Snowlog's copy of the bsketch drawing engine moves from 23bee57 to bsketch's current `main` (9c7adaf), bringing the
+Snowlog's copy of the bsketch drawing engine moves from 23bee57 to bsketch's `main` (f99a8e7; 9c7adaf's P32+P33 plus #63's `sceneFrom`), bringing the
 accessible scene model (a screen-reader-navigable list of a drawing's elements, with `role="application"` scoped to
 the drawing surface) and the editor-wide element-lock invariant; Snowlog adapts its own code to the move (the new
 i18n seam strings translated into the session language; any `.sk-editor`-as-application assumption retargeted to
