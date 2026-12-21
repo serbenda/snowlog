@@ -9,16 +9,26 @@
 // One database, one object store, shared by every repository scope (owner/repo): a record's key is `${scope}|${k}`.
 // Logout and key rotation clear the active scope; switching repositories leaves the prior scope cached. So the cache
 // could grow without bound over time. To bound it (P31), each scope keeps a small meta record with a last-used
-// timestamp and a schema marker; `pruneCache` evicts the least-recently-used inactive scopes past MAX_CACHE_SCOPES,
-// but never the active scope and never a scope that still holds unsynced work (see PENDING_KEYS).
+// timestamp and a schema marker; `pruneCache` evicts the least-recently-used inactive scopes past MAX_CACHE_SCOPES.
+//
+// Two scopes are never evicted: a scope that still holds unsynced work (see PENDING_KEYS) — rechecked ATOMICALLY in
+// the same transaction as the delete, so no pending write committed by another tab can be lost — and a scope used
+// within CACHE_ACTIVE_WINDOW_MS. The cache is a reconstructible mirror of GitHub, so the only hard requirement is
+// never losing unsynced work (the atomic recheck guarantees that). Cross-tab safety is a RECENCY window, not a live
+// lock: a vault open in any tab stamps its scope's lastUsed on a heartbeat (app.js) well inside the window, so a scope
+// open — or recently open — in any tab is never pruned by another tab, with no lock handshake to go wrong.
 
 const DB = 'snowlog-cache';
 const STORE = 'blobs';
 
 // At most this many repository scopes are kept cached: the active one plus the most-recently-used others. Switching
-// between more repositories than this evicts the least-recently-used, so the offline ciphertext mirror can't grow
-// without bound.
+// between more repositories than this evicts the least-recently-used stale ones, so the offline ciphertext mirror
+// can't grow without bound.
 export const MAX_CACHE_SCOPES = 5;
+// A scope used within this window is treated as in use (open or recently open, in this or another tab) and is never
+// pruned. It must be generously larger than app.js's heartbeat interval so a vault open in another tab always stays
+// inside it. Only genuinely stale scopes (not used within the window) are eligible for eviction.
+export const CACHE_ACTIVE_WINDOW_MS = 24 * 60 * 60 * 1000; // 1 day
 // Stamped on each scope's meta record so a future version can tell a scope's format. Scopes from before this existed
 // have no meta and read as oldest (pruned first), which also cleans up accumulated pre-P31 scopes.
 export const CACHE_SCHEMA = 1;
@@ -96,25 +106,20 @@ export function openCache(scope) {
 // --- Bounding the cache across repository scopes (P31) ---
 
 // Pure policy. Given every known scope with its last-used time and whether it still holds pending work, return the
-// list of scopes to evict so that at most `keep` scopes remain cached. The active scope and any scope with pending
-// work are never evicted (so a scope with unsynced work stays regardless of the bound). `maxAgeMs`, when finite,
-// additionally evicts any inactive, non-pending scope older than that.
-export function scopesToEvict(scopes, { activeScope = null, keep = MAX_CACHE_SCOPES, now = Date.now(), maxAgeMs = null } = {}) {
-  const evict = new Set();
-  // Candidates for eviction: everything except the active scope and scopes that still hold unsynced work.
+// list of scopes to evict so that at most `keep` scopes remain cached. Never evicted: the active scope, any scope with
+// pending (unsynced) work, and any scope used within `windowMs` (in use, or recently in use, in this or another tab).
+// Only genuinely stale scopes are candidates, and only the least-recently-used of them, past the bound, are evicted.
+export function scopesToEvict(scopes, { activeScope = null, keep = MAX_CACHE_SCOPES, now = Date.now(), windowMs = CACHE_ACTIVE_WINDOW_MS } = {}) {
+  const recent = (s) => Number.isFinite(windowMs) && now - (s.lastUsed || 0) <= windowMs;
+  // Candidates for eviction: not the active scope, no unsynced work, and not used within the recency window.
   const candidates = scopes
-    .filter((s) => s.scope !== activeScope && !s.hasPending)
+    .filter((s) => s.scope !== activeScope && !s.hasPending && !recent(s))
     .sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0)); // most-recently-used first
-  if (Number.isFinite(maxAgeMs)) {
-    for (const s of candidates) if (now - (s.lastUsed || 0) > maxAgeMs) evict.add(s.scope);
-  }
-  // LRU bound: the active and pending scopes always survive; fill the rest of the budget with the most-recently-used
-  // candidates and evict the remainder (the least-recently-used).
-  const survive = scopes.length - candidates.length; // active + pending scopes, never evicted
+  // The protected scopes (active, pending, recent) always survive; fill the rest of the budget with the most-recently
+  // -used stale scopes and evict the remainder (the least-recently-used stale ones).
+  const survive = scopes.length - candidates.length;
   const room = Math.max(0, keep - survive);
-  const remaining = candidates.filter((s) => !evict.has(s.scope)); // most-recently-used first
-  for (const s of remaining.slice(room)) evict.add(s.scope);
-  return [...evict];
+  return candidates.slice(room).map((s) => s.scope);
 }
 
 function getKey(database, k) {
@@ -168,51 +173,12 @@ function pruneScopeIfIdle(database, scope) {
   });
 }
 
-// Web Locks name space for "this scope is the active vault in some tab".
-const ACTIVE_LOCK = 'snowlog-cache-active';
-
-// Cross-tab gate for pruning a candidate scope. Tries to take it EXCLUSIVELY: an exclusive lock is granted only when
-// no tab holds the scope's SHARED lock (see holdActiveScope), i.e. no tab has it open as its active vault. Resolves to
-// a release function when the scope is free to prune, or null when a tab has it active OR Web Locks are unavailable —
-// in which case that scope is skipped rather than risk deleting an active scope's cache from under another tab.
-function claimScope(scope) {
-  const locks = globalThis.navigator?.locks;
-  if (!locks?.request) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    let granted = false;
-    locks.request(`${ACTIVE_LOCK}:${scope}`, { mode: 'exclusive', ifAvailable: true }, (lock) => {
-      if (!lock) { resolve(null); return undefined; }
-      return new Promise((release) => { granted = true; resolve(() => release()); });
-    }).catch(() => { if (!granted) resolve(null); });
-  });
-}
-
-// Holds a SHARED lock on the active scope for as long as the vault is open here, so a prune in another tab can't claim
-// it exclusively and delete its cache. Several tabs on the same vault share the lock. Resolves to a release function
-// once the lock is held (call it on lock/logout). If an exclusive prune claim is held elsewhere, the request queues
-// until that claim releases, then the lock is granted — the caller must take it BEFORE reading the scope's cache, so
-// a prune can't delete the scope out from under an activating vault. An optional AbortSignal removes a still-queued
-// request from the Web Lock queue (no leak) and resolves to a no-op. Falls back to a no-op where Web Locks are
-// unavailable.
-export function holdActiveScope(scope, { signal } = {}) {
-  const locks = globalThis.navigator?.locks;
-  if (!locks?.request) return Promise.resolve(() => {});
-  return new Promise((resolve) => {
-    let held = false;
-    const opts = { mode: 'shared' };
-    if (signal) opts.signal = signal;
-    locks.request(`${ACTIVE_LOCK}:${scope}`, opts, () => new Promise((release) => {
-      held = true;
-      resolve(() => release());
-    })).catch(() => { if (!held) resolve(() => {}); }); // aborted or failed before the grant: nothing is held
-  });
-}
-
-// Reads the cached scopes and evicts the old, inactive ones past the bound. Best-effort and fail-safe: any error (no
+// Reads the cached scopes and evicts the stale, inactive ones past the bound. Best-effort and fail-safe: any error (no
 // IndexedDB, a failed read or delete) is swallowed and returns [], so pruning never blocks unlock or loses the active
-// vault. `activeScope` is never evicted; a scope with pending work is never evicted (rechecked atomically at delete
-// time); a scope active in another tab is skipped (the cross-tab `claim` gate). Returns the scopes actually deleted.
-export async function pruneCache(activeScope, { keep = MAX_CACHE_SCOPES, now = Date.now(), maxAgeMs = null, claim = claimScope } = {}) {
+// vault. Never evicted: `activeScope`, a scope with pending work (rechecked ATOMICALLY in pruneScopeIfIdle's delete
+// transaction, so no unsynced write is lost), and a scope used within `windowMs` (in use or recently in use in any
+// tab). Returns the scopes actually deleted.
+export async function pruneCache(activeScope, { keep = MAX_CACHE_SCOPES, now = Date.now(), windowMs = CACHE_ACTIVE_WINDOW_MS } = {}) {
   try {
     const database = await openDb();
     const keys = await new Promise((resolve, reject) => {
@@ -235,16 +201,12 @@ export async function pruneCache(activeScope, { keep = MAX_CACHE_SCOPES, now = D
       const meta = await getKey(database, `${s.scope}|${META_KEY}`);
       if (meta && Number.isFinite(meta.lastUsed)) s.lastUsed = meta.lastUsed;
     }));
-    const candidates = scopesToEvict([...byScope.values()], { activeScope, keep, now, maxAgeMs });
+    const stale = scopesToEvict([...byScope.values()], { activeScope, keep, now, windowMs });
     const evicted = [];
-    for (const scope of candidates) {
-      const release = await claim(scope); // null => active in another tab, or no Web Locks: skip this scope
-      if (!release) continue;
-      try {
-        if (await pruneScopeIfIdle(database, scope)) evicted.push(scope);
-      } finally {
-        release();
-      }
+    for (const scope of stale) {
+      // The pending recheck happens in the same transaction as the delete, so a scope that gained unsynced work since
+      // enumeration is not deleted. Recency already kept in-use scopes out of `stale`.
+      if (await pruneScopeIfIdle(database, scope)) evicted.push(scope);
     }
     return evicted;
   } catch {

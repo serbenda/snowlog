@@ -16,6 +16,26 @@
 - **Pending:**
 -->
 
+## 2026-12-21 — P31: replace cross-tab cache locking with a recency window + heartbeat
+- **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
+- **What:** Removed the cross-tab Web Lock machinery (holdActiveScope/holdCacheScope/claimScope/cacheLock and the
+  acquire-before-loadIndex awaits). The prune now never evicts a scope used within `CACHE_ACTIVE_WINDOW_MS` (1 day);
+  while a vault is open its scope's `lastUsed` is stamped on a 5-minute heartbeat (started in `maintainCache`, stopped
+  in `wipe`). The atomic pending recheck+delete (`pruneScopeIfIdle`) is kept unchanged as the durability backstop.
+- **Why:** The live cross-tab lock kept producing subtle lifecycle bugs (queued-lock-as-held re-entrancy, release not
+  tied to the owning activation) across three adversarial passes, for a low-value storage-bounding feature. The cache
+  is a reconstructible mirror of GitHub; the only hard requirement is never losing UNSYNCED work, which the atomic
+  recheck already guarantees without any lock. A recency window + heartbeat gives the same "a scope open (or recently
+  open) in any tab is never pruned by another tab" with no lock handshake to go wrong.
+- **Rejected:** Continuing to patch the Web Lock lifecycle (fragile, kept regressing); a per-save remote check
+  (too costly). A scope kept at most ~1 day longer than strictly needed is irrelevant for bounding storage.
+- **Files:** public/js/cache.js, public/js/app.js, tests/cache.test.mjs, tests/e2e/flows.e2e.mjs, docs/WORKLOG.md,
+  docs/phases/P31-bounded-offline-cache.md
+- **Commits:** this one.
+- **Tested:** `npm test` 362/362; Semgrep `p/default` 0; `check-records.sh`, `test-check-records.sh`,
+  `test-githooks.sh` pass. Full Chrome e2e confirmed by CI on the PR (no Chrome locally).
+- **Pending:** —
+
 ## 2026-12-19 — P31: hold the active-scope lock before reading its cache (cross-review MED)
 - **Phase / issue:** [P31](phases/P31-bounded-offline-cache.md)
 - **What:** The active-scope shared Web Lock was acquired too late. `enterApp` exposed the vault and fired

@@ -2,18 +2,16 @@
 // and no use by AI or automated tools (training, datasets, retrieval, code generation, scraping). See LICENSE. snowlog-b50d2624
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryCache, openCache, pruneCache, scopesToEvict, holdActiveScope, PENDING_KEYS, CACHE_SCHEMA } from '../public/js/cache.js';
+import { memoryCache, openCache, pruneCache, scopesToEvict, PENDING_KEYS, CACHE_SCHEMA } from '../public/js/cache.js';
 import { PENDING_CACHE_KEYS } from '../public/js/vault.js';
 
 // A tiny in-memory IndexedDB backing a Map of full keys, enough for openCache writes and pruneCache (getAllKeys / get
 // / delete over a key range). It emulates the transaction lifecycle that pruneScopeIfIdle relies on: each request
 // settles on a microtask and the transaction's `oncomplete` fires only once no request is outstanding — including a
 // request (the range delete) issued synchronously inside an earlier request's onsuccess. Installs itself on
-// globalThis and returns a restore function. `grantAll` is the claim gate the app uses in a browser; node has no Web
-// Locks, so tests pass their own claim to pruneCache.
-const grantAll = async () => () => {};
-
-function fakeIdb(store, { failKeys = false } = {}) {
+// globalThis and returns a restore function. `injectBeforeGet(key)` runs synchronously just before a get reads the
+// store, so a test can model a write landing concurrently between enumeration and the atomic recheck.
+function fakeIdb(store, { failKeys = false, injectBeforeGet = null } = {}) {
   const realIdb = globalThis.indexedDB;
   const realRange = globalThis.IDBKeyRange;
   globalThis.IDBKeyRange = { bound: (lower, upper) => ({ lower, upper }) };
@@ -44,6 +42,7 @@ function fakeIdb(store, { failKeys = false } = {}) {
               });
             },
             get(k) {
+              if (injectBeforeGet) injectBeforeGet(k);
               const r = {};
               return run(r, () => { r.result = store.get(k); r.onsuccess && r.onsuccess(); });
             },
@@ -164,24 +163,30 @@ test('scopesToEvict never evicts a scope with pending work, however old, and eve
   assert.deepEqual(evicted.sort(), ['me/old1', 'me/old2']);
 });
 
-test('scopesToEvict keeps the active scope plus the most-recently-used others up to the bound', () => {
-  const scopes = [{ scope: 'me/active', lastUsed: 1000, hasPending: false }];
-  for (let i = 1; i <= 6; i += 1) scopes.push({ scope: `me/s${i}`, lastUsed: i * 10, hasPending: false });
-  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 5 });
-  // keep=5 → active + the 4 most-recently-used (s6,s5,s4,s3) survive; the 2 oldest (s1,s2) are evicted.
-  assert.deepEqual(evicted.sort(), ['me/s1', 'me/s2']);
+test('scopesToEvict evicts the least-recently-used stale scopes past the bound', () => {
+  const now = 1_000_000_000;
+  const windowMs = 1000;
+  const scopes = [{ scope: 'me/active', lastUsed: now, hasPending: false }];
+  // Four stale scopes (well past the recency window), increasing age.
+  for (let i = 1; i <= 4; i += 1) scopes.push({ scope: `me/s${i}`, lastUsed: now - i * 1_000_000, hasPending: false });
+  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 3, now, windowMs });
+  // keep=3 → active + the 2 most-recently-used stale (s1,s2) survive; s3,s4 (the oldest) are evicted.
+  assert.deepEqual(evicted.sort(), ['me/s3', 'me/s4']);
 });
 
-test('scopesToEvict can also drop inactive, non-pending scopes older than a max age', () => {
-  const now = 1_000_000;
+test('scopesToEvict never evicts a scope used within the recency window, even past the bound', () => {
+  const now = 1_000_000_000;
+  const windowMs = 100_000;
   const scopes = [
     { scope: 'me/active', lastUsed: now, hasPending: false },
-    { scope: 'me/recent', lastUsed: now - 1000, hasPending: false },
-    { scope: 'me/stale', lastUsed: now - 999_999, hasPending: false },
-    { scope: 'me/pending-stale', lastUsed: 0, hasPending: true },
+    { scope: 'me/r1', lastUsed: now - 10_000, hasPending: false },
+    { scope: 'me/r2', lastUsed: now - 20_000, hasPending: false },
+    { scope: 'me/r3', lastUsed: now - 30_000, hasPending: false },
+    { scope: 'me/stale', lastUsed: now - 10_000_000, hasPending: false },
   ];
-  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 99, now, maxAgeMs: 100_000 });
-  assert.deepEqual(evicted, ['me/stale']); // active, the recent one and the pending one all stay
+  const evicted = scopesToEvict(scopes, { activeScope: 'me/active', keep: 1, now, windowMs });
+  // Only the stale scope is eligible; the three recent scopes (within windowMs) are protected regardless of keep=1.
+  assert.deepEqual(evicted, ['me/stale']);
 });
 
 test('touch() stamps the active scope with the schema version and a timestamp', async () => {
@@ -198,51 +203,53 @@ test('touch() stamps the active scope with the schema version and a timestamp', 
   }
 });
 
-test('pruneCache evicts old, inactive scopes but never the active one or a scope with unsynced work', async () => {
+test('pruneCache evicts stale, inactive scopes but never the active one or a scope with unsynced work', async () => {
+  const now = 1_000_000_000;
   const store = new Map([
     ['me/a|index', { content: 'x' }],
-    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
+    ['me/a|__scope__', { v: 1, lastUsed: now - 5_000_000 }],
     ['me/p|outbox', { content: 'queued' }],
-    ['me/p|__scope__', { v: 1, lastUsed: 1 }],
+    ['me/p|__scope__', { v: 1, lastUsed: now - 9_000_000 }],
     ['me/o1|index', { content: 1 }],
-    ['me/o1|__scope__', { v: 1, lastUsed: 400 }],
+    ['me/o1|__scope__', { v: 1, lastUsed: now - 6_000_000 }],
     ['me/o2|index', { content: 2 }],
-    ['me/o2|__scope__', { v: 1, lastUsed: 300 }],
+    ['me/o2|__scope__', { v: 1, lastUsed: now - 7_000_000 }],
     ['me/o3|index', { content: 3 }],
-    ['me/o3|__scope__', { v: 1, lastUsed: 200 }],
+    ['me/o3|__scope__', { v: 1, lastUsed: now - 8_000_000 }],
   ]);
   const restore = fakeIdb(store);
   try {
-    const evicted = await pruneCache('me/a', { keep: 2, claim: grantAll });
+    const evicted = await pruneCache('me/a', { keep: 2, now, windowMs: 1000 });
     assert.deepEqual(evicted, ['me/o1', 'me/o2', 'me/o3']);
     // The active scope and the scope with an outbox keep every record.
     assert.ok(store.has('me/a|index') && store.has('me/a|__scope__'));
     assert.ok(store.has('me/p|outbox') && store.has('me/p|__scope__'));
-    // The old inactive scopes are gone entirely.
+    // The stale inactive scopes are gone entirely.
     for (const k of [...store.keys()]) assert.ok(!k.startsWith('me/o1|') && !k.startsWith('me/o2|') && !k.startsWith('me/o3|'), k);
   } finally {
     restore();
   }
 });
 
-test('pruneCache will not delete a scope if a pending write lands between enumeration and the delete (TOCTOU)', async () => {
-  // o1 looks evictable at enumeration (no outbox). The claim gate fires just before the atomic recheck+delete; here a
-  // concurrent tab commits an outbox to o1 inside it. Because the recheck and the delete are one transaction, the
-  // scope is seen pending and is NOT deleted — the just-committed work is not lost.
+test('pruneCache will not delete a scope if a pending write lands between enumeration and the delete (atomic recheck)', async () => {
+  // o1 is stale and looks evictable at enumeration (no outbox). A concurrent tab commits an outbox to o1 AFTER
+  // enumeration, just before the recheck reads it (modelled by injectBeforeGet). Because the recheck and the delete
+  // are one transaction, o1 is seen pending and is NOT deleted — the just-committed work is not lost.
+  const now = 1_000_000_000;
   const store = new Map([
-    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
+    ['me/a|__scope__', { v: 1, lastUsed: now - 5_000_000 }],
     ['me/o1|index', { content: 1 }],
-    ['me/o1|__scope__', { v: 1, lastUsed: 400 }],
+    ['me/o1|__scope__', { v: 1, lastUsed: now - 6_000_000 }],
     ['me/o2|index', { content: 2 }],
-    ['me/o2|__scope__', { v: 1, lastUsed: 300 }],
+    ['me/o2|__scope__', { v: 1, lastUsed: now - 7_000_000 }],
   ]);
-  const restore = fakeIdb(store);
+  let injected = false;
+  const injectBeforeGet = (k) => {
+    if (!injected && k === 'me/o1|outbox') { injected = true; store.set('me/o1|outbox', { content: 'queued concurrently' }); }
+  };
+  const restore = fakeIdb(store, { injectBeforeGet });
   try {
-    const claim = async (scope) => {
-      if (scope === 'me/o1') store.set('me/o1|outbox', { content: 'queued concurrently' }); // the racing write lands
-      return () => {};
-    };
-    const evicted = await pruneCache('me/a', { keep: 1, claim });
+    const evicted = await pruneCache('me/a', { keep: 1, now, windowMs: 1000 });
     assert.ok(!evicted.includes('me/o1'), 'o1 must not be evicted: its pending write raced in before the delete');
     assert.ok(store.has('me/o1|index') && store.has('me/o1|outbox'), 'o1 and its queued work survive');
     assert.deepEqual(evicted, ['me/o2'], 'o2, which stayed idle, is still evicted');
@@ -251,127 +258,43 @@ test('pruneCache will not delete a scope if a pending write lands between enumer
   }
 });
 
-test('pruneCache skips a scope that another tab holds active (the cross-tab claim gate returns null)', async () => {
+test('a scope touched now is kept by a later prune (recency guard via the heartbeat stamp)', async () => {
+  // Models another tab that has me/open open: its heartbeat stamps lastUsed now, so a prune from this tab (active on a
+  // different scope) treats me/open as in use and never prunes it, while a genuinely stale scope is pruned.
   const store = new Map([
-    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
-    ['me/busy|index', { content: 'open in another tab' }],
-    ['me/busy|__scope__', { v: 1, lastUsed: 100 }],
-    ['me/idle|index', { content: 'nobody has this open' }],
-    ['me/idle|__scope__', { v: 1, lastUsed: 50 }],
+    ['other/active|__scope__', { v: 1, lastUsed: Date.now() }],
+    ['me/stale|index', { content: 'old' }],
+    ['me/stale|__scope__', { v: 1, lastUsed: 0 }],
+    ['me/open|index', { content: 'open elsewhere' }],
   ]);
   const restore = fakeIdb(store);
   try {
-    const claim = async (scope) => (scope === 'me/busy' ? null : () => {}); // busy is active elsewhere
-    const evicted = await pruneCache('me/a', { keep: 1, claim });
-    assert.deepEqual(evicted, ['me/idle']);
-    assert.ok(store.has('me/busy|index'), 'a scope active in another tab is never pruned');
+    await openCache('me/open').touch(); // the heartbeat stamp from the tab that has it open
+    const meta = store.get('me/open|__scope__');
+    assert.equal(meta.v, CACHE_SCHEMA);
+    assert.ok(meta.lastUsed > 0, 'the heartbeat updated lastUsed');
+    const evicted = await pruneCache('other/active', { keep: 1 }); // default recency window (1 day) and now
+    assert.ok(!evicted.includes('me/open'), 'a scope stamped just now is within the window and never pruned');
+    assert.ok(store.has('me/open|index'));
+    assert.deepEqual(evicted, ['me/stale'], 'the genuinely stale scope is pruned');
   } finally {
     restore();
   }
-});
-
-test('pruneCache without Web Locks skips pruning rather than risk deleting an active scope (best effort)', async () => {
-  const store = new Map([
-    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
-    ['me/o1|index', { content: 1 }],
-    ['me/o1|__scope__', { v: 1, lastUsed: 1 }],
-  ]);
-  // With Web Locks unavailable the default claim gate returns null for every candidate (skip, don't delete).
-  Object.defineProperty(globalThis.navigator, 'locks', { value: undefined, configurable: true });
-  const restore = fakeIdb(store);
-  try {
-    const evicted = await pruneCache('me/a', { keep: 1 }); // default claim (no override)
-    assert.deepEqual(evicted, []);
-    assert.ok(store.has('me/o1|index'), 'nothing is pruned when cross-tab safety cannot be established');
-  } finally {
-    restore();
-    delete globalThis.navigator.locks; // drop the shadow, restoring the prototype's LockManager
-  }
-});
-
-test('a scope another tab holds active (a real shared Web Lock) is skipped by the default claim gate', async () => {
-  const store = new Map([
-    ['me/a|__scope__', { v: 1, lastUsed: 5000 }],
-    ['me/busy|index', { content: 'open in another tab' }],
-    ['me/busy|__scope__', { v: 1, lastUsed: 100 }],
-    ['me/idle|index', { content: 'nobody has this open' }],
-    ['me/idle|__scope__', { v: 1, lastUsed: 50 }],
-  ]);
-  const restore = fakeIdb(store);
-  const release = await holdActiveScope('me/busy'); // another "tab" holds the shared active lock on me/busy
-  try {
-    const evicted = await pruneCache('me/a', { keep: 1 }); // default gate uses the process-wide LockManager
-    assert.deepEqual(evicted, ['me/idle']);
-    assert.ok(store.has('me/busy|index'), 'the actively-held scope is not pruned');
-  } finally {
-    release();
-    restore();
-  }
-});
-
-test('holdActiveScope waits for an exclusive prune claim to release, then holds the scope (exclusive-first)', async () => {
-  const locks = globalThis.navigator?.locks;
-  assert.ok(locks?.request, 'this runtime has Web Locks');
-  const name = 'snowlog-cache-active:me/activating';
-  // A prune in another tab holds the EXCLUSIVE claim first.
-  let releaseExclusive;
-  const exclusiveHeld = new Promise((grant) => {
-    locks.request(name, { mode: 'exclusive' }, () => new Promise((rel) => { releaseExclusive = rel; grant(); }));
-  });
-  await exclusiveHeld;
-  // The activating tab asks for the shared active lock: it must NOT be granted while the exclusive claim is held.
-  let held = false;
-  const holding = holdActiveScope('me/activating').then((release) => { held = true; return release; });
-  await new Promise((r) => setTimeout(r, 30));
-  assert.equal(held, false, 'the shared lock is not granted while an exclusive claim is held');
-  // The prune releases WITHOUT having deleted (e.g. it skipped). Activation now proceeds and ends up holding shared.
-  releaseExclusive();
-  const release = await holding;
-  assert.equal(held, true);
-  // Holding the shared lock, a prune in another tab can no longer claim it exclusively.
-  const claimed = await new Promise((resolve) => {
-    locks.request(name, { mode: 'exclusive', ifAvailable: true }, (lock) => { resolve(lock !== null); });
-  });
-  assert.equal(claimed, false, 'while the scope is active, an exclusive prune claim is refused');
-  release();
-});
-
-test('an aborted holdActiveScope acquisition leaves the Web Lock queue (no leak)', async () => {
-  const locks = globalThis.navigator?.locks;
-  assert.ok(locks?.request, 'this runtime has Web Locks');
-  const name = 'snowlog-cache-active:me/aborted';
-  let releaseExclusive;
-  const exclusiveHeld = new Promise((grant) => {
-    locks.request(name, { mode: 'exclusive' }, () => new Promise((rel) => { releaseExclusive = rel; grant(); }));
-  });
-  await exclusiveHeld;
-  // A queued shared acquisition that is aborted (as wipe does) before it is granted.
-  const controller = new AbortController();
-  const aborted = holdActiveScope('me/aborted', { signal: controller.signal });
-  controller.abort();
-  const release = await aborted; // resolves to a no-op; nothing is held
-  release?.();
-  // Release the exclusive claim; the aborted request must NOT then grab a shared lock, so an exclusive claim is free.
-  releaseExclusive();
-  await new Promise((r) => setTimeout(r, 30));
-  const free = await new Promise((resolve) => {
-    locks.request(name, { mode: 'exclusive', ifAvailable: true }, (lock) => { resolve(lock !== null); });
-  });
-  assert.equal(free, true, 'the aborted acquisition left no lingering shared holder');
 });
 
 test('pruneCache keeps a scope whose last-used stamp is missing from being treated as newer than stamped ones', async () => {
-  // A scope written before P31 (no __scope__ meta) reads as oldest and is pruned first.
+  // A scope written before P31 (no __scope__ meta) reads as oldest (lastUsed 0 → stale) and is pruned first.
+  const now = 1_000_000_000;
   const store = new Map([
-    ['me/active|__scope__', { v: 1, lastUsed: 100 }],
+    ['me/active|__scope__', { v: 1, lastUsed: now }],
     ['me/legacy|index', { content: 'old version, no meta' }],
     ['me/kept|index', { content: 'y' }],
-    ['me/kept|__scope__', { v: 1, lastUsed: 50 }],
+    ['me/kept|__scope__', { v: 1, lastUsed: now - 5_000_000 }],
   ]);
   const restore = fakeIdb(store);
   try {
-    const evicted = await pruneCache('me/active', { keep: 2, claim: grantAll });
-    assert.deepEqual(evicted, ['me/legacy']); // legacy (lastUsed 0) dropped; kept (50) kept within the bound
+    const evicted = await pruneCache('me/active', { keep: 2, now, windowMs: 1000 });
+    assert.deepEqual(evicted, ['me/legacy']); // legacy (lastUsed 0) dropped; kept (stale but within the bound) stays
     assert.ok(store.has('me/kept|index'));
   } finally {
     restore();
