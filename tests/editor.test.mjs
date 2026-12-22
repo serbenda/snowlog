@@ -108,6 +108,49 @@ test('highlighting escapes HTML and keeps the exact text', () => {
   assert.ok(!html.includes('hl-strong">no'), 'there is no formatting inside a code block');
 });
 
+test('highlightLines joins back to highlight(), one entry per line', () => {
+  const md = [
+    '---', 'status: draft', '---',
+    '# Heading', '- [ ] a task #tag', '> [!note] callout',
+    '```', 'code **not bold**', '```', 'plain `code` and ==mark==',
+  ].join('\n');
+  const lines = Ed.highlightLines(md);
+  assert.equal(lines.length, md.split('\n').length);
+  assert.equal(lines.join('\n'), Ed.highlight(md));
+  // Each line's markup only covers that line (no stray newlines leaked between lines).
+  for (const l of lines) assert.ok(!l.includes('\n'), l);
+});
+
+test('a very large note degrades to plain escaped text (no per-line tokenizing)', () => {
+  const big = `# Heading **bold** #tag\n`.repeat(Math.ceil(Ed.HL_PLAIN_CHARS / 24) + 10);
+  assert.ok(big.length >= Ed.HL_PLAIN_CHARS);
+  const html = Ed.highlight(big);
+  assert.ok(!html.includes('class="hl-'), 'no highlight spans past the threshold');
+  // The text is kept exactly (only HTML-escaped), so the editor still shows all of it.
+  const plain = html.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  assert.equal(plain, big);
+  // Just below the threshold, normal highlighting still applies.
+  const small = '# Heading **bold** #tag';
+  assert.ok(Ed.highlight(small).includes('class="hl-heading"'));
+});
+
+test('diffLines finds the changed run as a common prefix and suffix', () => {
+  assert.deepEqual(Ed.diffLines(null, ['a', 'b']), { from: 0, to: 2, prevTo: 0 });
+  assert.deepEqual(Ed.diffLines(['a', 'b', 'c'], ['a', 'b', 'c']), { from: 3, to: 3, prevTo: 3 });
+  // One line edited in place.
+  assert.deepEqual(Ed.diffLines(['a', 'b', 'c'], ['a', 'B', 'c']), { from: 1, to: 2, prevTo: 2 });
+  // A line inserted.
+  assert.deepEqual(Ed.diffLines(['a', 'b'], ['a', 'x', 'b']), { from: 1, to: 2, prevTo: 1 });
+  // A line removed.
+  assert.deepEqual(Ed.diffLines(['a', 'x', 'b'], ['a', 'b']), { from: 1, to: 1, prevTo: 2 });
+  // Rebuilding only [from, to) of the new lines over [from, prevTo) of the old reconstructs the whole.
+  const prev = ['a', 'b', 'c', 'd'];
+  const next = ['a', 'B', 'C', 'd'];
+  const { from, to, prevTo } = Ed.diffLines(prev, next);
+  const rebuilt = [...prev.slice(0, from), ...next.slice(from, to), ...prev.slice(prevTo)];
+  assert.deepEqual(rebuilt, next);
+});
+
 test('the phone toolbar: headings cycle, bullets toggle, links and tags wrap the selection', () => {
   const apply = (text, e) => text.slice(0, e.start) + e.insert + text.slice(e.end);
   let t = 'Title\nnext';

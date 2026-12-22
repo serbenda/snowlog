@@ -16,6 +16,33 @@
 - **Pending:**
 -->
 
+## 2026-12-22 — P33: responsive editing in large notes (incremental highlight)
+- **Phase / issue:** [P33](phases/P33-responsive-large-note-editing.md)
+- **What:** Made per-keystroke editor work bounded by the edit, not the note size. `editor.js`: split the per-line
+  highlight body into `hlOther`/`hlLine` with an explicit `{ front, fence }` cross-line state, added
+  `highlightLines(text)` (one markup string per line) and kept `highlight(text)` as `highlightLines(text).join('\n')`
+  so its output is byte-identical; added the `HL_PLAIN_CHARS = 100000` degradation (plain escaped text at/above it)
+  and `diffLines(prev, next)` (changed run as common prefix/suffix). `app.js`: the highlight `<pre>` is now one
+  `<span class="hl-line">` per line (each ending in its newline), `paintHighlight` diffs the new per-line markup
+  against a cache and rebuilds only the changed line nodes (with a full-rebuild fallback if the cache ever drifts
+  from the live DOM), `resetHighlight` clears the cache on lock, and `autosize(grewOnly)` skips the `height:auto`
+  reflow when the text only grew (the input handler passes `value.length > hlLastLen`).
+- **Why:** The 2026-12-07 audit flagged that large notes do full-document work per keystroke (full re-highlight +
+  height measure), so typing in a long note janks. Incremental repaint keeps normal notes identical while making
+  large-note typing cheap.
+- **Rejected:** Debouncing the highlight (the textarea text is transparent — the colours ARE the visible text, so a
+  debounce would make typed characters lag); viewport virtualization / a CodeMirror rewrite / a highlight Web Worker
+  (out of scope; the incremental diff suffices); wrapping lines without the per-line node (needed a node handle to
+  patch one line).
+- **Files:** public/js/editor.js, public/js/app.js, tests/editor.test.mjs, tests/e2e/flows.e2e.mjs, docs/phases/P33-responsive-large-note-editing.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** this one.
+- **Tested:** `npm test` (367, new `highlightLines`/`diffLines`/threshold unit cases); `npm run test:e2e` (46, new
+  "typing in a large note repaints only the edited lines" flow — MutationObserver on `#editor-hl` + caret/scroll +
+  plain-text threshold — plus the existing node-based highlight flow for normal notes); Semgrep `p/default` (no new
+  finding in the changed code); `check-records.sh`, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`;
+  both portable builds.
+- **Pending:** —
+
 ## 2026-12-21 — P32: name the final engine commit (f99a8e7) in the summary lines
 - **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
 - **What:** The ROADMAP P32 row and the phase Goal named only the first-copy commit 9c7adaf; updated them to the

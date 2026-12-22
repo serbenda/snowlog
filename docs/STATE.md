@@ -3,12 +3,16 @@
 > **Single source of truth for status.** Claude reads it at the start of every session (`/status`) and updates it when closing a phase (`/close-phase`).
 > At most **150 lines**: replace what is outdated instead of piling up, and **link** documents instead of copying them.
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ## Where we are
 - **Mode:** full
 - **Current stage:** S3 done (**v1.0.0**, **v1.1.0** and **v1.2.0** released, 2026-12-02); next S4–S6 (see [ROADMAP](ROADMAP.md))
-- **Phase in progress:** none. Last closed: [P32](phases/P32-sketch-accessible-model-and-lock.md) — re-copied the
+- **Phase in progress:** none. Last closed: [P33](phases/P33-responsive-large-note-editing.md) — typing in a large
+  note is bounded by the edit, not the note size: line-based incremental highlight (only changed lines repaint),
+  plain-text degradation past `HL_PLAIN_CHARS` (100k), and a cheaper height measure on insertions; Snowlog-only
+  (`editor.js`, `app.js`, tests), no engine/`markdown.js`/format/network change.
+  Before it [P32](phases/P32-sketch-accessible-model-and-lock.md) — re-copied the
   drawing engine from bsketch main 9c7adaf for its accessible scene model (an off-screen listbox of the drawing's
   elements, `role="application"` moved to the `.sk-stage` surface) and editor-wide lock invariant (P33's central
   `enforceLock` guard); the new accessible-list seam strings translated into the session language, and (after
@@ -30,6 +34,13 @@ Last updated: 2026-12-21
 - **Working branch:** `development`
 
 ## Current work
+- **P33 done** (2026-12-22), on `development` for the next PR: responsive editing in large notes. Highlighting is
+  now line-based and incremental — `editor.js` computes it one line at a time (`hlLine`/`highlightLines`, with
+  `highlight()` unchanged as the join) and `diffLines` finds the changed run; `app.js` renders the highlight `<pre>`
+  as one `hl-line` node per line and `paintHighlight` patches only the lines that changed. Past `HL_PLAIN_CHARS`
+  (100 000 chars) a note shows plain escaped text while editing (reading mode still renders fully). `autosize` gained
+  an insertion fast path that skips the `height:auto` reflow. Editor UX/perf only: no engine, `markdown.js`, crypto,
+  format, stored-bytes, network or CSP change; P26 secret-hiding untouched.
 - **P32 done** (2026-12-21), on `development` for the next PR: re-copied the drawing engine from bsketch main
   9c7adaf, bringing bsketch's P32 (accessible off-screen scene listbox; `role="application"` moved from the editor
   root to the `.sk-stage` surface, the root now a labelled `group`, the `<canvas>` `aria-hidden`) and P33 (central

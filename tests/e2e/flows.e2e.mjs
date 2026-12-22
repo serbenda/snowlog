@@ -743,6 +743,56 @@ test('the editor highlights Markdown from nodes: HTML typed in a note stays text
   await page.close();
 });
 
+test('typing in a large note repaints only the edited lines, not the whole document', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.press('N', { ctrl: true });
+  await page.waitFor('document.activeElement?.id === "title"');
+  await page.eval('document.getElementById("title").value = ""');
+  await page.type('Big note\n');
+  await page.waitFor('document.activeElement?.id === "editor"');
+  // A note of 1,000 lines (well under the plain-text threshold, so it is still fully highlighted).
+  const LINES = 1000;
+  await page.eval(`(() => { const ed = document.getElementById('editor'); ed.focus(); ed.value = Array.from({ length: ${LINES} }, (_, i) => '# Heading ' + i + ' with **bold** [[Link]] #tag').join('\\n'); ed.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await page.waitFor(`document.querySelectorAll('#editor-hl .hl-line').length === ${LINES}`);
+  // The highlight really is applied (not the plain-text fallback): headings and links are coloured.
+  assert.ok(await page.eval('!!document.querySelector("#editor-hl .hl-line .hl-heading .hl-mark")'), 'headings highlighted');
+  assert.ok(await page.eval('!!document.querySelector("#editor-hl .hl-line .hl-link")'), 'links highlighted');
+  // Put the caret in the middle of a line in the middle of the note and watch the highlight layer.
+  const caret = await page.eval(`(() => {
+    const ed = document.getElementById('editor');
+    ed.focus();
+    const pos = ed.value.indexOf('Heading 500') + 8;
+    ed.setSelectionRange(pos, pos);
+    window.__view = document.getElementById('view');
+    window.__view.scrollTop = window.__view.scrollHeight / 2;
+    window.__scroll = window.__view.scrollTop;
+    window.__added = 0;
+    window.__obs = new MutationObserver((muts) => { for (const m of muts) window.__added += m.addedNodes.length; });
+    window.__obs.observe(document.getElementById('editor-hl'), { childList: true, subtree: true });
+    return pos;
+  })()`);
+  await page.type('X');
+  // Let the repaint's requestAnimationFrame run.
+  await page.waitFor('window.__added > 0');
+  const added = await page.eval('(() => { window.__obs.disconnect(); return window.__added; })()');
+  assert.ok(added <= 10, `only a few line nodes are rebuilt, not all ${LINES} (added ${added})`);
+  // The caret advanced by the one character typed, and the scroll did not jump.
+  assert.equal(await page.eval('document.getElementById("editor").selectionStart'), caret + 1, 'caret preserved');
+  assert.ok(await page.eval('document.getElementById("editor").value.includes("Heading X500")'), 'the character landed at the caret');
+  // The repaint runs on a layer behind the text and must not move the view (a one-character edit
+  // may nudge the scroll a little to keep the caret in sight, but it must not jump).
+  assert.ok(Math.abs(await page.eval('window.__view.scrollTop') - await page.eval('window.__scroll')) < 40, 'scroll preserved');
+  // Past the threshold the note degrades to plain text: still shown, no colouring, and typing works.
+  await page.eval(`(() => { const ed = document.getElementById('editor'); ed.focus(); ed.value = 'x'.repeat(120000); ed.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await page.waitFor('document.querySelectorAll("#editor-hl .hl-line").length === 1');
+  assert.equal(await page.eval('document.querySelectorAll("#editor-hl .hl-heading, #editor-hl .hl-link, #editor-hl .hl-tag").length'), 0, 'no colouring for a very large note');
+  assert.ok(await page.eval('document.getElementById("editor-hl").textContent.length >= 120000'), 'the text is still shown in full');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('another notes repository, typed at sign-in, is used and remembered', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'acme', repo: 'alice-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });
