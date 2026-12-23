@@ -2551,13 +2551,12 @@ function finishMode(reading) {
   if (!reading) autosize();
 }
 
-// Grows the text box to fit its text. `grewOnly` is the keystroke fast path: when the text only
-// got longer (an insertion), its height can only need to increase, so we skip resetting the
-// height to 'auto' (a full-document reflow) and just grow when the text now overflows. Any other
-// change (a deletion, a paste that shrinks the text, opening a note) resets and re-measures, which
-// is always correct. hlLastLen is the text length as of the last call, so the input handler can
-// tell an insertion from a deletion.
-let hlLastLen = 0;
+// Grows the text box to fit its text. `grewOnly` is the keystroke fast path: when the edit was a
+// pure insertion (a collapsed caret, no text removed — see Ed.growOnly), the height can only need
+// to increase, so we skip resetting it to 'auto' (a full-document reflow) and just grow when the
+// text now overflows. Every other change (a deletion, a replacement, a paste over a selection, an
+// IME commit, undo/redo, opening a note) resets and re-measures, which is always correct — a
+// longer edit can still need less height, so the fast path is driven by the edit, not by length.
 function autosize(grewOnly = false) {
   const ed = $('editor');
   if (grewOnly && ed.style.height) {
@@ -2566,7 +2565,6 @@ function autosize(grewOnly = false) {
     ed.style.height = 'auto';
     ed.style.height = `${Math.max(ed.scrollHeight, 200)}px`;
   }
-  hlLastLen = ed.value.length;
   paintHighlight();
 }
 
@@ -2593,12 +2591,13 @@ function spansToNodes(markup) {
 }
 
 // Highlighting: a <pre> behind the text box with the same text, colored. highlight() escapes all
-// the text before adding its <span>s. Each line is one <span class="hl-line"> that ends in a
-// newline, so repainting only has to rebuild the lines that changed (diffLines): typing in a large
-// note touches one or two line nodes instead of re-tokenizing and re-creating the whole document
-// every keystroke. hlMarkup caches the last per-line markup and hlLineNodes the matching nodes.
+// the text before adding its <span>s. Typing is cheap on both axes: Ed.highlightIncremental
+// re-tokenizes only the lines that changed (the CPU cost), and each line is one
+// <span class="hl-line"> ending in a newline so only those line nodes are rebuilt (the DOM cost).
+// hlCache holds the last incremental result ({ lines, states, markup, plain }); hlLineNodes the
+// matching nodes. So editing a large note no longer re-tokenizes or re-creates the whole document.
 let hlFrame = 0;
-let hlMarkup = null;
+let hlCache = null;
 let hlLineNodes = [];
 
 function hlLineNode(markup) {
@@ -2610,7 +2609,7 @@ function hlLineNode(markup) {
 
 function resetHighlight() {
   cancelAnimationFrame(hlFrame);
-  hlMarkup = null;
+  hlCache = null;
   hlLineNodes = [];
   $('editor-hl').replaceChildren();
 }
@@ -2619,11 +2618,13 @@ function paintHighlight() {
   cancelAnimationFrame(hlFrame);
   hlFrame = requestAnimationFrame(() => {
     const el = $('editor-hl');
-    const next = Ed.highlightLines($('editor').value);
-    // Fall back to a full rebuild if the cache and the live DOM ever drift apart.
-    const inSync = hlMarkup && hlLineNodes.length === hlMarkup.length && el.childElementCount === hlLineNodes.length;
-    if (!inSync) { hlMarkup = null; hlLineNodes = []; el.replaceChildren(); }
-    const { from, to, prevTo } = Ed.diffLines(hlMarkup, next);
+    const res = Ed.highlightIncremental(hlCache, $('editor').value);
+    const next = res.markup;
+    // Diff against the cached markup for the DOM update; fall back to a full rebuild if the cache
+    // and the live DOM ever drift apart.
+    const prevMarkup = hlCache && hlLineNodes.length === hlCache.markup.length && el.childElementCount === hlLineNodes.length ? hlCache.markup : null;
+    if (!prevMarkup) { hlLineNodes = []; el.replaceChildren(); }
+    const { from, to, prevTo } = Ed.diffLines(prevMarkup, next);
     const fresh = [];
     for (let i = from; i < to; i++) fresh.push(hlLineNode(next[i]));
     const before = hlLineNodes[prevTo] || null;
@@ -2634,7 +2635,7 @@ function paintHighlight() {
       el.insertBefore(frag, before);
     }
     hlLineNodes.splice(from, prevTo - from, ...fresh);
-    hlMarkup = next;
+    hlCache = res;
   });
 }
 
@@ -5610,9 +5611,18 @@ function setupUi() {
   });
 
   const editor = $('editor');
+  // beforeinput still sees the pre-edit selection, so we can tell a pure insertion (collapsed
+  // caret, insertText/insertFromPaste) from a replacement/paste-over-selection/IME/undo — only the
+  // former lets autosize skip the full height re-measure. A programmatic edit with no beforeinput
+  // leaves this false, so it is re-measured in full.
+  let growOnly = false;
+  editor.addEventListener('beforeinput', (ev) => {
+    growOnly = Ed.growOnly(ev.inputType, editor.selectionStart === editor.selectionEnd, ev.isComposing);
+  });
   editor.addEventListener('input', () => {
     scheduleSave();
-    autosize(editor.value.length > hlLastLen);
+    autosize(growOnly);
+    growOnly = false;
     clearTimeout(sideTimer);
     sideTimer = setTimeout(refreshSide, 300);
   });

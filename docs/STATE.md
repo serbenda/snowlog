@@ -34,12 +34,15 @@ Last updated: 2026-12-22
 - **Working branch:** `development`
 
 ## Current work
-- **P33 done** (2026-12-22), on `development` for the next PR: responsive editing in large notes. Highlighting is
-  now line-based and incremental — `editor.js` computes it one line at a time (`hlLine`/`highlightLines`, with
-  `highlight()` unchanged as the join) and `diffLines` finds the changed run; `app.js` renders the highlight `<pre>`
-  as one `hl-line` node per line and `paintHighlight` patches only the lines that changed. Past `HL_PLAIN_CHARS`
-  (100 000 chars) a note shows plain escaped text while editing (reading mode still renders fully). `autosize` gained
-  an insertion fast path that skips the `height:auto` reflow. Editor UX/perf only: no engine, `markdown.js`, crypto,
+- **P33 done** (2026-12-22), on `development` for the next PR: responsive editing in large notes, bounded by the edit
+  on both CPU and DOM. `editor.js` tokenizes one line at a time; `highlightIncremental` re-tokenizes only from the
+  first changed line and stops once the `{front,fence}` state reconverges (a mid-line edit re-tokenizes one line),
+  with `highlight()` byte-identical as the full-document entry; `app.js` renders the highlight `<pre>` as one
+  `hl-line` node per line and `paintHighlight` keeps the incremental cache and patches only the changed nodes
+  (`diffLines`). Past `HL_PLAIN_CHARS` (100 000) a note shows plain escaped text while editing (reading mode renders
+  fully). `autosize`'s insertion fast path is gated on the `beforeinput` `inputType` (`growOnly`), so replacements,
+  IME commits and undo/redo re-measure in full. A Codex adversarial review corrected a first cut that was only
+  DOM-incremental and an autosize path keyed on net length. Editor UX/perf only: no engine, `markdown.js`, crypto,
   format, stored-bytes, network or CSP change; P26 secret-hiding untouched.
 - **P32 done** (2026-12-21), on `development` for the next PR: re-copied the drawing engine from bsketch main
   9c7adaf, bringing bsketch's P32 (accessible off-screen scene listbox; `role="application"` moved from the editor

@@ -151,6 +151,90 @@ test('diffLines finds the changed run as a common prefix and suffix', () => {
   assert.deepEqual(rebuilt, next);
 });
 
+test('highlightIncremental re-tokenizes only the changed lines and matches the full result', () => {
+  const lines = Array.from({ length: 1000 }, (_, i) => `# Heading ${i} with **bold** and \`code\` #tag${i}`);
+  const text = lines.join('\n');
+  const first = Ed.highlightIncremental(null, text);
+  assert.equal(first.tokenized, 1000, 'the first pass tokenizes everything');
+  assert.equal(first.markup.join('\n'), Ed.highlight(text), 'incremental from scratch equals highlight()');
+
+  // A mid-line edit: one character into the middle line.
+  const pos = text.indexOf('Heading 500') + 8;
+  const edited = text.slice(0, pos) + 'X' + text.slice(pos);
+  const inc = Ed.highlightIncremental(first, edited);
+  assert.equal(inc.tokenized, 1, 'a mid-line edit re-tokenizes exactly one line');
+  assert.equal(inc.markup.join('\n'), Ed.highlight(edited), 'bounded result still equals the full highlight');
+
+  // Inserting a whole line shifts the rest but re-tokenizes only the new line.
+  const withLine = `${text}\n# Heading new`;
+  const ins = Ed.highlightIncremental(first, withLine);
+  assert.equal(ins.tokenized, 1, 'appending a line tokenizes one line');
+  assert.equal(ins.markup.join('\n'), Ed.highlight(withLine));
+});
+
+test('highlightIncremental: a code fence toggle cascades only until the state reconverges', () => {
+  const lines = ['para', 'alpha', 'beta', '```', 'code', '```', 'gamma', 'delta'];
+  const text = lines.join('\n');
+  const base = Ed.highlightIncremental(null, text);
+  // Open a fence on line 1 ("alpha" -> "```"): lines below become code until the next fence closes it.
+  const toggled = ['para', '```', 'beta', '```', 'code', '```', 'gamma', 'delta'].join('\n');
+  const inc = Ed.highlightIncremental(base, toggled);
+  assert.equal(inc.markup.join('\n'), Ed.highlight(toggled), 'the cascade result equals the full highlight');
+  // It re-tokenizes the changed region but not the whole document (reconverges before the end).
+  assert.ok(inc.tokenized > 1 && inc.tokenized < lines.length, `cascade is bounded: ${inc.tokenized}`);
+});
+
+test('highlightIncremental stays correct when the note crosses the plain-text threshold', () => {
+  const small = '# Heading **bold**';
+  const a = Ed.highlightIncremental(null, small);
+  assert.ok(a.markup.join('\n').includes('class="hl-heading"'));
+  const big = 'x'.repeat(Ed.HL_PLAIN_CHARS + 50);
+  const b = Ed.highlightIncremental(a, big);
+  assert.equal(b.markup.join('\n'), Ed.highlight(big), 'crossing into plain mode re-tokenizes to plain text');
+  assert.ok(!b.markup.join('\n').includes('class="hl-'));
+  const c = Ed.highlightIncremental(b, small);
+  assert.ok(c.markup.join('\n').includes('class="hl-heading"'), 'crossing back restores highlighting');
+});
+
+test('highlightIncremental equals the full highlight across many random edits', () => {
+  // A deterministic PRNG so the test is reproducible.
+  let seed = 123456789;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const alphabet = 'ab #*`~>-|\n'.split('');
+  let text = '---\ntitle: x\n---\n# Note\n```\ncode\n```\n- [ ] a #tag\n> quote\n| a | b |';
+  let cache = Ed.highlightIncremental(null, text);
+  assert.equal(cache.markup.join('\n'), Ed.highlight(text));
+  for (let step = 0; step < 400; step++) {
+    const op = rnd();
+    if (op < 0.5 || !text.length) {
+      const at = Math.floor(rnd() * (text.length + 1));
+      text = text.slice(0, at) + alphabet[Math.floor(rnd() * alphabet.length)] + text.slice(at);
+    } else {
+      const at = Math.floor(rnd() * text.length);
+      const len = 1 + Math.floor(rnd() * 3);
+      text = text.slice(0, at) + text.slice(at + len);
+    }
+    cache = Ed.highlightIncremental(cache, text);
+    assert.equal(cache.markup.join('\n'), Ed.highlight(text), `mismatch at step ${step}`);
+  }
+});
+
+test('growOnly only fast-paths a verified pure insertion', () => {
+  assert.equal(Ed.growOnly('insertText', true, false), true);
+  assert.equal(Ed.growOnly('insertFromPaste', true, false), true);
+  // A replacement / paste over a selection is not collapsed.
+  assert.equal(Ed.growOnly('insertText', false, false), false);
+  assert.equal(Ed.growOnly('insertFromPaste', false, false), false);
+  // IME composition and its commit, undo/redo and line breaks all re-measure in full.
+  assert.equal(Ed.growOnly('insertText', true, true), false);
+  assert.equal(Ed.growOnly('insertCompositionText', true, true), false);
+  assert.equal(Ed.growOnly('insertFromComposition', true, false), false);
+  assert.equal(Ed.growOnly('historyUndo', true, false), false);
+  assert.equal(Ed.growOnly('historyRedo', true, false), false);
+  assert.equal(Ed.growOnly('insertLineBreak', true, false), false);
+  assert.equal(Ed.growOnly('deleteContentBackward', true, false), false);
+});
+
 test('the phone toolbar: headings cycle, bullets toggle, links and tags wrap the selection', () => {
   const apply = (text, e) => text.slice(0, e.start) + e.insert + text.slice(e.end);
   let t = 'Title\nnext';

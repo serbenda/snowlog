@@ -18,21 +18,27 @@ saved for normal-size notes.
 
 ## Scope
 **In (Snowlog's own code only: `public/js/editor.js`, `public/js/app.js`, tests):**
-- **Incremental, line-based highlight.** Highlighting is already line-oriented; the only state carried across lines is
-  "inside the frontmatter" and "inside a code fence". `editor.js` exposes that one line at a time (`hlLine`) and as a
-  per-line array (`highlightLines`); `highlight(text)` is now `highlightLines(text).join('\n')`, so its output is
-  byte-for-byte what it was. The highlight `<pre>` is rendered as one `<span class="hl-line">` per line (each ending in
-  its newline, so the rendered text is identical). On repaint, `diffLines(prev, next)` finds the changed run of lines as
-  a common prefix/suffix, and `paintHighlight` rebuilds only those line nodes. Typing within a line rebuilds one line
-  node instead of all of them.
+- **Incremental, line-based highlight — on CPU and on the DOM.** Highlighting is already line-oriented; the only state
+  carried across lines is "inside the frontmatter" and "inside a code fence". `editor.js` exposes that one line at a
+  time (`hlLine`), as a full-document array (`highlightLines`, with `highlight(text) = highlightLines(text).join('\n')`
+  byte-for-byte unchanged), and incrementally (`highlightIncremental(prev, text)`). The incremental path re-tokenizes
+  only from the first changed line and **stops once the source line and the entering `{ front, fence }` state
+  reconverge** with the previous result — so a typical mid-line edit re-tokenizes exactly one line (not the whole
+  note), and a fence/frontmatter toggle cascades downward only until the state matches again. Its output equals
+  `highlightLines` exactly. On the DOM side the highlight `<pre>` is one `<span class="hl-line">` per line (each ending
+  in its newline, so the rendered text is identical); `diffLines(prev, next)` finds the changed run as a common
+  prefix/suffix and `paintHighlight` rebuilds only those line nodes. So both the tokenizing (CPU) and the node
+  rebuild (DOM) are bounded by the size of the edit, not the size of the note.
 - **Graceful degradation past a size threshold.** `HL_PLAIN_CHARS` (100 000 characters) is a named constant: at or above
   it a note is shown as plain escaped text (no per-line tokenizing) while editing, so even a pathologically large note
   stays responsive. Reading mode still renders it fully (`markdown.js` is untouched).
-- **Cheaper height measure on the keystroke path.** `autosize(grewOnly)` gains a fast path: when the text only got
-  longer (an insertion), its height can only need to increase, so it skips the `height = 'auto'` reset (a full-document
-  reflow) and only grows when the text now overflows. Any other change (a deletion, a shrinking paste, opening a note,
-  switching mode) takes the original reset-and-measure path, which is always correct. The input handler passes
-  `editor.value.length > hlLastLen`.
+- **Cheaper height measure on the keystroke path.** `autosize(grewOnly)` gains a fast path: for a **verified pure
+  insertion** the height can only need to increase, so it skips the `height = 'auto'` reset (a full-document reflow)
+  and only grows when the text now overflows. "Pure insertion" is decided by the edit, not by net length — a
+  `beforeinput` listener records `growOnly(ev.inputType, collapsed, ev.isComposing)`, true only for a collapsed
+  `insertText`/`insertFromPaste`. Any other change (a replacement, paste over a selection, an IME composition commit,
+  undo/redo, a deletion, opening a note, switching mode) takes the original reset-and-measure path, which is always
+  correct — a net-longer edit can still need less height.
 
 **Out (noted so the phase does not grow):**
 - A full editor rewrite or CodeMirror-style viewport virtualization.
@@ -42,8 +48,13 @@ saved for normal-size notes.
 ## Acceptance criteria
 - [x] For a normal note, `highlight(text)` is identical to before (same spans, same escaping) — existing
   `editor.test.mjs` highlight test still passes, and `highlightLines(text).join('\n') === highlight(text)`.
-- [x] Typing one character in a large (1 000-line) note rebuilds only a couple of line nodes, not the whole document
-  (e2e MutationObserver on `#editor-hl`), while headings/links are still coloured.
+- [x] Typing one character in a large note re-tokenizes exactly one line (unit: `highlightIncremental` `tokenized===1`
+  for a mid-line edit of a 1 000-line note) and rebuilds only a couple of line nodes, not the whole document (e2e
+  MutationObserver on `#editor-hl`), while headings/links are still coloured.
+- [x] `highlightIncremental` output equals the full `highlight` exactly, including a fence toggle cascade and a
+  400-edit random fuzz (unit).
+- [x] The text box ends at the correct height for a net-longer replacement, an IME commit and undo/redo, not only
+  insertions (e2e), driven by `growOnly`/`inputType` (unit).
 - [x] Caret, selection and scroll are unaffected by the repaint (e2e: caret advances by one, view does not jump).
 - [x] Past `HL_PLAIN_CHARS` the note degrades to plain text (no colour spans) but is still shown in full (unit + e2e).
 - [x] `diffLines` region logic covered by unit tests (edit/insert/delete, reconstruction).
@@ -75,22 +86,29 @@ bytes and the crypto/vault format do not change.
 ---
 
 ## Result
-- **What was done:** Highlighting is now incremental and bounded by the edit, not the note size. `editor.js` computes
-  highlight one line at a time (`hlLine`, `highlightLines`) with `highlight()` unchanged as the join; `diffLines` finds
-  the changed run of lines; `app.js` renders the highlight `<pre>` as one `hl-line` node per line and `paintHighlight`
-  patches only the changed ones. Past `HL_PLAIN_CHARS` (100 000) the editor shows plain escaped text. `autosize` gained
-  an insertion fast path that skips the `height:auto` reflow. Changed only `public/js/editor.js`, `public/js/app.js` and
-  the two test files; no engine, `markdown.js`, crypto, format, network or CSP change.
-- **How it was tested:** `npm test` (367 unit tests, incl. new `highlightLines`/`diffLines`/threshold cases in
-  `editor.test.mjs`); `npm run test:e2e` (46 flows in Chrome, incl. a new "typing in a large note repaints only the
-  edited lines" flow that watches `#editor-hl` with a MutationObserver and checks caret/scroll and the plain-text
-  threshold, and the existing "editor highlights Markdown from nodes" flow that validates normal-note highlighting);
-  Semgrep `p/default` (no new finding in the changed production code); `scripts/check-records.sh`,
-  `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`; both portable builds (`npm run build:portable` and
-  `--github`).
+- **What was done:** Editing is now bounded by the edit, not the note size, on both axes. `editor.js` tokenizes one
+  line at a time (`hlLine`); `highlightLines`/`highlight` are the full-document entry (byte-identical);
+  `highlightIncremental(prev, text)` re-tokenizes only from the first changed line and stops once the source and
+  `{ front, fence }` state reconverge with the cache. `app.js` renders the highlight `<pre>` as one `hl-line` node per
+  line, `paintHighlight` keeps the incremental cache and `diffLines` patches only the changed nodes. Past
+  `HL_PLAIN_CHARS` (100 000) the editor shows plain escaped text. `autosize`'s insertion fast path is driven by the
+  `beforeinput` `inputType` via `growOnly` (collapsed `insertText`/`insertFromPaste` only), so replacements,
+  paste-over-selection, IME commits and undo/redo always re-measure in full. Changed only `public/js/editor.js`,
+  `public/js/app.js` and the two test files; no engine, `markdown.js`, crypto, format, network or CSP change.
+- **How it was tested:** `npm test` (372 unit tests, incl. `highlightIncremental` byte-identity + a 400-edit random
+  fuzz, `tokenized===1` for a mid-line edit of a 1 000-line note, a bounded fence cascade, the plain-text threshold
+  crossing, `diffLines`, and `growOnly` for insert/replace/IME/undo/redo); `npm run test:e2e` (47 flows in Chrome: the
+  large-note MutationObserver flow with caret/scroll + threshold, a new "text box re-measures correctly for
+  replacements, IME commits and undo" flow, and the existing "editor highlights Markdown from nodes" flow for
+  normal-note highlighting); Semgrep `p/default` (no new finding in the changed production code; one pre-existing
+  test-helper finding at `editor.test.mjs:14` is unrelated); `scripts/check-records.sh`, `test-check-records.sh`,
+  `test-guard.sh`, `test-githooks.sh`; both portable builds.
 - **What was left out and why:** Viewport virtualization, a highlight Web Worker and incremental indexing (out of
-  scope, noted above) — the incremental diff makes typing bounded without them.
+  scope, noted above) — the incremental lexer makes typing bounded without them.
 - **Lessons learned:** The highlight `<pre>`'s text is colour-only and the textarea's own text is transparent, so the
-  highlight must repaint on the same frame as typing; debouncing it would make typed characters lag. Incremental
-  per-line patching (not a debounce) is what keeps a large note responsive.
+  highlight must repaint on the same frame as typing; debouncing it would make typed characters lag. The first cut was
+  only DOM-incremental (still re-tokenizing the whole note per keystroke) and the autosize fast path keyed on net
+  length left a wrong-height box for a net-longer edit that needs less height — both caught by an adversarial review.
+  The fix: a true incremental lexer with state reconvergence, and a height fast path gated on the edit's `inputType`,
+  not its length.
 - **PR:** —

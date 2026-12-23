@@ -248,23 +248,87 @@ function hlLine(line, i, state) {
   return { markup: hlOther(line), state };
 }
 
+// The state entering a line outside the frontmatter and outside a code fence.
+const PLAIN_STATE = Object.freeze({ front: false, fence: null });
+const sameState = (a, b) => a.front === b.front && a.fence === b.fence;
+const initialState = (lines, plain) => (plain ? PLAIN_STATE : { front: lines[0] === '---', fence: null });
+
+// Tokenize every line of a note, recording each line's markup and the state ENTERING it (states
+// has one extra entry: the state leaving the last line). `plain` shows the text escaped only.
+function tokenizeAll(lines, plain) {
+  const n = lines.length;
+  const states = new Array(n + 1);
+  const markup = new Array(n);
+  let state = initialState(lines, plain);
+  for (let i = 0; i < n; i++) {
+    states[i] = state;
+    if (plain) { markup[i] = escapeHtml(lines[i]); state = PLAIN_STATE; }
+    else { const r = hlLine(lines[i], i, state); markup[i] = r.markup; state = r.state; }
+  }
+  states[n] = state;
+  return { states, markup };
+}
+
 // Highlight as an array with one entry (HTML markup) per line. A very large note degrades to
-// plain escaped text. Shared by highlight() and by the incremental repaint in app.js.
+// plain escaped text. The full-document entry point, used by highlight().
 export function highlightLines(text) {
   const lines = text.split('\n');
-  if (text.length >= HL_PLAIN_CHARS) return lines.map((line) => escapeHtml(line));
-  let state = { front: lines[0] === '---', fence: null };
-  const out = new Array(lines.length);
-  for (let i = 0; i < lines.length; i++) {
-    const r = hlLine(lines[i], i, state);
-    out[i] = r.markup;
-    state = r.state;
-  }
-  return out;
+  return tokenizeAll(lines, text.length >= HL_PLAIN_CHARS).markup;
 }
 
 export function highlight(text) {
   return highlightLines(text).join('\n');
+}
+
+// Incremental highlight: re-tokenize only the lines that changed. `prev` is the value this
+// returned last time ({ lines, states, markup, plain }) or null. Because highlighting is a line
+// lexer whose only cross-line state is { front, fence }, an edit is re-tokenized starting at the
+// first changed line and STOPS as soon as both the source line and the entering state reconverge
+// with `prev` — so a typical mid-line edit tokenizes one line, and a fence/frontmatter toggle
+// cascades down only until the state matches again. `tokenized` is how many lines were
+// re-tokenized (for tests/instrumentation). The result equals highlightLines(text) exactly.
+export function highlightIncremental(prev, text) {
+  const lines = text.split('\n');
+  const n = lines.length;
+  const plain = text.length >= HL_PLAIN_CHARS;
+  if (!prev || prev.plain !== plain) {
+    const { states, markup } = tokenizeAll(lines, plain);
+    return { lines, states, markup, plain, tokenized: n };
+  }
+  const { lines: pL, states: pS, markup: pM } = prev;
+  const pN = pL.length;
+  const lim = Math.min(n, pN);
+  let p = 0;
+  while (p < lim && lines[p] === pL[p]) p++;
+  let s = 0;
+  const lim2 = lim - p;
+  while (s < lim2 && lines[n - 1 - s] === pL[pN - 1 - s]) s++;
+  const states = new Array(n + 1);
+  const markup = new Array(n);
+  for (let i = 0; i < p; i++) { states[i] = pS[i]; markup[i] = pM[i]; }
+  let state = p > 0 ? pS[p] : initialState(lines, plain);
+  const changeEnd = n - s;
+  let i = p;
+  let tokenized = 0;
+  for (; i < n; i++) {
+    if (i >= changeEnd && sameState(state, pS[i + (pN - n)])) break;
+    states[i] = state;
+    if (plain) { markup[i] = escapeHtml(lines[i]); state = PLAIN_STATE; }
+    else { const r = hlLine(lines[i], i, state); markup[i] = r.markup; state = r.state; }
+    tokenized++;
+  }
+  for (let j = i; j < n; j++) { const pj = j + (pN - n); states[j] = pS[pj]; markup[j] = pM[pj]; }
+  states[n] = i === n ? state : pS[pN];
+  return { lines, states, markup, plain, tokenized };
+}
+
+// Whether a text-box edit can only have made the note taller, so autosize can skip the full
+// height re-measure. True only for a verified single pure insertion: a collapsed selection (no
+// text removed) and an insertText/insertFromPaste inputType, never during IME composition. Any
+// replacement, paste over a selection, composition commit or undo/redo returns false and is
+// fully re-measured (a longer edit can still need less height).
+export function growOnly(inputType, collapsed, isComposing) {
+  return !isComposing && collapsed && (inputType === 'insertText' || inputType === 'insertFromPaste');
 }
 
 // The range of lines that differ between two per-line markup arrays, as a common prefix and

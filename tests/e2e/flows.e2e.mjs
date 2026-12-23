@@ -793,6 +793,44 @@ test('typing in a large note repaints only the edited lines, not the whole docum
   await page.close();
 });
 
+test('the text box re-measures correctly for replacements, IME commits and undo, not just insertions', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.press('N', { ctrl: true });
+  await page.waitFor('document.activeElement?.id === "title"');
+  await page.eval('document.getElementById("title").value = ""');
+  await page.type('Resize\n');
+  await page.waitFor('document.activeElement?.id === "editor"');
+  // Each scenario starts from a tall multi-line note and applies one edit, then compares the height
+  // autosize left against a fresh full re-measure. A net-longer edit (a long single line replacing
+  // many short ones) needs LESS height, so the insertion-only fast path must not be taken for it.
+  const results = await page.eval(`(() => {
+    const ed = document.getElementById('editor');
+    const tall = Array.from({ length: 40 }, (_, i) => 'line ' + i).join('\\n');
+    const longOneLine = 'z'.repeat(400);
+    const out = {};
+    const measure = () => { const keep = ed.style.height; ed.style.height = 'auto'; const c = Math.max(ed.scrollHeight, 200); ed.style.height = keep; return { left: parseFloat(ed.style.height), correct: c }; };
+    const baseline = () => { ed.focus(); ed.value = tall; ed.style.height = 'auto'; ed.style.height = Math.max(ed.scrollHeight, 200) + 'px'; };
+    const edit = (inputType, selStart, selEnd, value, isComposing) => {
+      ed.focus(); ed.setSelectionRange(selStart, selEnd);
+      ed.dispatchEvent(new InputEvent('beforeinput', { inputType, isComposing: !!isComposing, bubbles: true, cancelable: true }));
+      ed.value = value;
+      ed.dispatchEvent(new InputEvent('input', { inputType, isComposing: !!isComposing, bubbles: true }));
+    };
+    baseline(); edit('insertText', tall.length, tall.length, tall + 'Z', false); out.insertion = measure();
+    baseline(); edit('insertText', 0, tall.length, longOneLine, false); out.replacement = measure();
+    baseline(); edit('insertFromComposition', 0, tall.length, longOneLine, true); out.imeCommit = measure();
+    baseline(); edit('historyUndo', 0, tall.length, longOneLine, false); out.undo = measure();
+    return out;
+  })()`);
+  for (const [name, r] of Object.entries(results)) {
+    assert.ok(Math.abs(r.left - r.correct) <= 2, `${name}: text box left at ${r.left}px, should be ${r.correct}px`);
+  }
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('another notes repository, typed at sign-in, is used and remembered', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'acme', repo: 'alice-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

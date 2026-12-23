@@ -18,29 +18,38 @@
 
 ## 2026-12-22 — P33: responsive editing in large notes (incremental highlight)
 - **Phase / issue:** [P33](phases/P33-responsive-large-note-editing.md)
-- **What:** Made per-keystroke editor work bounded by the edit, not the note size. `editor.js`: split the per-line
-  highlight body into `hlOther`/`hlLine` with an explicit `{ front, fence }` cross-line state, added
-  `highlightLines(text)` (one markup string per line) and kept `highlight(text)` as `highlightLines(text).join('\n')`
-  so its output is byte-identical; added the `HL_PLAIN_CHARS = 100000` degradation (plain escaped text at/above it)
-  and `diffLines(prev, next)` (changed run as common prefix/suffix). `app.js`: the highlight `<pre>` is now one
-  `<span class="hl-line">` per line (each ending in its newline), `paintHighlight` diffs the new per-line markup
-  against a cache and rebuilds only the changed line nodes (with a full-rebuild fallback if the cache ever drifts
-  from the live DOM), `resetHighlight` clears the cache on lock, and `autosize(grewOnly)` skips the `height:auto`
-  reflow when the text only grew (the input handler passes `value.length > hlLastLen`).
+- **What:** Made per-keystroke editor work bounded by the edit, not the note size, on BOTH axes — CPU
+  (tokenization) and DOM. `editor.js`: split the per-line highlight body into `hlOther`/`hlLine` with an explicit
+  `{ front, fence }` cross-line state; `tokenizeAll` records each line's markup and the state entering it;
+  `highlightLines(text)` is the full-document entry and `highlight(text) = highlightLines(text).join('\n')` stays
+  byte-identical. `highlightIncremental(prev, text)` re-tokenizes only from the first changed line and STOPS once the
+  source line and the entering `{ front, fence }` state reconverge with the cache (a fence/frontmatter toggle
+  cascades only until the state matches again); it returns `tokenized` for tests and its `markup` equals
+  `highlightLines` exactly. Added `HL_PLAIN_CHARS = 100000` degradation, `diffLines` (changed run as prefix/suffix),
+  and `growOnly(inputType, collapsed, isComposing)`. `app.js`: the highlight `<pre>` is one `<span class="hl-line">`
+  per line (each ending in its newline); `paintHighlight` calls `highlightIncremental` with a cache (`hlCache`) and
+  diffs the markup for the DOM, rebuilding only the changed line nodes (full-rebuild fallback if the cache drifts
+  from the live DOM); `resetHighlight` clears it on lock. `autosize(grewOnly)` skips the `height:auto` reflow only
+  for a verified pure insertion: a `beforeinput` listener records `Ed.growOnly(ev.inputType, collapsed,
+  ev.isComposing)` (true only for a collapsed `insertText`/`insertFromPaste`), so replacements, paste-over-selection,
+  IME commits and undo/redo always re-measure in full.
 - **Why:** The 2026-12-07 audit flagged that large notes do full-document work per keystroke (full re-highlight +
-  height measure), so typing in a long note janks. Incremental repaint keeps normal notes identical while making
-  large-note typing cheap.
+  height measure), so typing in a long note janks. A Codex adversarial review then caught that a first cut was only
+  DOM-incremental (still `highlightLines(fullText)` = O(note) tokenize/escape per keystroke) and that an autosize
+  fast path keyed on net length left a wrong (too-tall) box for a net-longer edit that needs less height
+  (replacement, paste-over-selection, IME commit, undo/redo). This entry is the corrected, fully-incremental design.
 - **Rejected:** Debouncing the highlight (the textarea text is transparent — the colours ARE the visible text, so a
-  debounce would make typed characters lag); viewport virtualization / a CodeMirror rewrite / a highlight Web Worker
-  (out of scope; the incremental diff suffices); wrapping lines without the per-line node (needed a node handle to
-  patch one line).
+  debounce would make typed characters lag); keying the height fast path off net length (the bug above); viewport
+  virtualization / a CodeMirror rewrite / a highlight Web Worker (out of scope; the incremental lexer suffices).
 - **Files:** public/js/editor.js, public/js/app.js, tests/editor.test.mjs, tests/e2e/flows.e2e.mjs, docs/phases/P33-responsive-large-note-editing.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md, docs/WORKLOG.md
-- **Commits:** this one.
-- **Tested:** `npm test` (367, new `highlightLines`/`diffLines`/threshold unit cases); `npm run test:e2e` (46, new
-  "typing in a large note repaints only the edited lines" flow — MutationObserver on `#editor-hl` + caret/scroll +
-  plain-text threshold — plus the existing node-based highlight flow for normal notes); Semgrep `p/default` (no new
-  finding in the changed code); `check-records.sh`, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`;
-  both portable builds.
+- **Commits:** cc771bf (first cut) + this one (incremental tokenization + inputType-driven autosize, from the review).
+- **Tested:** `npm test` (372, incl. `highlightIncremental` byte-identity + a 400-edit random fuzz, `tokenized===1`
+  for a mid-line edit of a 1,000-line note, the fence cascade staying bounded, the plain-text threshold crossing,
+  and `growOnly` for insert/replace/IME/undo/redo); `npm run test:e2e` (47, the large-note MutationObserver flow and
+  a new "text box re-measures correctly for replacements, IME commits and undo" flow, plus the node-based highlight
+  flow for normal notes); Semgrep `p/default` (no new finding in the changed production code; one pre-existing
+  test-helper finding at editor.test.mjs:14 unrelated); `check-records.sh`, `test-check-records.sh`,
+  `test-guard.sh`, `test-githooks.sh`; both portable builds.
 - **Pending:** —
 
 ## 2026-12-21 — P32: name the final engine commit (f99a8e7) in the summary lines
