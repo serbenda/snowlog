@@ -743,6 +743,123 @@ test('the editor highlights Markdown from nodes: HTML typed in a note stays text
   await page.close();
 });
 
+test('typing in a large note repaints only the edited lines, not the whole document', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.press('N', { ctrl: true });
+  await page.waitFor('document.activeElement?.id === "title"');
+  await page.eval('document.getElementById("title").value = ""');
+  await page.type('Big note\n');
+  await page.waitFor('document.activeElement?.id === "editor"');
+  // A note of 1,000 lines (well under the plain-text threshold, so it is still fully highlighted).
+  const LINES = 1000;
+  await page.eval(`(() => { const ed = document.getElementById('editor'); ed.focus(); ed.value = Array.from({ length: ${LINES} }, (_, i) => '# Heading ' + i + ' with **bold** [[Link]] #tag').join('\\n'); ed.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await page.waitFor(`document.querySelectorAll('#editor-hl .hl-line').length === ${LINES}`);
+  // The highlight really is applied (not the plain-text fallback): headings and links are coloured.
+  assert.ok(await page.eval('!!document.querySelector("#editor-hl .hl-line .hl-heading .hl-mark")'), 'headings highlighted');
+  assert.ok(await page.eval('!!document.querySelector("#editor-hl .hl-line .hl-link")'), 'links highlighted');
+  // Put the caret in the middle of a line in the middle of the note and watch the highlight layer.
+  const caret = await page.eval(`(() => {
+    const ed = document.getElementById('editor');
+    ed.focus();
+    const pos = ed.value.indexOf('Heading 500') + 8;
+    ed.setSelectionRange(pos, pos);
+    window.__view = document.getElementById('view');
+    window.__view.scrollTop = window.__view.scrollHeight / 2;
+    window.__scroll = window.__view.scrollTop;
+    window.__added = 0;
+    window.__obs = new MutationObserver((muts) => { for (const m of muts) window.__added += m.addedNodes.length; });
+    window.__obs.observe(document.getElementById('editor-hl'), { childList: true, subtree: true });
+    return pos;
+  })()`);
+  await page.type('X');
+  // Let the repaint's requestAnimationFrame run.
+  await page.waitFor('window.__added > 0');
+  const added = await page.eval('(() => { window.__obs.disconnect(); return window.__added; })()');
+  assert.ok(added <= 10, `only a few line nodes are rebuilt, not all ${LINES} (added ${added})`);
+  // The caret advanced by the one character typed, and the scroll did not jump.
+  assert.equal(await page.eval('document.getElementById("editor").selectionStart'), caret + 1, 'caret preserved');
+  assert.ok(await page.eval('document.getElementById("editor").value.includes("Heading X500")'), 'the character landed at the caret');
+  // The repaint runs on a layer behind the text and must not move the view (a one-character edit
+  // may nudge the scroll a little to keep the caret in sight, but it must not jump).
+  assert.ok(Math.abs(await page.eval('window.__view.scrollTop') - await page.eval('window.__scroll')) < 40, 'scroll preserved');
+  // Past the threshold the note degrades to plain text: still shown, no colouring, and typing works.
+  await page.eval(`(() => { const ed = document.getElementById('editor'); ed.focus(); ed.value = 'x'.repeat(120000); ed.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await page.waitFor('document.querySelectorAll("#editor-hl .hl-line").length === 1');
+  assert.equal(await page.eval('document.querySelectorAll("#editor-hl .hl-heading, #editor-hl .hl-link, #editor-hl .hl-tag").length'), 0, 'no colouring for a very large note');
+  assert.ok(await page.eval('document.getElementById("editor-hl").textContent.length >= 120000'), 'the text is still shown in full');
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
+test('the text box re-measures correctly for replacements, IME commits and undo, not just insertions', { skip, timeout: 120000 }, async () => {
+  const fake = createFakeGitHub({ owner: 'serbenda', repo: 'snowlog-notes' });
+  const page = await browser.newPage({ intercept: fake.fetch });
+  await newVault(page);
+  await page.press('N', { ctrl: true });
+  await page.waitFor('document.activeElement?.id === "title"');
+  await page.eval('document.getElementById("title").value = ""');
+  await page.type('Resize\n');
+  await page.waitFor('document.activeElement?.id === "editor"');
+  // Each scenario starts from a tall multi-line note and applies one edit, then compares the height
+  // autosize left against a fresh full re-measure. A net-longer edit (a long single line replacing
+  // many short ones) needs LESS height, so the insertion-only fast path must not be taken for it.
+  const results = await page.eval(`(() => {
+    const ed = document.getElementById('editor');
+    const tall = Array.from({ length: 40 }, (_, i) => 'line ' + i).join('\\n');
+    const longOneLine = 'z'.repeat(400);
+    const out = {};
+    const measure = () => { const keep = ed.style.height; ed.style.height = 'auto'; const c = Math.max(ed.scrollHeight, 200); ed.style.height = keep; return { left: parseFloat(ed.style.height), correct: c }; };
+    const baseline = () => { ed.focus(); ed.value = tall; ed.style.height = 'auto'; ed.style.height = Math.max(ed.scrollHeight, 200) + 'px'; };
+    const edit = (inputType, selStart, selEnd, value, isComposing) => {
+      ed.focus(); ed.setSelectionRange(selStart, selEnd);
+      ed.dispatchEvent(new InputEvent('beforeinput', { inputType, isComposing: !!isComposing, bubbles: true, cancelable: true }));
+      ed.value = value;
+      ed.dispatchEvent(new InputEvent('input', { inputType, isComposing: !!isComposing, bubbles: true }));
+    };
+    baseline(); edit('insertText', tall.length, tall.length, tall + 'Z', false); out.insertion = measure();
+    baseline(); edit('insertText', 0, tall.length, longOneLine, false); out.replacement = measure();
+    baseline(); edit('insertFromComposition', 0, tall.length, longOneLine, true); out.imeCommit = measure();
+    baseline(); edit('historyUndo', 0, tall.length, longOneLine, false); out.undo = measure();
+    return out;
+  })()`);
+  for (const [name, r] of Object.entries(results)) {
+    assert.ok(Math.abs(r.left - r.correct) <= 2, `${name}: text box left at ${r.left}px, should be ${r.correct}px`);
+  }
+
+  // A plain mid-line SPACE can REDUCE the wrapped height without removing anything (a too-wide word
+  // splits so its halves pack beside neighbours). A collapsed insertText must still re-measure, not
+  // assume monotonic growth. Monospace + a `ch` width make the wrap deterministic across platforms.
+  const space = await page.eval(`(() => {
+    const ed = document.getElementById('editor');
+    ed.style.fontFamily = 'monospace';
+    ed.style.minHeight = '0px';
+    ed.style.width = '10ch';
+    const pad = Array.from({ length: 12 }, (_, i) => 'p' + i).join('\\n');
+    const value = pad + '\\naa WWWWWWWW bb';        // the last line wraps to 3 visual lines at 10ch
+    ed.focus();
+    ed.value = value;
+    ed.style.height = 'auto'; ed.style.height = Math.max(ed.scrollHeight, 200) + 'px';
+    const before = parseFloat(ed.style.height);
+    const at = value.indexOf('WWWWWWWW') + 4;         // split the wide word: "WWWW WWWW" -> 2 lines
+    const next = value.slice(0, at) + ' ' + value.slice(at);
+    ed.setSelectionRange(at, at);
+    ed.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', isComposing: false, bubbles: true, cancelable: true }));
+    ed.value = next;
+    ed.dispatchEvent(new InputEvent('input', { inputType: 'insertText', isComposing: false, bubbles: true }));
+    const keep = ed.style.height; ed.style.height = 'auto'; const correct = Math.max(ed.scrollHeight, 200); ed.style.height = keep;
+    const left = parseFloat(ed.style.height);
+    ed.style.fontFamily = ''; ed.style.minHeight = ''; ed.style.width = ''; ed.style.height = 'auto';
+    return { before, left, correct };
+  })()`);
+  assert.ok(space.correct < space.before, `the mid-line space reduced the wrapped height: ${space.before} -> ${space.correct}`);
+  assert.ok(Math.abs(space.left - space.correct) <= 2, `mid-line space: text box left at ${space.left}px, should be ${space.correct}px`);
+
+  assert.deepEqual(realErrors(page), []);
+  await page.close();
+});
+
 test('another notes repository, typed at sign-in, is used and remembered', { skip, timeout: 120000 }, async () => {
   const fake = createFakeGitHub({ owner: 'acme', repo: 'alice-notes' });
   const page = await browser.newPage({ intercept: fake.fetch });

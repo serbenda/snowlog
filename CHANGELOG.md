@@ -6,6 +6,10 @@ and versions follow [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **Editing a large note stays smooth** (P33): typing in a long note no longer re-colours and re-measures the whole
+  document on every keystroke — only the lines you actually changed are repainted. Very large notes (past ~100 000
+  characters) show plain text while editing to stay responsive; reading mode still renders them in full. Normal notes
+  look and save exactly as before.
 - **The element lock in drawings is now a true invariant** (P32, from the engine): a locked element is never moved,
   resized, rotated, re-bound, restyled, re-grouped, reordered or deleted, however it was selected or reached.
 - **The offline cache no longer grows without bound** (P31): if you use Snowlog with several notes repositories over

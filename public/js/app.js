@@ -1556,8 +1556,7 @@ function wipe() {
   S.current = null;
   S.dirty = false;
   $('editor').value = '';
-  cancelAnimationFrame(hlFrame);
-  $('editor-hl').replaceChildren();
+  resetHighlight();
   $('editor-mirror').replaceChildren();
   revokeBlobs();
   $('search-input').value = '';
@@ -2552,10 +2551,20 @@ function finishMode(reading) {
   if (!reading) autosize();
 }
 
+// Grows the text box to fit its text. Always reset-and-measure: a text edit can change the wrapped
+// height in either direction without removing a character (e.g. inserting a space splits a too-wide
+// word so its halves pack beside neighbours, dropping a wrapped line), so there is no reliable
+// "only grew" shortcut. The reflow is one cheap layout per keystroke; the per-keystroke cost P33
+// removes is the full re-tokenize, handled incrementally in paintHighlight.
 function autosize() {
   const ed = $('editor');
+  // Resetting the height collapses then re-expands the box, which clamps the scroll container; keep
+  // the view where it was so editing in the middle of a long note doesn't jump the scroll.
+  const view = $('view');
+  const top = view ? view.scrollTop : 0;
   ed.style.height = 'auto';
   ed.style.height = `${Math.max(ed.scrollHeight, 200)}px`;
+  if (view) view.scrollTop = top;
   paintHighlight();
 }
 
@@ -2581,13 +2590,52 @@ function spansToNodes(markup) {
   return [...root.childNodes];
 }
 
-// Highlighting: a <pre> behind the text box with the same text, colored.
-// highlight() escapes all the text before adding its <span>s.
+// Highlighting: a <pre> behind the text box with the same text, colored. highlight() escapes all
+// the text before adding its <span>s. Typing is cheap on both axes: Ed.highlightIncremental
+// re-tokenizes only the lines that changed (the CPU cost), and each line is one
+// <span class="hl-line"> ending in a newline so only those line nodes are rebuilt (the DOM cost).
+// hlCache holds the last incremental result ({ lines, states, markup, plain }); hlLineNodes the
+// matching nodes. So editing a large note no longer re-tokenizes or re-creates the whole document.
 let hlFrame = 0;
+let hlCache = null;
+let hlLineNodes = [];
+
+function hlLineNode(markup) {
+  const node = document.createElement('span');
+  node.className = 'hl-line';
+  node.append(...spansToNodes(markup), document.createTextNode('\n'));
+  return node;
+}
+
+function resetHighlight() {
+  cancelAnimationFrame(hlFrame);
+  hlCache = null;
+  hlLineNodes = [];
+  $('editor-hl').replaceChildren();
+}
+
 function paintHighlight() {
   cancelAnimationFrame(hlFrame);
   hlFrame = requestAnimationFrame(() => {
-    $('editor-hl').replaceChildren(...spansToNodes(`${Ed.highlight($('editor').value)}\n`));
+    const el = $('editor-hl');
+    const res = Ed.highlightIncremental(hlCache, $('editor').value);
+    const next = res.markup;
+    // Diff against the cached markup for the DOM update; fall back to a full rebuild if the cache
+    // and the live DOM ever drift apart.
+    const prevMarkup = hlCache && hlLineNodes.length === hlCache.markup.length && el.childElementCount === hlLineNodes.length ? hlCache.markup : null;
+    if (!prevMarkup) { hlLineNodes = []; el.replaceChildren(); }
+    const { from, to, prevTo } = Ed.diffLines(prevMarkup, next);
+    const fresh = [];
+    for (let i = from; i < to; i++) fresh.push(hlLineNode(next[i]));
+    const before = hlLineNodes[prevTo] || null;
+    for (let i = from; i < prevTo; i++) hlLineNodes[i].remove();
+    if (fresh.length) {
+      const frag = document.createDocumentFragment();
+      frag.append(...fresh);
+      el.insertBefore(frag, before);
+    }
+    hlLineNodes.splice(from, prevTo - from, ...fresh);
+    hlCache = res;
   });
 }
 

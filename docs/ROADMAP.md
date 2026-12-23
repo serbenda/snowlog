@@ -36,6 +36,7 @@ the PRs (#1–#6) and the worklog's first entry, not in phase files.
 | P30 | [First run: create or pick the private notes repository](phases/P30-first-run-notes-repo.md) so a brand-new user with a token but no `…-notes` repo is guided to create or choose one instead of dead-ending on a 404 | ✅ |
 | P31 | [Bound the offline IndexedDB cache](phases/P31-bounded-offline-cache.md) so switching repositories over time can't grow the ciphertext mirror without limit (LRU eviction of old inactive scopes; the active scope and any scope with unsynced work are never evicted) | ✅ |
 | P32 | [Re-copy the drawing engine for its accessible scene model and editor-wide lock](phases/P32-sketch-accessible-model-and-lock.md): engine re-copied from bsketch main f99a8e7 (bsketch P32 accessible scene listbox with `role="application"` on the drawing surface + P33 `enforceLock` invariant, + P34 `sceneFrom` for parse-once); the new accessible-list seam strings translated into the session language, and drawings parsed once on open | ✅ |
+| P33 | [Responsive editing in large notes](phases/P33-responsive-large-note-editing.md): typing no longer re-highlights and re-measures the whole note per keystroke — line-based incremental highlight (only the edited lines repaint), plain-text degradation past a size threshold, and a cheaper height measure on insertions | ✅ |
 
 ## S4 — Day to day, better than desktop notes apps
 

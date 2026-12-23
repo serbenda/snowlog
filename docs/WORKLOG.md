@@ -16,6 +16,44 @@
 - **Pending:**
 -->
 
+## 2026-12-22 — P33: responsive editing in large notes (incremental highlight)
+- **Phase / issue:** [P33](phases/P33-responsive-large-note-editing.md)
+- **What:** Made per-keystroke editor work bounded by the edit, not the note size, on BOTH axes — CPU
+  (tokenization) and DOM. `editor.js`: split the per-line highlight body into `hlOther`/`hlLine` with an explicit
+  `{ front, fence }` cross-line state; `tokenizeAll` records each line's markup and the state entering it;
+  `highlightLines(text)` is the full-document entry and `highlight(text) = highlightLines(text).join('\n')` stays
+  byte-identical. `highlightIncremental(prev, text)` re-tokenizes only from the first changed line and STOPS once the
+  source line and the entering `{ front, fence }` state reconverge with the cache (a fence/frontmatter toggle
+  cascades only until the state matches again); it returns `tokenized` for tests and its `markup` equals
+  `highlightLines` exactly. Added `HL_PLAIN_CHARS = 100000` degradation, `diffLines` (changed run as prefix/suffix),
+  and `growOnly(inputType, collapsed, isComposing)`. `app.js`: the highlight `<pre>` is one `<span class="hl-line">`
+  per line (each ending in its newline); `paintHighlight` calls `highlightIncremental` with a cache (`hlCache`) and
+  diffs the markup for the DOM, rebuilding only the changed line nodes (full-rebuild fallback if the cache drifts
+  from the live DOM); `resetHighlight` clears it on lock. `autosize` always reset-and-measures (no height fast path)
+  and preserves `#view`'s scroll across the reset so editing mid-note doesn't jump the scroll.
+- **Why:** The 2026-12-07 audit flagged that large notes do full-document work per keystroke (full re-highlight +
+  height measure), so typing in a long note janks. Three Codex adversarial passes refined it: (1) a first cut was
+  only DOM-incremental (still `highlightLines(fullText)` = O(note) tokenize/escape per keystroke); (2) an autosize
+  fast path keyed on net length left a too-tall box for a net-longer edit that needs less height; (3) even keying it
+  on a collapsed insertion was wrong — inserting a space can split a too-wide word and REDUCE the wrapped height
+  without removing anything. Settled design: the incremental tokenization is the real win, and the autosize reflow
+  (one cheap layout, the pre-P33 behaviour) is always done — no fast path to get wrong.
+- **Rejected:** Debouncing the highlight (the textarea text is transparent — the colours ARE the visible text, so a
+  debounce would make typed characters lag); an autosize fast path keyed on net length, then on a collapsed insertion
+  (both proved wrong above — dropped for always-remeasure, which is correct and what the app did pre-P33); viewport
+  virtualization / a CodeMirror rewrite / a highlight Web Worker (out of scope; the incremental lexer suffices).
+- **Files:** public/js/editor.js, public/js/app.js, tests/editor.test.mjs, tests/e2e/flows.e2e.mjs, docs/phases/P33-responsive-large-note-editing.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md, docs/WORKLOG.md
+- **Commits:** cc771bf (first cut) + 34dd131 (incremental tokenization + inputType autosize) + this one (drop the
+  autosize fast path for always-remeasure + preserve scroll, from the confirmation review).
+- **Tested:** `npm test` (371, incl. `highlightIncremental` byte-identity + a 400-edit random fuzz, `tokenized===1`
+  for a mid-line edit of a 1,000-line note, the fence cascade staying bounded, the plain-text threshold crossing,
+  `diffLines`); `npm run test:e2e` (47, the large-note MutationObserver flow with caret/scroll + threshold, and a
+  "text box re-measures correctly…" flow covering a replacement, an IME commit, undo AND a mid-line space that
+  reduces a wrapped 3-line value to 2, plus the node-based highlight flow for normal notes); Semgrep `p/default` (no
+  finding in the changed production code; one pre-existing test-helper finding at editor.test.mjs:14 unrelated);
+  `check-records.sh`, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`; both portable builds.
+- **Pending:** —
+
 ## 2026-12-21 — P32: name the final engine commit (f99a8e7) in the summary lines
 - **Phase / issue:** [P32](phases/P32-sketch-accessible-model-and-lock.md)
 - **What:** The ROADMAP P32 row and the phase Goal named only the first-copy commit 9c7adaf; updated them to the
