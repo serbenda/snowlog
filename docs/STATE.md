@@ -40,10 +40,10 @@ Last updated: 2026-12-22
   with `highlight()` byte-identical as the full-document entry; `app.js` renders the highlight `<pre>` as one
   `hl-line` node per line and `paintHighlight` keeps the incremental cache and patches only the changed nodes
   (`diffLines`). Past `HL_PLAIN_CHARS` (100 000) a note shows plain escaped text while editing (reading mode renders
-  fully). `autosize`'s insertion fast path is gated on the `beforeinput` `inputType` (`growOnly`), so replacements,
-  IME commits and undo/redo re-measure in full. A Codex adversarial review corrected a first cut that was only
-  DOM-incremental and an autosize path keyed on net length. Editor UX/perf only: no engine, `markdown.js`, crypto,
-  format, stored-bytes, network or CSP change; P26 secret-hiding untouched.
+  fully). `autosize` always reset-and-measures (no height fast path — wrapped height isn't monotonic, so a space can
+  reduce it) and preserves the scroll across the reset. Three Codex adversarial passes settled the autosize side.
+  Editor UX/perf only: no engine, `markdown.js`, crypto, format, stored-bytes, network or CSP change; P26
+  secret-hiding untouched.
 - **P32 done** (2026-12-21), on `development` for the next PR: re-copied the drawing engine from bsketch main
   9c7adaf, bringing bsketch's P32 (accessible off-screen scene listbox; `role="application"` moved from the editor
   root to the `.sk-stage` surface, the root now a labelled `group`, the `<canvas>` `aria-hidden`) and P33 (central

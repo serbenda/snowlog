@@ -219,22 +219,6 @@ test('highlightIncremental equals the full highlight across many random edits', 
   }
 });
 
-test('growOnly only fast-paths a verified pure insertion', () => {
-  assert.equal(Ed.growOnly('insertText', true, false), true);
-  assert.equal(Ed.growOnly('insertFromPaste', true, false), true);
-  // A replacement / paste over a selection is not collapsed.
-  assert.equal(Ed.growOnly('insertText', false, false), false);
-  assert.equal(Ed.growOnly('insertFromPaste', false, false), false);
-  // IME composition and its commit, undo/redo and line breaks all re-measure in full.
-  assert.equal(Ed.growOnly('insertText', true, true), false);
-  assert.equal(Ed.growOnly('insertCompositionText', true, true), false);
-  assert.equal(Ed.growOnly('insertFromComposition', true, false), false);
-  assert.equal(Ed.growOnly('historyUndo', true, false), false);
-  assert.equal(Ed.growOnly('historyRedo', true, false), false);
-  assert.equal(Ed.growOnly('insertLineBreak', true, false), false);
-  assert.equal(Ed.growOnly('deleteContentBackward', true, false), false);
-});
-
 test('the phone toolbar: headings cycle, bullets toggle, links and tags wrap the selection', () => {
   const apply = (text, e) => text.slice(0, e.start) + e.insert + text.slice(e.end);
   let t = 'Title\nnext';

@@ -32,13 +32,12 @@ saved for normal-size notes.
 - **Graceful degradation past a size threshold.** `HL_PLAIN_CHARS` (100 000 characters) is a named constant: at or above
   it a note is shown as plain escaped text (no per-line tokenizing) while editing, so even a pathologically large note
   stays responsive. Reading mode still renders it fully (`markdown.js` is untouched).
-- **Cheaper height measure on the keystroke path.** `autosize(grewOnly)` gains a fast path: for a **verified pure
-  insertion** the height can only need to increase, so it skips the `height = 'auto'` reset (a full-document reflow)
-  and only grows when the text now overflows. "Pure insertion" is decided by the edit, not by net length — a
-  `beforeinput` listener records `growOnly(ev.inputType, collapsed, ev.isComposing)`, true only for a collapsed
-  `insertText`/`insertFromPaste`. Any other change (a replacement, paste over a selection, an IME composition commit,
-  undo/redo, a deletion, opening a note, switching mode) takes the original reset-and-measure path, which is always
-  correct — a net-longer edit can still need less height.
+- **Height measure.** `autosize` always resets to `height = 'auto'` and re-measures (the pre-P33 behaviour): a text
+  edit can change the wrapped height in either direction without removing a character — inserting a space can split
+  a too-wide word so its halves pack beside neighbours, dropping a wrapped line — so there is no reliable "only grew"
+  shortcut (two review rounds found one). The reflow is a single cheap layout per keystroke; the per-keystroke cost
+  P33 removes is the full re-tokenize, now incremental. `autosize` also preserves `#view`'s scroll across the reset,
+  so editing in the middle of a long note no longer jumps the scroll.
 
 **Out (noted so the phase does not grow):**
 - A full editor rewrite or CodeMirror-style viewport virtualization.
@@ -53,9 +52,10 @@ saved for normal-size notes.
   MutationObserver on `#editor-hl`), while headings/links are still coloured.
 - [x] `highlightIncremental` output equals the full `highlight` exactly, including a fence toggle cascade and a
   400-edit random fuzz (unit).
-- [x] The text box ends at the correct height for a net-longer replacement, an IME commit and undo/redo, not only
-  insertions (e2e), driven by `growOnly`/`inputType` (unit).
-- [x] Caret, selection and scroll are unaffected by the repaint (e2e: caret advances by one, view does not jump).
+- [x] The text box ends at the correct height for a net-longer replacement, an IME commit, undo/redo AND a plain
+  mid-line space that reduces a wrapped three-line value to two (e2e) — `autosize` always re-measures.
+- [x] Caret, selection and scroll are unaffected by the repaint (e2e: caret advances by one, view does not jump —
+  `autosize` preserves the scroll across the height reset).
 - [x] Past `HL_PLAIN_CHARS` the note degrades to plain text (no colour spans) but is still shown in full (unit + e2e).
 - [x] `diffLines` region logic covered by unit tests (edit/insert/delete, reconstruction).
 - [x] `npm test`, `npm run test:e2e`, Semgrep `p/default`, the record/guard/githook checks and both portable builds pass.
@@ -91,24 +91,25 @@ bytes and the crypto/vault format do not change.
   `highlightIncremental(prev, text)` re-tokenizes only from the first changed line and stops once the source and
   `{ front, fence }` state reconverge with the cache. `app.js` renders the highlight `<pre>` as one `hl-line` node per
   line, `paintHighlight` keeps the incremental cache and `diffLines` patches only the changed nodes. Past
-  `HL_PLAIN_CHARS` (100 000) the editor shows plain escaped text. `autosize`'s insertion fast path is driven by the
-  `beforeinput` `inputType` via `growOnly` (collapsed `insertText`/`insertFromPaste` only), so replacements,
-  paste-over-selection, IME commits and undo/redo always re-measure in full. Changed only `public/js/editor.js`,
-  `public/js/app.js` and the two test files; no engine, `markdown.js`, crypto, format, network or CSP change.
-- **How it was tested:** `npm test` (372 unit tests, incl. `highlightIncremental` byte-identity + a 400-edit random
+  `HL_PLAIN_CHARS` (100 000) the editor shows plain escaped text. `autosize` always reset-and-measures (no height
+  fast path, the pre-P33 behaviour) and preserves `#view`'s scroll across the reset. Changed only
+  `public/js/editor.js`, `public/js/app.js` and the two test files; no engine, `markdown.js`, crypto, format, network
+  or CSP change.
+- **How it was tested:** `npm test` (371 unit tests, incl. `highlightIncremental` byte-identity + a 400-edit random
   fuzz, `tokenized===1` for a mid-line edit of a 1 000-line note, a bounded fence cascade, the plain-text threshold
-  crossing, `diffLines`, and `growOnly` for insert/replace/IME/undo/redo); `npm run test:e2e` (47 flows in Chrome: the
-  large-note MutationObserver flow with caret/scroll + threshold, a new "text box re-measures correctly for
-  replacements, IME commits and undo" flow, and the existing "editor highlights Markdown from nodes" flow for
-  normal-note highlighting); Semgrep `p/default` (no new finding in the changed production code; one pre-existing
-  test-helper finding at `editor.test.mjs:14` is unrelated); `scripts/check-records.sh`, `test-check-records.sh`,
-  `test-guard.sh`, `test-githooks.sh`; both portable builds.
+  crossing, `diffLines`); `npm run test:e2e` (47 flows in Chrome: the large-note MutationObserver flow with
+  caret/scroll + threshold, a "text box re-measures correctly…" flow covering a replacement, an IME commit, undo and
+  a mid-line space that reduces a wrapped three-line value to two, and the existing "editor highlights Markdown from
+  nodes" flow for normal-note highlighting); Semgrep `p/default` (no finding in the changed production code; one
+  pre-existing test-helper finding at `editor.test.mjs:14` is unrelated); `scripts/check-records.sh`,
+  `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`; both portable builds.
 - **What was left out and why:** Viewport virtualization, a highlight Web Worker and incremental indexing (out of
   scope, noted above) — the incremental lexer makes typing bounded without them.
 - **Lessons learned:** The highlight `<pre>`'s text is colour-only and the textarea's own text is transparent, so the
-  highlight must repaint on the same frame as typing; debouncing it would make typed characters lag. The first cut was
-  only DOM-incremental (still re-tokenizing the whole note per keystroke) and the autosize fast path keyed on net
-  length left a wrong-height box for a net-longer edit that needs less height — both caught by an adversarial review.
-  The fix: a true incremental lexer with state reconvergence, and a height fast path gated on the edit's `inputType`,
-  not its length.
+  highlight must repaint on the same frame as typing; debouncing it would make typed characters lag. Three adversarial
+  review passes were needed on the autosize side: a first cut was only DOM-incremental (still re-tokenizing the whole
+  note), then the height fast path was keyed on net length (wrong for a net-longer edit needing less height), then on
+  a collapsed insertion (wrong because a space can split a too-wide word and reduce wrapped height). The lesson:
+  wrapped height is not monotonic in text length or in "did we remove anything", so there is no safe grow-only
+  shortcut — always re-measure (it is cheap) and spend the optimization budget on the tokenization instead.
 - **PR:** —

@@ -827,6 +827,35 @@ test('the text box re-measures correctly for replacements, IME commits and undo,
   for (const [name, r] of Object.entries(results)) {
     assert.ok(Math.abs(r.left - r.correct) <= 2, `${name}: text box left at ${r.left}px, should be ${r.correct}px`);
   }
+
+  // A plain mid-line SPACE can REDUCE the wrapped height without removing anything (a too-wide word
+  // splits so its halves pack beside neighbours). A collapsed insertText must still re-measure, not
+  // assume monotonic growth. Monospace + a `ch` width make the wrap deterministic across platforms.
+  const space = await page.eval(`(() => {
+    const ed = document.getElementById('editor');
+    ed.style.fontFamily = 'monospace';
+    ed.style.minHeight = '0px';
+    ed.style.width = '10ch';
+    const pad = Array.from({ length: 12 }, (_, i) => 'p' + i).join('\\n');
+    const value = pad + '\\naa WWWWWWWW bb';        // the last line wraps to 3 visual lines at 10ch
+    ed.focus();
+    ed.value = value;
+    ed.style.height = 'auto'; ed.style.height = Math.max(ed.scrollHeight, 200) + 'px';
+    const before = parseFloat(ed.style.height);
+    const at = value.indexOf('WWWWWWWW') + 4;         // split the wide word: "WWWW WWWW" -> 2 lines
+    const next = value.slice(0, at) + ' ' + value.slice(at);
+    ed.setSelectionRange(at, at);
+    ed.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', isComposing: false, bubbles: true, cancelable: true }));
+    ed.value = next;
+    ed.dispatchEvent(new InputEvent('input', { inputType: 'insertText', isComposing: false, bubbles: true }));
+    const keep = ed.style.height; ed.style.height = 'auto'; const correct = Math.max(ed.scrollHeight, 200); ed.style.height = keep;
+    const left = parseFloat(ed.style.height);
+    ed.style.fontFamily = ''; ed.style.minHeight = ''; ed.style.width = ''; ed.style.height = 'auto';
+    return { before, left, correct };
+  })()`);
+  assert.ok(space.correct < space.before, `the mid-line space reduced the wrapped height: ${space.before} -> ${space.correct}`);
+  assert.ok(Math.abs(space.left - space.correct) <= 2, `mid-line space: text box left at ${space.left}px, should be ${space.correct}px`);
+
   assert.deepEqual(realErrors(page), []);
   await page.close();
 });

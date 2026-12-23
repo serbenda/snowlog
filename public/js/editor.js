@@ -322,15 +322,6 @@ export function highlightIncremental(prev, text) {
   return { lines, states, markup, plain, tokenized };
 }
 
-// Whether a text-box edit can only have made the note taller, so autosize can skip the full
-// height re-measure. True only for a verified single pure insertion: a collapsed selection (no
-// text removed) and an insertText/insertFromPaste inputType, never during IME composition. Any
-// replacement, paste over a selection, composition commit or undo/redo returns false and is
-// fully re-measured (a longer edit can still need less height).
-export function growOnly(inputType, collapsed, isComposing) {
-  return !isComposing && collapsed && (inputType === 'insertText' || inputType === 'insertFromPaste');
-}
-
 // The range of lines that differ between two per-line markup arrays, as a common prefix and
 // suffix. Editing a note changes a contiguous run of lines, so the caller only rebuilds the DOM
 // for [from, to) of the new lines, replacing the old lines [from, prevTo). `prev` null = all new.

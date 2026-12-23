@@ -2551,20 +2551,20 @@ function finishMode(reading) {
   if (!reading) autosize();
 }
 
-// Grows the text box to fit its text. `grewOnly` is the keystroke fast path: when the edit was a
-// pure insertion (a collapsed caret, no text removed — see Ed.growOnly), the height can only need
-// to increase, so we skip resetting it to 'auto' (a full-document reflow) and just grow when the
-// text now overflows. Every other change (a deletion, a replacement, a paste over a selection, an
-// IME commit, undo/redo, opening a note) resets and re-measures, which is always correct — a
-// longer edit can still need less height, so the fast path is driven by the edit, not by length.
-function autosize(grewOnly = false) {
+// Grows the text box to fit its text. Always reset-and-measure: a text edit can change the wrapped
+// height in either direction without removing a character (e.g. inserting a space splits a too-wide
+// word so its halves pack beside neighbours, dropping a wrapped line), so there is no reliable
+// "only grew" shortcut. The reflow is one cheap layout per keystroke; the per-keystroke cost P33
+// removes is the full re-tokenize, handled incrementally in paintHighlight.
+function autosize() {
   const ed = $('editor');
-  if (grewOnly && ed.style.height) {
-    if (ed.scrollHeight > ed.clientHeight) ed.style.height = `${Math.max(ed.scrollHeight, 200)}px`;
-  } else {
-    ed.style.height = 'auto';
-    ed.style.height = `${Math.max(ed.scrollHeight, 200)}px`;
-  }
+  // Resetting the height collapses then re-expands the box, which clamps the scroll container; keep
+  // the view where it was so editing in the middle of a long note doesn't jump the scroll.
+  const view = $('view');
+  const top = view ? view.scrollTop : 0;
+  ed.style.height = 'auto';
+  ed.style.height = `${Math.max(ed.scrollHeight, 200)}px`;
+  if (view) view.scrollTop = top;
   paintHighlight();
 }
 
@@ -5611,18 +5611,9 @@ function setupUi() {
   });
 
   const editor = $('editor');
-  // beforeinput still sees the pre-edit selection, so we can tell a pure insertion (collapsed
-  // caret, insertText/insertFromPaste) from a replacement/paste-over-selection/IME/undo — only the
-  // former lets autosize skip the full height re-measure. A programmatic edit with no beforeinput
-  // leaves this false, so it is re-measured in full.
-  let growOnly = false;
-  editor.addEventListener('beforeinput', (ev) => {
-    growOnly = Ed.growOnly(ev.inputType, editor.selectionStart === editor.selectionEnd, ev.isComposing);
-  });
   editor.addEventListener('input', () => {
     scheduleSave();
-    autosize(growOnly);
-    growOnly = false;
+    autosize();
     clearTimeout(sideTimer);
     sideTimer = setTimeout(refreshSide, 300);
   });

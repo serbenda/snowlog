@@ -29,27 +29,29 @@
   and `growOnly(inputType, collapsed, isComposing)`. `app.js`: the highlight `<pre>` is one `<span class="hl-line">`
   per line (each ending in its newline); `paintHighlight` calls `highlightIncremental` with a cache (`hlCache`) and
   diffs the markup for the DOM, rebuilding only the changed line nodes (full-rebuild fallback if the cache drifts
-  from the live DOM); `resetHighlight` clears it on lock. `autosize(grewOnly)` skips the `height:auto` reflow only
-  for a verified pure insertion: a `beforeinput` listener records `Ed.growOnly(ev.inputType, collapsed,
-  ev.isComposing)` (true only for a collapsed `insertText`/`insertFromPaste`), so replacements, paste-over-selection,
-  IME commits and undo/redo always re-measure in full.
+  from the live DOM); `resetHighlight` clears it on lock. `autosize` always reset-and-measures (no height fast path)
+  and preserves `#view`'s scroll across the reset so editing mid-note doesn't jump the scroll.
 - **Why:** The 2026-12-07 audit flagged that large notes do full-document work per keystroke (full re-highlight +
-  height measure), so typing in a long note janks. A Codex adversarial review then caught that a first cut was only
-  DOM-incremental (still `highlightLines(fullText)` = O(note) tokenize/escape per keystroke) and that an autosize
-  fast path keyed on net length left a wrong (too-tall) box for a net-longer edit that needs less height
-  (replacement, paste-over-selection, IME commit, undo/redo). This entry is the corrected, fully-incremental design.
+  height measure), so typing in a long note janks. Three Codex adversarial passes refined it: (1) a first cut was
+  only DOM-incremental (still `highlightLines(fullText)` = O(note) tokenize/escape per keystroke); (2) an autosize
+  fast path keyed on net length left a too-tall box for a net-longer edit that needs less height; (3) even keying it
+  on a collapsed insertion was wrong — inserting a space can split a too-wide word and REDUCE the wrapped height
+  without removing anything. Settled design: the incremental tokenization is the real win, and the autosize reflow
+  (one cheap layout, the pre-P33 behaviour) is always done — no fast path to get wrong.
 - **Rejected:** Debouncing the highlight (the textarea text is transparent — the colours ARE the visible text, so a
-  debounce would make typed characters lag); keying the height fast path off net length (the bug above); viewport
+  debounce would make typed characters lag); an autosize fast path keyed on net length, then on a collapsed insertion
+  (both proved wrong above — dropped for always-remeasure, which is correct and what the app did pre-P33); viewport
   virtualization / a CodeMirror rewrite / a highlight Web Worker (out of scope; the incremental lexer suffices).
 - **Files:** public/js/editor.js, public/js/app.js, tests/editor.test.mjs, tests/e2e/flows.e2e.mjs, docs/phases/P33-responsive-large-note-editing.md, docs/STATE.md, docs/ROADMAP.md, CHANGELOG.md, docs/WORKLOG.md
-- **Commits:** cc771bf (first cut) + this one (incremental tokenization + inputType-driven autosize, from the review).
-- **Tested:** `npm test` (372, incl. `highlightIncremental` byte-identity + a 400-edit random fuzz, `tokenized===1`
+- **Commits:** cc771bf (first cut) + 34dd131 (incremental tokenization + inputType autosize) + this one (drop the
+  autosize fast path for always-remeasure + preserve scroll, from the confirmation review).
+- **Tested:** `npm test` (371, incl. `highlightIncremental` byte-identity + a 400-edit random fuzz, `tokenized===1`
   for a mid-line edit of a 1,000-line note, the fence cascade staying bounded, the plain-text threshold crossing,
-  and `growOnly` for insert/replace/IME/undo/redo); `npm run test:e2e` (47, the large-note MutationObserver flow and
-  a new "text box re-measures correctly for replacements, IME commits and undo" flow, plus the node-based highlight
-  flow for normal notes); Semgrep `p/default` (no new finding in the changed production code; one pre-existing
-  test-helper finding at editor.test.mjs:14 unrelated); `check-records.sh`, `test-check-records.sh`,
-  `test-guard.sh`, `test-githooks.sh`; both portable builds.
+  `diffLines`); `npm run test:e2e` (47, the large-note MutationObserver flow with caret/scroll + threshold, and a
+  "text box re-measures correctly…" flow covering a replacement, an IME commit, undo AND a mid-line space that
+  reduces a wrapped 3-line value to 2, plus the node-based highlight flow for normal notes); Semgrep `p/default` (no
+  finding in the changed production code; one pre-existing test-helper finding at editor.test.mjs:14 unrelated);
+  `check-records.sh`, `test-check-records.sh`, `test-guard.sh`, `test-githooks.sh`; both portable builds.
 - **Pending:** —
 
 ## 2026-12-21 — P32: name the final engine commit (f99a8e7) in the summary lines
